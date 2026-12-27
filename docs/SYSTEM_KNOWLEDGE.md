@@ -70,9 +70,9 @@
 - **Rule:** Keep Apple's default `PERSIST_WAL = 1` in `macos_ffi.rs`, check `!s.wal_exists || s.wal_len == 0` in `EngineRust/src/user_db.rs` (`refresh_verified_storage_after_local_commit`), and guard it idempotently in `Tools/sync-from-keykeywin.sh`.
 - **Reader:** `EngineRust/src/user_db.rs` & `Tools/sync-from-keykeywin.sh`.
 
-## 11. `IMKInputController` Dispatches System Menu Bar Actions with `NSDictionary` (`kIMKCommandMenuItemName`), Not `NSMenuItem`
+## 11. `IMKInputController` System Menu Bar Uses `NSDictionary` & XPC Strips `representedObject`
 
-- **Hidden Truth:** Top-right macOS System Input Menu clicks route through `IMKInputController.doCommand(by:command:)` calling `performSelector:withObject:infoDictionary` where `sender` is an `NSDictionary` (`kIMKCommandMenuItemName` -> `NSMenuItem`, `kIMKCommandClientName` -> client), whereas Floating Bar `NSMenu.popUp` passes `NSMenuItem` directly.
-- **Consequence if Violated:** Typing `@objc` menu handlers as `(_ sender: NSMenuItem)` sends `-representedObject` to `NSDictionary`, raising a swallowed `NSInvalidArgumentException` so menu-bar sub-IM and Reverse Lookup clicks silently do nothing (`KeyKeyMac#5`).
-- **Rule:** Type all `IMKInputController` `@objc` menu actions as `(_ sender: Any?)`, unpack `(menuItem, client)` from both `NSDictionary` and `NSMenuItem`, use `ensureSession()`, and test `doCommand(by:command:)` in `KeyKeyMacTests` S13r.
+- **Hidden Truth:** Top-right System Input Menu clicks invoke `IMKInputController.doCommand(by:command:)` with `sender` as `NSDictionary` (`kIMKCommandMenuItemName` / `kIMKCommandClientName`), and macOS 26/27 XPC serialization can strip `NSMenuItem.representedObject` to `nil` while preserving integer `NSMenuItem.tag`.
+- **Consequence if Violated:** Typing `@objc` actions as `(_ sender: NSMenuItem)` or relying only on `representedObject` causes System Menu Bar sub-IM and Reverse Lookup clicks to fail silently (`KeyKeyMac#5`).
+- **Rule:** Expose all `IMKInputController` `@objc` menu actions as `(_ sender: Any?)`, unpack `(menuItem, client)` from both `NSDictionary` and `NSMenuItem`, assign positive integer `tag`s (`1000+`/`2000+`) alongside `representedObject`, use `ensureSession()`, and test `representedObject == nil` + `tag` in `KeyKeyMacTests` S13r.
 - **Reader:** `MacOS/IME/KeyKeyInputController.swift` & `MacOS/Tests/KeyKeyMacTests.swift`.

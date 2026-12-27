@@ -105,7 +105,6 @@ public final class PreferencesStore: ObservableObject {
     @Published public var cjCommitAtMax: Bool = false
     @Published public var cjDynamicFreq: Bool = false
     @Published public var cjAutoCompose: Bool = false
-    @Published public var cjShowPrefixCandidates: Bool = false
     @Published public var cjClearOnError: Bool = true
     @Published public var cjWildcard: Bool = true
     @Published public var cjShiftUppercase: Bool = false
@@ -129,7 +128,6 @@ public final class PreferencesStore: ObservableObject {
     @Published public var genDynamicFreq: Bool = true
     @Published public var genClearOnError: Bool = false
     @Published public var genAutoCompose: Bool = true
-    @Published public var genShowPrefixCandidates: Bool = false
     @Published public var genSpaceFirst: Bool = false
     @Published public var genShiftUppercase: Bool = false
     @Published public var genMatchOne: String = "?"
@@ -296,11 +294,6 @@ public final class PreferencesStore: ObservableObject {
         return selectedGenericId.caseInsensitiveCompare("Generic-stroke5-cin") == .orderedSame
     }
 
-    public var isSelectedGenericCangjie: Bool {
-        return selectedGenericId.caseInsensitiveCompare("Generic-cj-cin") == .orderedSame
-            || selectedGenericId.caseInsensitiveCompare("Generic-cj5-hk-cin") == .orderedSame
-    }
-
     public var canResetCustomAssociatedPhrases: Bool {
         return (customAssocHeadCount > 0 && !customAssocText.isEmpty) || customAssocHasFileOnDisk
     }
@@ -346,14 +339,10 @@ public final class PreferencesStore: ObservableObject {
     }
 
     public func reverseLookupOptions() -> [KeyKeyLocalization.ReverseLookupOption] {
-        var opts = KeyKeyLocalization.builtInReverseLookupOptions(lang: uiLang)
-        for cin in genericModules where !cin.isBuiltIn {
-            opts.append(KeyKeyLocalization.ReverseLookupOption(
-                key: "ReverseLookup-\(cin.moduleId)",
-                label: t("反查：", "反查：", "Reverse Lookup: ") + cin.localizedName(uiLang: uiLang)
-            ))
-        }
-        return opts
+        return KeyKeyLocalization.reverseLookupOptions(
+            lang: uiLang,
+            customModules: genericModules.filter { !$0.isBuiltIn }.map { ($0.moduleId, $0.localizedName(uiLang: uiLang)) }
+        )
     }
 
     public func loadAll() {
@@ -582,7 +571,6 @@ public final class PreferencesStore: ObservableObject {
         cjCommitAtMax = cjDoc.getBool("ShouldCommitAtMaximumRadicalLength", defaultValue: false)
         cjDynamicFreq = cjDoc.getBool("UseDynamicFrequency", defaultValue: false)
         cjAutoCompose = cjDoc.getBool("ComposeWhileTyping", defaultValue: false)
-        cjShowPrefixCandidates = cjDoc.getBool("ShowPrefixCandidatesWhileTyping", defaultValue: false)
         cjClearOnError = cjDoc.getBool("ClearReadingBufferAtCompositionError", defaultValue: true)
         cjWildcard = !cjDoc.getString("MatchZeroOrMoreChar", defaultValue: "*").isEmpty
         cjShiftUppercase = cjDoc.getBool("ShiftKeyAlwaysCommitUppercaseCharacters", defaultValue: false)
@@ -611,7 +599,6 @@ public final class PreferencesStore: ObservableObject {
             cjDoc.setBool("ShouldCommitAtMaximumRadicalLength", cjCommitAtMax)
             cjDoc.setBool("UseDynamicFrequency", cjDynamicFreq)
             cjDoc.setBool("ComposeWhileTyping", cjAutoCompose)
-            cjDoc.setBool("ShowPrefixCandidatesWhileTyping", cjShowPrefixCandidates)
             cjDoc.setBool("ClearReadingBufferAtCompositionError", cjClearOnError)
             cjDoc.setString("MatchOneChar", cjWildcard ? "?" : "")
             cjDoc.setString("MatchZeroOrMoreChar", cjWildcard ? "*" : "")
@@ -649,9 +636,6 @@ public final class PreferencesStore: ObservableObject {
         genDynamicFreq = doc.getBool("UseDynamicFrequency", defaultValue: true)
         genClearOnError = doc.getBool("ClearReadingBufferAtCompositionError", defaultValue: false)
         genAutoCompose = doc.getBool("ComposeWhileTyping", defaultValue: false)
-        genShowPrefixCandidates = isSelectedGenericCangjie
-            ? doc.getBool("ShowPrefixCandidatesWhileTyping", defaultValue: false)
-            : false
         genSpaceFirst = doc.getBool("UseSpaceAsFirstCandidateSelectionKey", defaultValue: false)
         genShiftUppercase = doc.getBool("ShiftKeyAlwaysCommitUppercaseCharacters", defaultValue: false)
         genMatchOne = doc.getString("MatchOneChar", defaultValue: "?")
@@ -679,12 +663,6 @@ public final class PreferencesStore: ObservableObject {
         } else {
             doc.removeKey("UseUiojklStrokeKeys")
             doc.removeKey("UseNumpadStrokeKeys")
-        }
-        // Strictly scoped to Cangjie 3 / Cangjie 5 HK ONLY
-        if isSelectedGenericCangjie {
-            doc.setBool("ShowPrefixCandidatesWhileTyping", genShowPrefixCandidates)
-        } else {
-            doc.removeKey("ShowPrefixCandidatesWhileTyping")
         }
     }
 
@@ -796,18 +774,14 @@ public final class PreferencesStore: ObservableObject {
         }
         generalDoc.setArray("ActivatedOutputFilters", outFilters)
 
-        var around = generalDoc.getArray("ActivatedAroundFilters").filter {
-            $0 != "AssociatedPhrase" && $0 != "BopomofoCorrection" && !$0.hasPrefix("ReverseLookup-")
-        }
+        var around: [String] = []
         if associatedPhrase { around.append("AssociatedPhrase") }
         if bopomofoCorrection { around.append("BopomofoCorrection") }
-        if !reverseLookupId.isEmpty {
-            let normalizedRev = reverseLookupId.hasPrefix("ReverseLookup-")
-                ? reverseLookupId
-                : "ReverseLookup-\(reverseLookupId)"
-            around.append(normalizedRev)
-        }
-        generalDoc.setArray("ActivatedAroundFilters", around)
+        let cleanAround = KeyKeyPlistStore.sanitizeActivatedAroundFilters(
+            around,
+            reverseLookupOverride: reverseLookupId
+        )
+        generalDoc.setArray("ActivatedAroundFilters", cleanAround)
         let normAssocMode = KeyKeyLocalization.normalizeAssociatedPhraseMode(associatedPhraseMode)
         generalDoc.setString("AssociatedPhraseMode", normAssocMode)
 
@@ -885,10 +859,6 @@ public final class PreferencesStore: ObservableObject {
                 if modId.caseInsensitiveCompare("Generic-stroke5-cin") != .orderedSame {
                     doc.removeKey("UseUiojklStrokeKeys")
                     doc.removeKey("UseNumpadStrokeKeys")
-                }
-                if modId.caseInsensitiveCompare("Generic-cj-cin") != .orderedSame
-                    && modId.caseInsensitiveCompare("Generic-cj5-hk-cin") != .orderedSame {
-                    doc.removeKey("ShowPrefixCandidatesWhileTyping")
                 }
                 try KeyKeyPlistStore.saveAtomic(path: KeyKeyPlistStore.pathForModule(userDir: userDir, moduleSuffix: modId), doc: doc)
             }

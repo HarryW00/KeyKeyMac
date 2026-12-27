@@ -314,9 +314,6 @@ if "ShouldKeyboardFollowCursor" not in updated_eng:
     elif "KeyboardFormShouldFollowCursor" in updated_eng:
         print("[WARN] EngineRust/src/engine.rs KeyboardFormShouldFollowCursor block changed upstream; inspect before building.", file=sys.stderr)
 
-if "ShowPrefixCandidatesWhileTyping" not in updated_eng:
-    print("[WARN] EngineRust/src/engine.rs missing ShowPrefixCandidatesWhileTyping (KeyKeyMac#4); re-apply or sync upstream before building.", file=sys.stderr)
-
 if updated_eng != norm_eng:
     engine_path.write_bytes(updated_eng.replace("\n", eol_eng).encode("utf-8"))
 

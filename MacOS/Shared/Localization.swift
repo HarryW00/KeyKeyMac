@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Trilingual Localization (zh-HK / zh-CN / en) & Product Constants
 
 public enum KeyKeyLocalization {
-    public static let appVersion = "1.0.38"
+    public static let appVersion = "1.0.39"
     public static let authorLinkedInURL = "https://www.linkedin.com/in/keithlihk/"
     public static let authorWebsiteURL = "https://keithli.com/"
     public static let githubRepoURL = "https://github.com/keithligh/KeyKeyMac"
@@ -94,6 +94,25 @@ public enum KeyKeyLocalization {
             // Jyutping MUST always be last built-in target!
             ReverseLookupOption(key: "ReverseLookup-Cantonese-Jyutping", label: t(lang, zhHK: "反查粵語粵拼 (Jyutping)", zhCN: "反查粤语粤拼 (Jyutping)", en: "Reverse Lookup: Cantonese Jyutping"))
         ]
+    }
+
+    /// Canonical Reverse Lookup list shared 1:1 between `KeyKeyPreferences` and `KeyKeyInputController.menu()`:
+    /// 12 built-in entries (Disabled first, LSHK Jyutping last) + any user custom `.cin` tables as `ReverseLookup-<id>`.
+    public static func reverseLookupOptions(
+        lang: String,
+        customModules: [(id: String, localizedName: String)]
+    ) -> [ReverseLookupOption] {
+        var opts = builtInReverseLookupOptions(lang: lang)
+        let builtInIds = Set(KeyKeyCinHelper.builtInOrderedModuleIds)
+        let prefix = t(lang, zhHK: "反查：", zhCN: "反查：", en: "Reverse Lookup: ")
+        var seenKeys = Set(opts.map { $0.key })
+        for mod in customModules where !mod.id.isEmpty && !builtInIds.contains(mod.id) {
+            let key = "ReverseLookup-\(mod.id)"
+            if seenKeys.insert(key).inserted {
+                opts.append(ReverseLookupOption(key: key, label: prefix + mod.localizedName))
+            }
+        }
+        return opts
     }
 
     public static func reverseLookupOneKeyHelperNote(lang: String) -> String {

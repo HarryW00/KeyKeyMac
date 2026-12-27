@@ -5,8 +5,15 @@ import InputMethodKit
 
 @objc(KeyKeyInputController)
 public final class KeyKeyInputController: IMKInputController {
-    private var session: KeyKeySession?
-    private weak var currentClient: AnyObject?
+    public static let imMenuTagBase: Int = 1000
+    public static let reverseLookupMenuTagBase: Int = 2000
+
+    private static let menuTagLock = NSLock()
+    private static var lastBuiltIMByTag: [Int: String] = [:]
+    private static var lastBuiltReverseLookupByTag: [Int: String] = [:]
+
+    internal var session: KeyKeySession?
+    internal weak var currentClient: AnyObject?
     private var wasComposing: Bool = false
     private var isApplyingSnapshot: Bool = false
     private var lastCaretRect: NSRect = NSRect(x: 300, y: 400, width: 2, height: 18)
@@ -15,12 +22,93 @@ public final class KeyKeyInputController: IMKInputController {
         return NSApp.delegate as? KeyKeyAppDelegate
     }
 
-    private func ensureSession() -> KeyKeySession? {
+    private func syncSessionFlagsFromLiveState(_ s: KeyKeySession) {
+        guard appDelegate?.activeController !== self else { return }
+        if let live = appDelegate?.activeController?.session ?? appDelegate?.idleSession {
+            s.setAlphanumericMode(live.isAlphanumericMode())
+            s.setFullWidthMode(live.isFullWidthMode)
+        }
+    }
+
+    internal func ensureSession() -> KeyKeySession? {
         if let s = session { return s }
         guard let rt = appDelegate?.runtime else { return nil }
         let s = rt.createSession()
         session = s
+        syncSessionFlagsFromLiveState(s)
         return s
+    }
+
+    internal static func recordMenuTagTables(
+        imByTag: [Int: String]? = nil,
+        revByTag: [Int: String]? = nil
+    ) {
+        menuTagLock.lock()
+        if let imMap = imByTag {
+            lastBuiltIMByTag = imMap
+        }
+        if let revMap = revByTag {
+            lastBuiltReverseLookupByTag = revMap
+        }
+        menuTagLock.unlock()
+    }
+
+    public static func reverseLookupMenuOptions(
+        runtime: KeyKeyRuntime,
+        lang: String
+    ) -> [KeyKeyLocalization.ReverseLookupOption] {
+        return KeyKeyLocalization.reverseLookupOptions(
+            lang: lang,
+            customModules: runtime.availableInputMethods().map { ($0.identifier, $0.localizedName) }
+        )
+    }
+
+    public static func resolveInputMethodIdentifier(
+        for menuItem: NSMenuItem?,
+        runtime: KeyKeyRuntime
+    ) -> String? {
+        guard let item = menuItem else { return nil }
+        if let id = item.representedObject as? String, !id.isEmpty {
+            return id
+        }
+        menuTagLock.lock()
+        let mapped = lastBuiltIMByTag[item.tag]
+        menuTagLock.unlock()
+        if let mapped = mapped, !mapped.isEmpty {
+            return mapped
+        }
+        let idx = item.tag - imMenuTagBase
+        if idx >= 0 {
+            let all = runtime.availableInputMethods()
+            if idx < all.count {
+                return all[idx].identifier
+            }
+        }
+        return nil
+    }
+
+    public static func resolveReverseLookupIdentifier(
+        for menuItem: NSMenuItem?,
+        runtime: KeyKeyRuntime
+    ) -> String? {
+        guard let item = menuItem else { return nil }
+        if let id = item.representedObject as? String {
+            return id
+        }
+        menuTagLock.lock()
+        let mapped = lastBuiltReverseLookupByTag[item.tag]
+        menuTagLock.unlock()
+        if let mapped = mapped {
+            return mapped
+        }
+        let idx = item.tag - reverseLookupMenuTagBase
+        if idx >= 0 {
+            let opts = reverseLookupMenuOptions(runtime: runtime, lang: runtime.appearanceSettings.uiLanguage)
+            if idx < opts.count {
+                return opts[idx].key
+            }
+        }
+        return nil
     }
 
     public var isSessionCandidateVisible: Bool {
@@ -399,14 +487,21 @@ public final class KeyKeyInputController: IMKInputController {
     public override func menu() -> NSMenu! {
         let m = NSMenu(title: "KeyKey")
         guard let s = ensureSession() else { return m }
+        syncSessionFlagsFromLiveState(s)
         let cfg = s.runtime.appearanceSettings
         let lang = cfg.uiLanguage
         let primary = s.runtime.primaryInputMethod()
 
-        // Unsuppressed input methods
-        for im in s.runtime.availableInputMethods() where !im.suppressed {
+        // Unsuppressed input methods (deterministic positive tags survive macOS 26/27 XPC serialization)
+        let allIMs = s.runtime.availableInputMethods()
+        var imTagMap: [Int: String] = [:]
+        for (idx, im) in allIMs.enumerated() {
+            let tag = Self.imMenuTagBase + idx
+            imTagMap[tag] = im.identifier
+            guard !im.suppressed else { continue }
             let item = NSMenuItem(title: im.localizedName, action: #selector(menuSelectIM(_:)), keyEquivalent: "")
             item.target = self
+            item.tag = tag
             item.representedObject = im.identifier
             item.state = (im.identifier == primary) ? .on : .off
             if #available(macOS 14.0, *) {
@@ -453,7 +548,7 @@ public final class KeyKeyInputController: IMKInputController {
 
         let symItem = NSMenuItem(
             title: KeyKeyLocalization.t(lang, zhHK: "符號與罐頭訊息表 (Ctrl+Opt+.)", zhCN: "符号与罐头讯息表 (Ctrl+Opt+.)", en: "Symbols & Snippets (Ctrl+Opt+.)"),
-            action: #selector(menuToggleSymbols(_:)),
+            action: #selector(menuToggleSymbolPanel(_:)),
             keyEquivalent: ""
         )
         symItem.target = self
@@ -461,31 +556,29 @@ public final class KeyKeyInputController: IMKInputController {
 
         let kbdItem = NSMenuItem(
             title: KeyKeyLocalization.t(lang, zhHK: "標點符號鍵盤 (Ctrl+Opt+,)", zhCN: "标点符号键盘 (Ctrl+Opt+,)", en: "Punctuation Keyboard (Ctrl+Opt+,)"),
-            action: #selector(menuToggleKeyboard(_:)),
+            action: #selector(menuTogglePunctKeyboard(_:)),
             keyEquivalent: ""
         )
         kbdItem.target = self
         m.addItem(kbdItem)
 
-        // Reverse Lookup submenu
+        // Reverse Lookup submenu (1:1 canonical ReverseLookup-* options with KeyKeyPreferences + XPC tags)
         let revSubmenu = NSMenu()
         let activeRev = s.runtime.activeReverseLookup()
-        let offRev = NSMenuItem(
-            title: KeyKeyLocalization.t(lang, zhHK: "關閉反查", zhCN: "关闭反查", en: "Off"),
-            action: #selector(menuSelectReverseLookup(_:)),
-            keyEquivalent: ""
-        )
-        offRev.target = self
-        offRev.representedObject = ""
-        offRev.state = activeRev.isEmpty ? .on : .off
-        revSubmenu.addItem(offRev)
-        for im in s.runtime.availableInputMethods() {
-            let ri = NSMenuItem(title: im.localizedName, action: #selector(menuSelectReverseLookup(_:)), keyEquivalent: "")
+        let revOpts = Self.reverseLookupMenuOptions(runtime: s.runtime, lang: lang)
+        var revTagMap: [Int: String] = [:]
+        for (idx, opt) in revOpts.enumerated() {
+            let tag = Self.reverseLookupMenuTagBase + idx
+            revTagMap[tag] = opt.key
+            let ri = NSMenuItem(title: opt.label, action: #selector(menuSelectReverseLookup(_:)), keyEquivalent: "")
             ri.target = self
-            ri.representedObject = im.identifier
-            ri.state = (activeRev == im.identifier) ? .on : .off
+            ri.tag = tag
+            ri.representedObject = opt.key
+            ri.state = (activeRev == opt.key) ? .on : .off
             revSubmenu.addItem(ri)
         }
+        Self.recordMenuTagTables(imByTag: imTagMap, revByTag: revTagMap)
+
         let revParent = NSMenuItem(
             title: KeyKeyLocalization.t(lang, zhHK: "反查編碼", zhCN: "反查编码", en: "Reverse Lookup"),
             action: nil,
@@ -524,53 +617,79 @@ public final class KeyKeyInputController: IMKInputController {
         return m
     }
 
-    private func unpackMenuSender(_ sender: Any?) -> (menuItem: NSMenuItem?, client: Any?) {
+    internal func unpackMenuSender(_ sender: Any?) -> (menuItem: NSMenuItem?, client: Any?) {
+        if let item = sender as? NSMenuItem {
+            return (item, currentClient)
+        }
         if let dict = sender as? [AnyHashable: Any] {
             let item = (dict[kIMKCommandMenuItemName] as? NSMenuItem)
                 ?? (dict["IMKCommandMenuItem"] as? NSMenuItem)
-            let cli = dict[kIMKCommandClientName] ?? dict["IMKCommandClient"] ?? currentClient
+            let cli = dict[kIMKCommandClientName]
+                ?? dict["IMKCommandClient"]
+                ?? currentClient
             return (item, cli)
-        }
-        if let item = sender as? NSMenuItem {
-            return (item, currentClient)
         }
         return (nil, currentClient)
     }
 
-    @objc private func menuSelectIM(_ sender: Any?) {
+    @objc public func menuSelectIM(_ sender: Any?) {
         let (item, client) = unpackMenuSender(sender)
-        guard let id = item?.representedObject as? String, let s = ensureSession() else { return }
+        guard let s = ensureSession(),
+              let id = Self.resolveInputMethodIdentifier(for: item, runtime: s.runtime) else { return }
+        syncSessionFlagsFromLiveState(s)
         appDelegate?.toolTipAndToast.dismissToolTip()
+        if let active = appDelegate?.activeController, active !== self {
+            active.commitComposition(active.currentClient)
+        }
         let snap = s.selectInputMethodWithToast(id)
+        s.runtime.checkConfigStampsNow(signaled: true)
         applySnapshot(snap, client: client)
-        appDelegate?.refreshFloatingBar()
+        if let active = appDelegate?.activeController, active !== self {
+            active.ensureSession()?.setAlphanumericMode(false)
+            active.refreshFloatingBar()
+        }
     }
 
-    @objc private func menuToggleAlpha(_ sender: Any?) {
+    @objc public func menuToggleAlpha(_ sender: Any?) {
         let (_, client) = unpackMenuSender(sender)
         guard let s = ensureSession() else { return }
+        syncSessionFlagsFromLiveState(s)
         appDelegate?.toolTipAndToast.dismissToolTip()
+        if let active = appDelegate?.activeController, active !== self, !s.isAlphanumericMode() {
+            active.commitComposition(active.currentClient)
+        }
         let snap = s.toggleAlphanumericModeWithToast()
         applySnapshot(snap, client: client)
-        appDelegate?.refreshFloatingBar()
+        if let active = appDelegate?.activeController, active !== self {
+            active.ensureSession()?.setAlphanumericMode(s.isAlphanumericMode())
+            active.refreshFloatingBar()
+        }
     }
 
-    @objc private func menuToggleWidth(_ sender: Any?) {
+    @objc public func menuToggleWidth(_ sender: Any?) {
         let (_, client) = unpackMenuSender(sender)
         guard let s = ensureSession() else { return }
+        syncSessionFlagsFromLiveState(s)
         appDelegate?.toolTipAndToast.dismissToolTip()
         let snap = s.toggleFullWidthModeWithToast()
         applySnapshot(snap, client: client)
-        appDelegate?.refreshFloatingBar()
+        if let active = appDelegate?.activeController, active !== self {
+            active.ensureSession()?.setFullWidthMode(s.isFullWidthMode)
+            active.refreshFloatingBar()
+        }
     }
 
-    @objc private func menuToggleSimplified(_ sender: Any?) {
+    @objc public func menuToggleSimplified(_ sender: Any?) {
         let (_, client) = unpackMenuSender(sender)
         guard let s = ensureSession() else { return }
+        syncSessionFlagsFromLiveState(s)
         appDelegate?.toolTipAndToast.dismissToolTip()
         let snap = s.toggleSimplifiedChineseWithToast()
+        s.runtime.checkConfigStampsNow(signaled: true)
         applySnapshot(snap, client: client)
-        appDelegate?.refreshFloatingBar()
+        if let active = appDelegate?.activeController, active !== self {
+            active.refreshFloatingBar()
+        }
     }
 
     public func toggleSymbolPanel(client sender: Any?) {
@@ -602,25 +721,34 @@ public final class KeyKeyInputController: IMKInputController {
         )
     }
 
-    @objc private func menuToggleSymbols(_ sender: Any?) {
+    @objc public func menuToggleSymbolPanel(_ sender: Any?) {
         let (_, client) = unpackMenuSender(sender)
         toggleSymbolPanel(client: client)
     }
 
-    @objc private func menuToggleKeyboard(_ sender: Any?) {
+    @objc public func menuTogglePunctKeyboard(_ sender: Any?) {
         let (_, client) = unpackMenuSender(sender)
         togglePunctuationKeyboard(client: client)
     }
 
-    @objc private func menuSelectReverseLookup(_ sender: Any?) {
+    @objc public func menuSelectReverseLookup(_ sender: Any?) {
         let (item, _) = unpackMenuSender(sender)
-        guard let id = item?.representedObject as? String, let s = ensureSession() else { return }
+        guard let s = ensureSession(),
+              let id = Self.resolveReverseLookupIdentifier(for: item, runtime: s.runtime) else { return }
+        syncSessionFlagsFromLiveState(s)
         appDelegate?.toolTipAndToast.dismissToolTip()
-        s.runtime.setReverseLookup(id)
+        guard s.runtime.setReverseLookup(id) else { return }
+        s.runtime.checkConfigStampsNow(signaled: true)
+        if let active = appDelegate?.activeController, active !== self {
+            active.refreshFloatingBar()
+        } else {
+            refreshFloatingBar()
+        }
     }
 
-    @objc private func menuToggleFloatingBar(_ sender: Any?) {
+    @objc public func menuToggleFloatingBar(_ sender: Any?) {
         guard let s = ensureSession() else { return }
+        syncSessionFlagsFromLiveState(s)
         let nextShow = !s.runtime.appearanceSettings.showFloatingBar
         let plistPath = KeyKeyPlistStore.pathForModule(userDir: s.runtime.userDirectory)
         if let handle = KeyKeyPlistHandle(path: plistPath, readIfExists: true) {
@@ -628,16 +756,19 @@ public final class KeyKeyInputController: IMKInputController {
             handle.write()
         }
         s.runtime.checkConfigStampsNow(signaled: true)
-        refreshFloatingBar()
-        appDelegate?.refreshFloatingBar()
+        if let active = appDelegate?.activeController, active !== self {
+            active.refreshFloatingBar()
+        } else {
+            refreshFloatingBar()
+        }
     }
 
-    @objc private func menuOpenPreferences(_ sender: Any?) {
+    @objc public func menuOpenPreferences(_ sender: Any?) {
         appDelegate?.toolTipAndToast.dismissToolTip()
         appDelegate?.launchPreferencesApp(tab: nil)
     }
 
-    @objc private func menuOpenUpdates(_ sender: Any?) {
+    @objc public func menuOpenUpdates(_ sender: Any?) {
         appDelegate?.toolTipAndToast.dismissToolTip()
         appDelegate?.launchPreferencesApp(tab: "update")
     }

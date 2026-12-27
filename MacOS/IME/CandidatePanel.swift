@@ -284,10 +284,6 @@ public final class KeyKeyCandidatePanelController {
                 let rem = "+" + String(prefix[hintStart.upperBound..<hintEnd])
                 return "\(rem)\u{00B7}\(tag)"
             }
-        } else if let hintStart = raw.range(of: "(+", options: .backwards),
-                  let hintEnd = raw[hintStart.upperBound...].firstIndex(of: ")"),
-                  hintEnd > hintStart.upperBound {
-            return "+" + String(raw[hintStart.upperBound..<hintEnd])
         }
         return tag
     }

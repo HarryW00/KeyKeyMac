@@ -1795,8 +1795,9 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             if let plistData = try? Data(contentsOf: plistURL),
                let plistObj = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] {
                 expect((plistObj["CFBundleDevelopmentRegion"] as? String) == "en", "S12: KeyKey.app Info.plist sets CFBundleDevelopmentRegion = en (OpenVanilla 1.8.7)")
+                expect((plistObj["CFBundleShortVersionString"] as? String) == "1.0.39", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.0.39")
                 expect((plistObj["CFBundleSignature"] as? String) == "KEYK", "S12: KeyKey.app Info.plist sets CFBundleSignature = KEYK")
-                expect((plistObj["CFBundleVersion"] as? String) == "1045", "S12: KeyKey.app Info.plist bumps CFBundleVersion = 1045 for LaunchServices cache invalidation")
+                expect((plistObj["CFBundleVersion"] as? String) == "1046", "S12: KeyKey.app Info.plist bumps CFBundleVersion = 1046 for LaunchServices cache invalidation")
                 expect((plistObj["InputMethodConnectionName"] as? String) == "KeyKey_1_Connection", "S12: KeyKey.app Info.plist keeps InputMethodConnectionName for macOS 13-15 legacy IMKServer compatibility")
                 expect((plistObj["LSApplicationCategoryType"] as? String) == "public.app-category.utilities", "S12: KeyKey.app Info.plist sets LSApplicationCategoryType")
                 expect((plistObj["LSHasLocalizedDisplayName"] as? Bool) == true, "S12: KeyKey.app Info.plist sets LSHasLocalizedDisplayName = true")
@@ -4264,14 +4265,14 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 s38.deactivate()
             }
 
-            // 13r. KeyKeyMac#5 (IMK System Menu Bar NSDictionary kIMKCommandMenuItemName dispatch) &
-            //      KeyKeyMac#4 (opt-in Cangjie 3/5 live prefix candidates with (+radical) hints & 1-press Space).
+            // 13r. v1.0.39 / KeyKeyMac#5: IMK System Menu Bar NSDictionary dispatch, macOS 26/27 XPC
+            //      representedObject==nil + tag routing, canonical ReverseLookup-* submenu, cross-controller
+            //      ensureSession() sync, and classic Cangjie non-popup parity (#4).
             do {
-                // (1) KeyKeyMac#5: Top-right macOS System Input Menu Bar dispatches via doCommand(by:command:)
-                //     with an NSDictionary ([kIMKCommandMenuItemName: NSMenuItem, kIMKCommandClientName: client]),
-                //     while Floating Bar gear popup dispatches with NSMenuItem directly.
+                // (1) Direct NSMenuItem (Floating Bar) + IMK NSDictionary (kIMKCommandMenuItemName / kIMKCommandClientName)
+                //     + XPC representedObject==nil tag-only routing + untagged tag==0 guard
                 expect(runtime.setPrimaryInputMethod("SmartCantonese"), "S13r(1): Start on SmartCantonese")
-                runtime.setReverseLookup("ReverseLookup-Generic-cj-cin")
+                runtime.setReverseLookup("")
                 runtime.setSimplifiedChineseEnabled(false)
                 testApp.idleSession?.setAlphanumericMode(false)
                 testApp.idleSession?.setFullWidthMode(false)
@@ -4287,12 +4288,18 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
 
                     let sysMenu = ctrlR.menu()!
                     let cj5Item = sysMenu.items.first(where: { ($0.representedObject as? String) == "Generic-cj5-hk-cin" })
+                    let blendedItem = sysMenu.items.first(where: { ($0.representedObject as? String) == "BlendedMixed" })
                     let revParent = sysMenu.items.first(where: { $0.submenu != nil })
+                    let revCj3Item = revParent?.submenu?.items.first(where: { ($0.representedObject as? String) == "ReverseLookup-Generic-cj-cin" })
+                    let revCj5Item = revParent?.submenu?.items.first(where: { ($0.representedObject as? String) == "ReverseLookup-Generic-cj5-hk-cin" })
                     let revOffItem = revParent?.submenu?.items.first(where: { ($0.representedObject as? String) == "" })
                     let simpItem = sysMenu.items.first(where: { $0.title.contains("簡體") || $0.title.contains("简体") || $0.title.contains("Simplified") })
                     let alphaItem = sysMenu.items.first(where: { $0.title.contains("英數") || $0.title.contains("英数") || $0.title.contains("English") })
                     let widthItem = sysMenu.items.first(where: { $0.title.contains("全形") || $0.title.contains("全角") || $0.title.contains("Full-Width") })
+                    let symItem = sysMenu.items.first(where: { $0.action == #selector(KeyKeyInputController.menuToggleSymbolPanel(_:)) })
+                    let kbdItem = sysMenu.items.first(where: { $0.action == #selector(KeyKeyInputController.menuTogglePunctKeyboard(_:)) })
 
+                    // (a) IMK command dictionary sender with representedObject populated
                     if let cj5Item = cj5Item, let action = cj5Item.action {
                         ctrlR.doCommand(by: action, command: [
                             kIMKCommandMenuItemName: cj5Item,
@@ -4300,15 +4307,21 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                         ])
                     }
                     let switchedViaDict = runtime.primaryInputMethod() == "Generic-cj5-hk-cin"
+                    let badgeCj5 = testApp.floatingBar.currentImBadge == "倉"
                     let flushedResidue = clientR.committed.contains("我")
 
-                    if let revOffItem = revOffItem, let action = revOffItem.action {
+                    if let revCj3Item = revCj3Item, let action = revCj3Item.action {
                         ctrlR.doCommand(by: action, command: [
-                            kIMKCommandMenuItemName: revOffItem,
+                            kIMKCommandMenuItemName: revCj3Item,
                             kIMKCommandClientName: clientR
                         ])
                     }
-                    let revUpdatedViaDict = runtime.activeReverseLookup().isEmpty
+                    let revCj3ViaDict = runtime.activeReverseLookup() == "ReverseLookup-Generic-cj-cin"
+                    let menuCheckAfterRev = ctrlR.menu()?.items
+                        .first(where: { $0.submenu != nil })?
+                        .submenu?.items
+                        .first(where: { ($0.representedObject as? String) == "ReverseLookup-Generic-cj-cin" })?
+                        .state == .on
 
                     if let simpItem = simpItem, let action = simpItem.action {
                         ctrlR.doCommand(by: action, command: [
@@ -4334,115 +4347,320 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     }
                     let widthToggledViaDict = testApp.idleSession?.isFullWidthMode ?? false
 
-                    // Direct NSMenuItem sender (Floating Bar gear popup) still switches back to SmartCantonese cleanly
+                    if let symItem = symItem, let action = symItem.action {
+                        ctrlR.doCommand(by: action, command: [
+                            kIMKCommandMenuItemName: symItem,
+                            kIMKCommandClientName: clientR
+                        ])
+                    }
+                    let symOpenedViaDict = testApp.symbolPanel.isVisible
+                    testApp.symbolPanel.hide()
+
+                    if let kbdItem = kbdItem, let action = kbdItem.action {
+                        ctrlR.doCommand(by: action, command: [
+                            kIMKCommandMenuItemName: kbdItem,
+                            kIMKCommandClientName: clientR
+                        ])
+                    }
+                    let kbdOpenedViaDict = testApp.punctuationKeyboard.isVisible
+                    testApp.punctuationKeyboard.hide()
+
+                    // (b) macOS 26/27 Golden Gate XPC simulation: representedObject == nil, integer tag preserved
+                    let xpcBlended = NSMenuItem(title: "Blended", action: #selector(KeyKeyInputController.menuSelectIM(_:)), keyEquivalent: "")
+                    xpcBlended.tag = blendedItem?.tag ?? 0
+                    xpcBlended.representedObject = nil
+                    ctrlR.doCommand(by: #selector(KeyKeyInputController.menuSelectIM(_:)), command: [
+                        kIMKCommandMenuItemName: xpcBlended,
+                        kIMKCommandClientName: clientR
+                    ])
+                    let switchedViaXpcTag = runtime.primaryInputMethod() == "BlendedMixed"
+                        && testApp.floatingBar.currentImBadge == "混"
+
+                    let xpcRevCj5 = NSMenuItem(title: "RevCJ5", action: #selector(KeyKeyInputController.menuSelectReverseLookup(_:)), keyEquivalent: "")
+                    xpcRevCj5.tag = revCj5Item?.tag ?? 0
+                    xpcRevCj5.representedObject = nil
+                    ctrlR.doCommand(by: #selector(KeyKeyInputController.menuSelectReverseLookup(_:)), command: [
+                        kIMKCommandMenuItemName: xpcRevCj5
+                    ])
+                    let revCj5ViaXpcTag = runtime.activeReverseLookup() == "ReverseLookup-Generic-cj5-hk-cin"
+
+                    let xpcRevOff = NSMenuItem(title: "Off", action: #selector(KeyKeyInputController.menuSelectReverseLookup(_:)), keyEquivalent: "")
+                    xpcRevOff.tag = revOffItem?.tag ?? 0
+                    xpcRevOff.representedObject = nil
+                    ctrlR.doCommand(by: #selector(KeyKeyInputController.menuSelectReverseLookup(_:)), command: [
+                        kIMKCommandMenuItemName: xpcRevOff
+                    ])
+                    let revOffViaXpcTag = runtime.activeReverseLookup().isEmpty
+
+                    // (c) Untagged NSMenuItem (tag == 0, representedObject == nil) safely no-ops
+                    // Enable a non-empty Reverse Lookup target first so an accidental "Off" resolution is caught.
+                    let untaggedIm = NSMenuItem(title: "Untagged", action: #selector(KeyKeyInputController.menuSelectIM(_:)), keyEquivalent: "")
+                    untaggedIm.tag = 0
+                    untaggedIm.representedObject = nil
+                    ctrlR.doCommand(by: #selector(KeyKeyInputController.menuSelectIM(_:)), command: [
+                        kIMKCommandMenuItemName: untaggedIm
+                    ])
+                    _ = runtime.setReverseLookup("ReverseLookup-Generic-cj5-hk-cin")
+                    let untaggedRev = NSMenuItem(title: "UntaggedRev", action: #selector(KeyKeyInputController.menuSelectReverseLookup(_:)), keyEquivalent: "")
+                    untaggedRev.tag = 0
+                    untaggedRev.representedObject = nil
+                    ctrlR.doCommand(by: #selector(KeyKeyInputController.menuSelectReverseLookup(_:)), command: [
+                        kIMKCommandMenuItemName: untaggedRev
+                    ])
+                    let untaggedNoOp = runtime.primaryInputMethod() == "BlendedMixed"
+                        && runtime.activeReverseLookup() == "ReverseLookup-Generic-cj5-hk-cin"
+
+                    // (d) Direct NSMenuItem sender (Floating Bar gear popup) for both menuSelectIM & menuSelectReverseLookup
                     let menuAfter = ctrlR.menu()!
                     let cantoItem = menuAfter.items.first(where: { ($0.representedObject as? String) == "SmartCantonese" })
-                    if let cantoItem = cantoItem, let action = cantoItem.action {
-                        ctrlR.perform(action, with: cantoItem)
-                    }
-                    let switchedViaDirectItem = runtime.primaryInputMethod() == "SmartCantonese"
+                    let directRevCj3 = menuAfter.items.first(where: { $0.submenu != nil })?
+                        .submenu?.items.first(where: { ($0.representedObject as? String) == "ReverseLookup-Generic-cj-cin" })
+                    ctrlR.menuSelectIM(cantoItem)
+                    ctrlR.menuSelectReverseLookup(directRevCj3)
+                    let directMenuOK = runtime.primaryInputMethod() == "SmartCantonese"
+                        && testApp.floatingBar.currentImBadge == "粵"
+                        && runtime.activeReverseLookup() == "ReverseLookup-Generic-cj-cin"
 
                     // Restore state
                     runtime.setReverseLookup("")
                     runtime.setSimplifiedChineseEnabled(false)
-                    if testApp.idleSession?.isAlphanumericMode() == true, let alphaItem = alphaItem, let action = alphaItem.action {
-                        ctrlR.perform(action, with: alphaItem)
+                    if testApp.idleSession?.isAlphanumericMode() == true, let alphaItem = alphaItem {
+                        ctrlR.menuToggleAlpha(alphaItem)
                     }
-                    if testApp.idleSession?.isFullWidthMode == true, let widthItem = widthItem, let action = widthItem.action {
-                        ctrlR.perform(action, with: widthItem)
+                    if testApp.idleSession?.isFullWidthMode == true, let widthItem = widthItem {
+                        ctrlR.menuToggleWidth(widthItem)
                     }
                     ctrlR.deactivateServer(clientR)
                     testApp.hideAllPanels()
 
-                    expect(switchedViaDict && flushedResidue && revUpdatedViaDict
+                    expect(switchedViaDict && badgeCj5 && flushedResidue
+                           && revCj3ViaDict && menuCheckAfterRev
                            && simpToggledViaDict && alphaToggledViaDict && widthToggledViaDict
-                           && switchedViaDirectItem,
-                           "S13r(1): KeyKeyMac#5 IMK doCommand(by:command:) NSDictionary switches sub-IM (cj5=\(switchedViaDict), residue='\(clientR.committed)'), ReverseLookup (\(revUpdatedViaDict)), SC (\(simpToggledViaDict)), Alpha (\(alphaToggledViaDict)), Width (\(widthToggledViaDict)), and direct NSMenuItem switches back (\(switchedViaDirectItem))")
+                           && symOpenedViaDict && kbdOpenedViaDict
+                           && switchedViaXpcTag && revCj5ViaXpcTag && revOffViaXpcTag
+                           && untaggedNoOp && directMenuOK,
+                           "S13r(1): v1.0.39 (#5) IMK NSDictionary (cj5=\(switchedViaDict), badge=\(badgeCj5), residue='\(clientR.committed)', rev=\(revCj3ViaDict), check=\(menuCheckAfterRev), sc=\(simpToggledViaDict), alpha=\(alphaToggledViaDict), width=\(widthToggledViaDict), sym=\(symOpenedViaDict), kbd=\(kbdOpenedViaDict)), XPC nil-representedObject tag routing (im=\(switchedViaXpcTag), rev=\(revCj5ViaXpcTag), off=\(revOffViaXpcTag), noOp=\(untaggedNoOp)), and direct NSMenuItem (\(directMenuOK)) all pass")
                 } else {
                     expect(false, "S13r(1): KeyKeyInputController initialized")
                 }
 
-                // (2) KeyKeyMac#4: Opt-in Cangjie 3/5 ShowPrefixCandidatesWhileTyping against real KeyKeyLexicon.klm
-                let v4Dir = URL(fileURLWithPath: tempUser).appendingPathComponent("Issue4CangjiePrefixTest", isDirectory: true).path
-                try? fm.createDirectory(atPath: v4Dir, withIntermediateDirectories: true)
-                let v4GenPlist = KeyKeyPlistStore.pathForModule(userDir: v4Dir)
-                let v4Cj3Plist = KeyKeyPlistStore.pathForModule(userDir: v4Dir, moduleSuffix: "Generic-cj-cin")
-                let g4 = KeyKeyPlistDocument()
-                g4.setString("UiLanguage", "zh-HK")
-                g4.setString("PrimaryInputMethod", "Generic-cj-cin")
-                try? KeyKeyPlistStore.saveAtomic(path: v4GenPlist, doc: g4)
+                // (2) Cross-controller & uninitialized-session (ensureSession()) sync + classic Cangjie non-popup parity (#4)
+                expect(runtime.setPrimaryInputMethod("SmartCantonese"), "S13r(2): Reset to SmartCantonese for cross-controller test")
+                testApp.idleSession?.setAlphanumericMode(false)
+                testApp.idleSession?.setFullWidthMode(false)
+                let clientActive = TestIMKTextInputClient()
+                if let ctrlActive = KeyKeyInputController(server: nil, delegate: nil, client: nil),
+                   let ctrlMenuOnly = KeyKeyInputController(server: nil, delegate: nil, client: nil) {
+                    ctrlActive.activateServer(clientActive)
+                    // ctrlMenuOnly intentionally never calls activateServer(_:) so its session starts nil -> exercises ensureSession()
+                    let menuOnlyMenu = ctrlMenuOnly.menu()!
+                    let cj3MenuItem = menuOnlyMenu.items.first(where: { ($0.representedObject as? String) == "Generic-cj-cin" })
+                    let xpcCj3 = NSMenuItem(title: "CJ3", action: #selector(KeyKeyInputController.menuSelectIM(_:)), keyEquivalent: "")
+                    xpcCj3.tag = cj3MenuItem?.tag ?? 0
+                    xpcCj3.representedObject = nil
+                    ctrlMenuOnly.doCommand(by: #selector(KeyKeyInputController.menuSelectIM(_:)), command: [
+                        kIMKCommandMenuItemName: xpcCj3
+                    ])
+                    let switchedAcrossControllers = runtime.primaryInputMethod() == "Generic-cj-cin"
+                        && testApp.floatingBar.currentImBadge == "倉"
 
-                let rt4 = KeyKeyRuntime(dataDir: dataDir, userDir: v4Dir)
-                expect(rt4.isInitialized, "S13r(2): Issue #4 runtime initialized")
-                let s4 = rt4.createSession()
-                s4.activate()
+                    // Classic Cangjie 3 stays silent while typing 'h', 'q', 'i' and commits '我' on Space immediately on ctrlActive!
+                    _ = ctrlActive.handle(makeKeyDownEvent(keyCode: 0x04, characters: "h"), client: clientActive)
+                    let silentOnH = !testApp.candidatePanel.isVisible
+                    _ = ctrlActive.handle(makeKeyDownEvent(keyCode: 0x0C, characters: "q"), client: clientActive)
+                    _ = ctrlActive.handle(makeKeyDownEvent(keyCode: 0x22, characters: "i"), client: clientActive)
+                    let silentOnHqi = !testApp.candidatePanel.isVisible
+                    _ = ctrlActive.handle(makeKeyDownEvent(keyCode: MacKeyTranslator.vkSpace, characters: " "), client: clientActive)
+                    let committedWo = clientActive.committed == "我"
 
-                func typeOV4(_ str: String, clear: Bool = true) -> KeyKeyStepSnapshot {
-                    if clear { s4.clearComposition() }
-                    var last = KeyKeyStepSnapshot()
-                    for b in str.utf8 {
-                        last = s4.handleOVKey(keyCode: UInt32(b), modifiers: 0)
-                    }
-                    return last
+                    // Cross-controller English/Full-Width sync: put ctrlActive in English + Full-Width, then verify
+                    // ctrlMenuOnly.menu() renders non-inverted Chinese/Half-Width labels and toggles both back cleanly.
+                    ctrlActive.menuToggleAlpha(nil)
+                    ctrlActive.menuToggleWidth(nil)
+                    let activeInEngFull = (ctrlActive.session?.isAlphanumericMode() == true)
+                        && (ctrlActive.session?.isFullWidthMode == true)
+                    let secondaryMenuInEngFull = ctrlMenuOnly.menu()!
+                    let secAlphaItem = secondaryMenuInEngFull.items.first(where: { $0.action == #selector(KeyKeyInputController.menuToggleAlpha(_:)) })
+                    let secWidthItem = secondaryMenuInEngFull.items.first(where: { $0.action == #selector(KeyKeyInputController.menuToggleWidth(_:)) })
+                    let labelsNotInverted = (secAlphaItem?.title.contains("中文") == true || secAlphaItem?.title.contains("Chinese") == true)
+                        && (secWidthItem?.title.contains("半形") == true || secWidthItem?.title.contains("半角") == true || secWidthItem?.title.contains("Half-Width") == true)
+                    ctrlMenuOnly.doCommand(by: #selector(KeyKeyInputController.menuToggleAlpha(_:)), command: [
+                        kIMKCommandMenuItemName: secAlphaItem as Any
+                    ])
+                    ctrlMenuOnly.doCommand(by: #selector(KeyKeyInputController.menuToggleWidth(_:)), command: [
+                        kIMKCommandMenuItemName: secWidthItem as Any
+                    ])
+                    let toggledBackToZhHalf = (ctrlActive.session?.isAlphanumericMode() == false)
+                        && (ctrlActive.session?.isFullWidthMode == false)
+                        && (testApp.idleSession?.isAlphanumericMode() == false)
+                        && (testApp.idleSession?.isFullWidthMode == false)
+
+                    // When activeController == nil, secondary controller Reverse Lookup click must preserve idleSession flags
+                    ctrlActive.deactivateServer(clientActive)
+                    testApp.idleSession?.setAlphanumericMode(true)
+                    testApp.idleSession?.setFullWidthMode(true)
+                    let revCjMenuItem = ctrlMenuOnly.menu()?.items
+                        .first(where: { $0.submenu != nil })?
+                        .submenu?.items
+                        .first(where: { ($0.representedObject as? String) == "ReverseLookup-Generic-cj-cin" })
+                    ctrlMenuOnly.menuSelectReverseLookup(revCjMenuItem)
+                    let idleFlagsPreserved = runtime.activeReverseLookup() == "ReverseLookup-Generic-cj-cin"
+                        && (testApp.idleSession?.isAlphanumericMode() == true)
+                        && (testApp.idleSession?.isFullWidthMode == true)
+
+                    // Restore clean state
+                    _ = runtime.setReverseLookup("")
+                    testApp.idleSession?.setAlphanumericMode(false)
+                    testApp.idleSession?.setFullWidthMode(false)
+                    testApp.hideAllPanels()
+                    _ = runtime.setPrimaryInputMethod("SmartCantonese")
+
+                    expect(switchedAcrossControllers && silentOnH && silentOnHqi && committedWo
+                           && activeInEngFull && labelsNotInverted && toggledBackToZhHalf && idleFlagsPreserved,
+                           "S13r(2): v1.0.39 (#5/#4) Secondary controller XPC tag + ensureSession() switches IM (\(switchedAcrossControllers)), preserves classic silent Cangjie 3 (silentH=\(silentOnH), silentHqi=\(silentOnHqi), committed='\(clientActive.committed)'), syncs English/Full-Width labels & toggles back (engFull=\(activeInEngFull), labels=\(labelsNotInverted), back=\(toggledBackToZhHalf)), and preserves idleSession flags when inactive (\(idleFlagsPreserved))")
+                } else {
+                    expect(false, "S13r(2): Cross-controller KeyKeyInputControllers initialized")
                 }
 
-                // Default ShowPrefixCandidatesWhileTyping == false stays silent on r / rs / rsh
-                let cj3OffR = typeOV4("r")
-                let cj3OffRsh = typeOV4("rsh")
-                expect(!cj3OffR.candidateVisible && !cj3OffRsh.candidateVisible,
-                       "S13r(2): Default ShowPrefixCandidatesWhileTyping=false keeps Cangjie 3 silent while typing")
+                // (3) Canonical shared Reverse Lookup submenu parity (Preferences <-> IMK menu, including custom .cin),
+                //     stray unprefixed ActivatedAroundFilters pruning on save (both IMK menu & PreferencesStore),
+                //     and zero custom Ctrl+Space (^Space) interception.
+                let customCinDirR = URL(fileURLWithPath: runtime.userDirectory)
+                    .appendingPathComponent("DataTables/Generic", isDirectory: true)
+                try? fm.createDirectory(at: customCinDirR, withIntermediateDirectories: true)
+                let customCinPathR = customCinDirR.appendingPathComponent("MyRevCustom.cin").path
+                let customCinTextR = """
+                %gen_inp
+                %ename MyRevCustom
+                %cname 自訂反查
+                %tcname 自訂反查
+                %scname 自订反查
+                %selkey 123456789
+                %keyname begin
+                a 日
+                %keyname end
+                %chardef begin
+                a 日
+                %chardef end
+                """
+                try? customCinTextR.write(toFile: customCinPathR, atomically: true, encoding: .utf8)
+                defer {
+                    try? fm.removeItem(atPath: customCinPathR)
+                    runtime.checkConfigStampsNow(signaled: true)
+                }
 
-                // Opt-in strictly on Generic-cj-cin (leaving Generic-cj5-hk-cin false)
-                let cj3Doc4 = KeyKeyPlistDocument()
-                cj3Doc4.setBool("ComposeWhileTyping", false)
-                cj3Doc4.setBool("ShowPrefixCandidatesWhileTyping", true)
-                try? KeyKeyPlistStore.saveAtomic(path: v4Cj3Plist, doc: cj3Doc4)
-                rt4.checkConfigStampsNow(signaled: true)
+                // Seed legacy stray unprefixed IM IDs written by pre-1.0.39 menus alongside valid filters
+                let dirtyDocR = KeyKeyPlistStore.load(path: genPlistS13)
+                dirtyDocR.setArray("ActivatedAroundFilters", [
+                    "AssociatedPhrase",
+                    "BopomofoCorrection",
+                    "Generic-cj-cin",
+                    "BlendedMixed",
+                    "Generic-simplex-cin",
+                    "SmartCantonese"
+                ])
+                try? KeyKeyPlistStore.saveAtomic(path: genPlistS13, doc: dirtyDocR)
+                runtime.checkConfigStampsNow(signaled: true)
 
-                let rOn = typeOV4("r")
-                let rHasCommon = ["嗎", "吧", "呢", "只", "叫", "別", "路", "員"].contains(where: { rOn.allCandidates.contains($0) })
-                let rPageHasPrefixHint = rOn.candidateAnnotations.contains(where: { $0.hasPrefix("r") && $0.contains("(+") })
-                let rSpaceCommit = s4.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
-                expect(rOn.candidateVisible
-                       && rOn.candidates.first == "口"
-                       && rOn.candidateAnnotations.first == ""
-                       && rPageHasPrefixHint
-                       && rHasCommon
-                       && rOn.allCandidates.last == "r"
-                       && rSpaceCommit.committedText == "口" && !s4.isComposing,
-                       "S13r(2): Opt-in Cangjie 3 'r' puts exact '口' #1 (''), frequency-ranked prefix chars next, trailing 'r' last, and 1-press Space commits '口' (got '\(rSpaceCommit.committedText)')")
+                let clientR3 = TestIMKTextInputClient()
+                if let ctrlR3 = KeyKeyInputController(server: nil, delegate: nil, client: nil) {
+                    ctrlR3.activateServer(clientR3)
+                    let menuR3 = ctrlR3.menu()!
+                    let revMenuItemsR3 = menuR3.items.first(where: { $0.submenu != nil })?.submenu?.items ?? []
+                    let menuRevKeys = revMenuItemsR3.compactMap { $0.representedObject as? String }
+                    let menuRevTitles = revMenuItemsR3.map { $0.title }
 
-                let rsOn = typeOV4("rs")
-                let rshOn = typeOV4("h", clear: false)
-                let bsToRs = s4.handleOVKey(keyCode: UInt32(KK_KEY_BACKSPACE), modifiers: 0)
-                let bsToR = s4.handleOVKey(keyCode: UInt32(KK_KEY_BACKSPACE), modifiers: 0)
-                let bsToEmpty = s4.handleOVKey(keyCode: UInt32(KK_KEY_BACKSPACE), modifiers: 0)
-                expect(rsOn.candidateVisible && rsOn.allCandidates.contains("嗎")
-                       && rshOn.candidateVisible && !rshOn.allCandidates.contains("口尸竹")
-                       && rshOn.allCandidates.last == "rsh"
-                       && bsToRs.candidateVisible
-                       && bsToR.candidateVisible && bsToR.candidates.first == "口"
-                       && !bsToEmpty.candidateVisible && !s4.isComposing,
-                       "S13r(2): Opt-in Cangjie 3 'rs'->'rsh' shows live prefix candidates without '口尸竹' clutter and Backspace updates smoothly to empty")
+                    let prefsRevOpts = MainActor.assumeIsolated { () -> [KeyKeyLocalization.ReverseLookupOption] in
+                        let st = PreferencesStore(userDir: runtime.userDirectory, dataDir: dataDir)
+                        return st.reverseLookupOptions()
+                    }
+                    let expectedBuiltInKeys = [
+                        "",
+                        "ReverseLookup-Generic-NewYale-cin",
+                        "ReverseLookup-Cantonese-Yale",
+                        "ReverseLookup-Cantonese-SidneyLau",
+                        "ReverseLookup-Cantonese-EduHK",
+                        "ReverseLookup-Generic-Relaxhk-cin",
+                        "ReverseLookup-Generic-cj-cin",
+                        "ReverseLookup-Generic-cj5-hk-cin",
+                        "ReverseLookup-Generic-stroke5-cin",
+                        "ReverseLookup-Mandarin-bpmf-cin",
+                        "ReverseLookup-Mandarin-bpmf-cin-HanyuPinyin",
+                        "ReverseLookup-Cantonese-Jyutping"
+                    ]
+                    let expectedAllKeys = expectedBuiltInKeys + ["ReverseLookup-Generic-MyRevCustom-cin"]
+                    let parityWithPrefs = (menuRevKeys == expectedAllKeys)
+                        && (prefsRevOpts.map { $0.key } == expectedAllKeys)
+                        && (menuRevTitles == prefsRevOpts.map { $0.label })
+                        && !menuRevKeys.contains("BlendedMixed")
+                        && !menuRevKeys.contains("Generic-simplex-cin")
+                        && !menuRevKeys.contains("Generic-simplex5-hk-cin")
 
-                let grmbOn = typeOV4("grmb")
-                let grmbAnn4 = grmbOn.candidateAnnotations.first ?? ""
-                let grmbCompact4 = KeyKeyCandidatePanelController.formatCandidateAnnotation(grmbAnn4, horizontal: true)
-                expect(grmbOn.candidates.first == "頡"
-                       && grmbAnn4 == "grmbc (+金)"
-                       && grmbCompact4 == "+金"
-                       && grmbOn.candidates.last == "grmb"
-                       && grmbOn.candidateAnnotations.last == "EN",
-                       "S13r(2): Opt-in Cangjie 3 'grmb'->頡 shows vertical 'grmbc (+金)' (got '\(grmbAnn4)'), horizontal compact '+金' (got '\(grmbCompact4)'), and trailing 'grmb' ('EN')")
+                    // Reject unprefixed bare IM ID in setReverseLookup
+                    let rejectsUnprefixed = !runtime.setReverseLookup("Generic-cj-cin")
 
-                // Decoupling: Generic-cj5-hk-cin remains default-off
-                expect(rt4.setPrimaryInputMethod("Generic-cj5-hk-cin"), "S13r(2): Switch to Cangjie 5 HK")
-                let cj5OffR = typeOV4("r")
-                expect(!cj5OffR.candidateVisible,
-                       "S13r(2): Cangjie 5 HK remains default-off when only Cangjie 3 enables ShowPrefixCandidatesWhileTyping")
+                    // Select Cantonese Yale via XPC dictionary (representedObject == nil, tag populated) -> prunes all stray bare IM IDs
+                    let yaleMenuItem = revMenuItemsR3.first(where: { ($0.representedObject as? String) == "ReverseLookup-Cantonese-Yale" })
+                    let xpcYale = NSMenuItem(title: "Yale", action: #selector(KeyKeyInputController.menuSelectReverseLookup(_:)), keyEquivalent: "")
+                    xpcYale.tag = yaleMenuItem?.tag ?? 0
+                    xpcYale.representedObject = nil
+                    ctrlR3.doCommand(by: #selector(KeyKeyInputController.menuSelectReverseLookup(_:)), command: [
+                        kIMKCommandMenuItemName: xpcYale
+                    ])
+                    let afterYaleDisk = KeyKeyPlistStore.load(path: genPlistS13).getArray("ActivatedAroundFilters")
+                    let yalePrunedOK = runtime.activeReverseLookup() == "ReverseLookup-Cantonese-Yale"
+                        && afterYaleDisk == ["AssociatedPhrase", "BopomofoCorrection", "ReverseLookup-Cantonese-Yale"]
 
-                s4.clearComposition()
-                s4.deactivate()
+                    // Select custom .cin ReverseLookup via direct NSMenuItem AND via XPC tag-only dictionary
+                    let customRevItem = revMenuItemsR3.first(where: { ($0.representedObject as? String) == "ReverseLookup-Generic-MyRevCustom-cin" })
+                    ctrlR3.menuSelectReverseLookup(customRevItem)
+                    let customDirectOK = runtime.activeReverseLookup() == "ReverseLookup-Generic-MyRevCustom-cin"
+                    _ = runtime.setReverseLookup("")
+                    let xpcCustom = NSMenuItem(title: "Custom", action: #selector(KeyKeyInputController.menuSelectReverseLookup(_:)), keyEquivalent: "")
+                    xpcCustom.tag = customRevItem?.tag ?? 0
+                    xpcCustom.representedObject = nil
+                    ctrlR3.doCommand(by: #selector(KeyKeyInputController.menuSelectReverseLookup(_:)), command: [
+                        kIMKCommandMenuItemName: xpcCustom
+                    ])
+                    let customXpcOK = runtime.activeReverseLookup() == "ReverseLookup-Generic-MyRevCustom-cin"
+
+                    // PreferencesStore.saveAll() also prunes stray legacy unprefixed IM IDs
+                    let prefsPruneDir = URL(fileURLWithPath: tempUser).appendingPathComponent("PrefsPruneAroundTest", isDirectory: true).path
+                    try? fm.createDirectory(atPath: prefsPruneDir, withIntermediateDirectories: true)
+                    let prefsPrunePlist = KeyKeyPlistStore.pathForModule(userDir: prefsPruneDir)
+                    let seedPrefsDirty = KeyKeyPlistDocument()
+                    seedPrefsDirty.setArray("ActivatedAroundFilters", [
+                        "AssociatedPhrase",
+                        "Generic-cj-cin",
+                        "BlendedMixed",
+                        "ReverseLookup-Cantonese-SidneyLau"
+                    ])
+                    try? KeyKeyPlistStore.saveAtomic(path: prefsPrunePlist, doc: seedPrefsDirty)
+                    let prefsSavedClean = MainActor.assumeIsolated { () -> Bool in
+                        let st = PreferencesStore(userDir: prefsPruneDir, dataDir: dataDir)
+                        st.markDirty()
+                        return st.saveAll()
+                    }
+                    let prefsAfterDisk = KeyKeyPlistStore.load(path: prefsPrunePlist).getArray("ActivatedAroundFilters")
+                    let prefsPrunedOK = prefsSavedClean
+                        && prefsAfterDisk == ["AssociatedPhrase", "ReverseLookup-Cantonese-SidneyLau"]
+
+                    // Zero custom Ctrl+Space (^Space) interception: macOS native ^Space passes through unhandled
+                    let ctrlSpaceHandled = ctrlR3.handle(
+                        makeKeyDownEvent(keyCode: MacKeyTranslator.vkSpace, characters: " ", modifierFlags: [.control]),
+                        client: clientR3
+                    )
+
+                    _ = runtime.setReverseLookup("")
+                    ctrlR3.deactivateServer(clientR3)
+                    testApp.hideAllPanels()
+
+                    expect(parityWithPrefs && rejectsUnprefixed && yalePrunedOK
+                           && customDirectOK && customXpcOK && prefsPrunedOK && !ctrlSpaceHandled,
+                           "S13r(3): v1.0.39 Reverse Lookup submenu shares 1:1 canonical 12+custom list with Preferences (parity=\(parityWithPrefs)), rejects unprefixed (\(rejectsUnprefixed)), prunes stray bare IM IDs on IMK XPC tag save (yale=\(yalePrunedOK), disk=\(afterYaleDisk)) & PreferencesStore save (\(prefsPrunedOK)), supports custom .cin direct/XPC (\(customDirectOK)/\(customXpcOK)), and passes native ^Space through (handled=\(ctrlSpaceHandled))")
+                } else {
+                    expect(false, "S13r(3): KeyKeyInputController initialized")
+                }
             }
 
             // Restore test config
@@ -5301,54 +5519,6 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                        && !reloaded36.canResetCustomEnglishTranslation
                        && diskBm36Reset.getString("CangjieGeneration", defaultValue: "") == "3",
                        "S14: v1.0.35/v1.0.36 12-IM moduleRows, EnableEnglishTranslation, BlendedMixed CangjieGeneration (3<->5), and CustomEnglishTranslation.txt parser/stage/Cancel/save/Reset lifecycle pass")
-            }
-
-            // KeyKeyMac#4: PreferencesStore ShowPrefixCandidatesWhileTyping defaults false,
-            // decouples Gen 3 from Gen 5, mirrors two-way Tab 4 <-> Tab 5, and strips non-Cangjie plists.
-            do {
-                let issue4PrefsDir = URL(fileURLWithPath: tempUser).appendingPathComponent("Issue4PrefsTest", isDirectory: true).path
-                try? fm.createDirectory(atPath: issue4PrefsDir, withIntermediateDirectories: true)
-                let st4 = PreferencesStore(userDir: issue4PrefsDir, dataDir: dataDir)
-                let defFalse = !st4.cjShowPrefixCandidates && !st4.genShowPrefixCandidates
-
-                // Toggle on Gen 3 in Tab 4 -> mirror into Tab 5 Generic-cj-cin, keep Gen 5 false
-                st4.selectTab(.cangjie)
-                st4.switchCangjieGeneration(to: 3)
-                st4.deferredBinding(\.cjShowPrefixCandidates).wrappedValue = true
-                st4.flushPendingViewActions()
-                st4.selectTab(.generic)
-                st4.selectGenericModule("Generic-cj-cin")
-                let mirroredTab4ToTab5 = st4.isSelectedGenericCangjie && st4.genShowPrefixCandidates
-
-                // Check Gen 5 stays false, then flip Gen 5 true from Tab 5 -> mirror back to Tab 4
-                st4.selectGenericModule("Generic-cj5-hk-cin")
-                let gen5StillFalse = st4.isSelectedGenericCangjie && !st4.genShowPrefixCandidates
-                st4.deferredBinding(\.genShowPrefixCandidates).wrappedValue = true
-                st4.flushPendingViewActions()
-                st4.selectTab(.cangjie)
-                st4.switchCangjieGeneration(to: 5)
-                let mirroredTab5ToTab4 = st4.cjShowPrefixCandidates
-
-                // Turn Gen 5 back off so Gen 3 = true, Gen 5 = false, then saveAll & verify disk + non-Cangjie strip
-                st4.deferredBinding(\.cjShowPrefixCandidates).wrappedValue = false
-                st4.flushPendingViewActions()
-                let saved4 = st4.saveAll()
-                let diskCj3 = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: issue4PrefsDir, moduleSuffix: "Generic-cj-cin"))
-                let diskCj5 = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: issue4PrefsDir, moduleSuffix: "Generic-cj5-hk-cin"))
-                let diskSim = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: issue4PrefsDir, moduleSuffix: "Generic-simplex-cin"))
-                let reloaded4 = PreferencesStore(userDir: issue4PrefsDir, dataDir: dataDir)
-                reloaded4.switchCangjieGeneration(to: 3)
-                let reloadGen3True = reloaded4.cjShowPrefixCandidates
-                reloaded4.switchCangjieGeneration(to: 5)
-                let reloadGen5False = !reloaded4.cjShowPrefixCandidates
-
-                expect(defFalse && mirroredTab4ToTab5 && gen5StillFalse && mirroredTab5ToTab4
-                       && saved4
-                       && diskCj3.getBool("ShowPrefixCandidatesWhileTyping", defaultValue: false)
-                       && !diskCj5.getBool("ShowPrefixCandidatesWhileTyping", defaultValue: true)
-                       && diskSim.getString("ShowPrefixCandidatesWhileTyping", defaultValue: "__ABSENT__") == "__ABSENT__"
-                       && reloadGen3True && reloadGen5False,
-                       "S14: KeyKeyMac#4 ShowPrefixCandidatesWhileTyping defaults false, mirrors Tab 4 <-> Tab 5, decouples Gen 3/5, and strips non-Cangjie plists")
             }
 
             offscreenWin.contentView = nil

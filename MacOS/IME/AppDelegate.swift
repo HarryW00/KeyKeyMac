@@ -555,9 +555,15 @@ public final class KeyKeyAppDelegate: NSObject, NSApplicationDelegate {
         let lang = cfg.uiLanguage
         let primary = s.runtime.primaryInputMethod()
 
-        for im in s.runtime.availableInputMethods() where !im.suppressed {
+        let allIMs = s.runtime.availableInputMethods()
+        var imTagMap: [Int: String] = [:]
+        for (idx, im) in allIMs.enumerated() {
+            let tag = KeyKeyInputController.imMenuTagBase + idx
+            imTagMap[tag] = im.identifier
+            guard !im.suppressed else { continue }
             let item = NSMenuItem(title: im.localizedName, action: #selector(idleSelectIM(_:)), keyEquivalent: "")
             item.target = self
+            item.tag = tag
             item.representedObject = im.identifier
             item.state = (im.identifier == primary) ? .on : .off
             if #available(macOS 14.0, *) {
@@ -565,6 +571,7 @@ public final class KeyKeyAppDelegate: NSObject, NSApplicationDelegate {
             }
             m.addItem(item)
         }
+        KeyKeyInputController.recordMenuTagTables(imByTag: imTagMap)
         m.addItem(.separator())
 
         let simpItem = NSMenuItem(
@@ -607,14 +614,17 @@ public final class KeyKeyAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func idleSelectIM(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String, let s = idleSession else { return }
+        guard let s = idleSession,
+              let id = KeyKeyInputController.resolveInputMethodIdentifier(for: sender, runtime: s.runtime) else { return }
         _ = s.selectInputMethodWithToast(id)
+        s.runtime.checkConfigStampsNow(signaled: true)
         refreshFloatingBar()
     }
 
     @objc private func idleToggleSimplified(_ sender: NSMenuItem) {
         guard let s = idleSession else { return }
         _ = s.toggleSimplifiedChineseWithToast()
+        s.runtime.checkConfigStampsNow(signaled: true)
         refreshFloatingBar()
     }
 

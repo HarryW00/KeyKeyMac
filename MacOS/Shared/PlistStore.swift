@@ -775,6 +775,39 @@ public enum KeyKeyPlistStore {
         }
     }
 
+    /// Keeps only valid around-filters (`AssociatedPhrase`, `BopomofoCorrection`, and at most one
+    /// `ReverseLookup-*`), pruning any legacy stray unprefixed IM IDs written by pre-1.0.39 menus.
+    public static func sanitizeActivatedAroundFilters(
+        _ existing: [String],
+        reverseLookupOverride: String? = nil
+    ) -> [String] {
+        var result: [String] = []
+        var seen = Set<String>()
+        var chosenRev: String? = nil
+        if let ov = reverseLookupOverride {
+            let trimmedOv = ov.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedOv.isEmpty {
+                chosenRev = ""
+            } else {
+                chosenRev = trimmedOv.hasPrefix("ReverseLookup-") ? trimmedOv : "ReverseLookup-\(trimmedOv)"
+            }
+        }
+        for raw in existing {
+            let item = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if item == "AssociatedPhrase" || item == "BopomofoCorrection" {
+                if seen.insert(item).inserted {
+                    result.append(item)
+                }
+            } else if item.hasPrefix("ReverseLookup-"), reverseLookupOverride == nil, chosenRev == nil {
+                chosenRev = item
+            }
+        }
+        if let rev = chosenRev, !rev.isEmpty, seen.insert(rev).inserted {
+            result.append(rev)
+        }
+        return result
+    }
+
     public static func readReloadGenToken(userDir: String) -> String {
         let path = (userDir as NSString).appendingPathComponent(reloadGenMarkerFileName)
         guard let str = try? String(contentsOfFile: path, encoding: .utf8) else { return "" }

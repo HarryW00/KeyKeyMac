@@ -385,7 +385,25 @@ public final class KeyKeyRuntime {
         lock.lock()
         defer { lock.unlock() }
         guard let rt = rawRuntime else { return false }
-        return withUtf8Bytes(identifier) { p, l in
+        let trimmed = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.isEmpty || trimmed.hasPrefix("ReverseLookup-") else { return false }
+        let plistPath = KeyKeyPlistStore.pathForModule(userDir: userDirectory)
+        let doc = KeyKeyPlistStore.load(path: plistPath)
+        let existing = doc.getArray("ActivatedAroundFilters")
+        let hasStray = existing.contains { raw in
+            let item = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return item != "AssociatedPhrase" && item != "BopomofoCorrection" && !item.hasPrefix("ReverseLookup-")
+        }
+        if hasStray {
+            let cleaned = KeyKeyPlistStore.sanitizeActivatedAroundFilters(existing, reverseLookupOverride: trimmed)
+            doc.setArray("ActivatedAroundFilters", cleaned)
+            guard (try? KeyKeyPlistStore.saveAtomic(path: plistPath, doc: doc)) != nil else { return false }
+            _ = kk_runtime_check_reload(rt, 1, 1)
+            refreshAppearanceLocked()
+            cachedSymbolCategories = nil
+            return kkConsumeBytesToString(kk_runtime_active_reverse_lookup(rt)) == trimmed
+        }
+        return withUtf8Bytes(trimmed) { p, l in
             kk_runtime_set_reverse_lookup(rt, p, l)
         } != 0
     }
