@@ -325,6 +325,7 @@ struct GenericImConfig {
     use_numpad_stroke_keys: bool,
     use_uiojkl_stroke_keys: bool,
     shift_key_always_commit_uppercase: bool,
+    show_prefix_candidates_while_typing: bool,
 }
 
 pub fn is_builtin_cangjie_or_quick_module(module_id: &str) -> bool {
@@ -359,6 +360,7 @@ impl GenericImConfig {
                 use_numpad_stroke_keys: false,
                 use_uiojkl_stroke_keys: false,
                 shift_key_always_commit_uppercase: false,
+                show_prefix_candidates_while_typing: false,
             }
         } else if lower == "generic-newyale-cin" {
             // Multi-habit Hong Kong Cantonese table (新耶魯 / NewYale): live auto-compose + dynamic usage-frequency.
@@ -377,6 +379,7 @@ impl GenericImConfig {
                 use_numpad_stroke_keys: false,
                 use_uiojkl_stroke_keys: false,
                 shift_key_always_commit_uppercase: false,
+                show_prefix_candidates_while_typing: false,
             }
         } else if lower == "generic-simplex5-hk-cin" {
             // Hong Kong Quick 5 (速成五代): 2-key head+tail with default frequency learning.
@@ -395,6 +398,7 @@ impl GenericImConfig {
                 use_numpad_stroke_keys: false,
                 use_uiojkl_stroke_keys: false,
                 shift_key_always_commit_uppercase: false,
+                show_prefix_candidates_while_typing: false,
             }
         } else if lower == "generic-stroke5-cin" {
             // Hong Kong 5-Stroke (五筆畫): hspnz + wsadz + macOS jkluio (or opt-in G6/T5 uiojkl), live prefix compose + frequency.
@@ -413,6 +417,7 @@ impl GenericImConfig {
                 use_numpad_stroke_keys: false,
                 use_uiojkl_stroke_keys: false,
                 shift_key_always_commit_uppercase: false,
+                show_prefix_candidates_while_typing: false,
             }
         } else if lower.contains("cj") && lower.ends_with("cin") {
             Self {
@@ -430,6 +435,7 @@ impl GenericImConfig {
                 use_numpad_stroke_keys: false,
                 use_uiojkl_stroke_keys: false,
                 shift_key_always_commit_uppercase: false,
+                show_prefix_candidates_while_typing: false,
             }
         } else if lower.contains("simplex") && lower.ends_with("cin") {
             Self {
@@ -447,6 +453,7 @@ impl GenericImConfig {
                 use_numpad_stroke_keys: false,
                 use_uiojkl_stroke_keys: false,
                 shift_key_always_commit_uppercase: false,
+                show_prefix_candidates_while_typing: false,
             }
         } else {
             // Custom Generic .cin tables default to ComposeWhileTyping=false (matching OVIMGeneric.cpp:715);
@@ -466,6 +473,7 @@ impl GenericImConfig {
                 use_numpad_stroke_keys: false,
                 use_uiojkl_stroke_keys: false,
                 shift_key_always_commit_uppercase: false,
+                show_prefix_candidates_while_typing: false,
             }
         }
     }
@@ -678,6 +686,7 @@ pub struct EngineRuntime {
     user_cache: UserLearningCache,
     appearance: AppearanceSettings,
     symbol_categories: Mutex<Option<Vec<SymbolCategory>>>,
+    cangjie_char_scores: Mutex<std::collections::HashMap<String, (u8, f32)>>,
     user_canned_stamp: Option<(u64, u64)>,
     user_canned_txt_stamp: Option<(u64, u64)>,
     custom_assoc_stamp: Option<(u64, u64)>,
@@ -780,6 +789,7 @@ impl EngineRuntime {
             user_cache,
             appearance: AppearanceSettings::default(),
             symbol_categories: Mutex::new(None),
+            cangjie_char_scores: Mutex::new(std::collections::HashMap::new()),
             user_canned_stamp,
             user_canned_txt_stamp,
             custom_assoc_stamp,
@@ -1770,6 +1780,12 @@ impl EngineRuntime {
                 cfg.use_uiojkl_stroke_keys =
                     root.get_bool("UseUiojklStrokeKeys", cfg.use_uiojkl_stroke_keys);
             }
+            if lower == "generic-cj-cin" || lower == "generic-cj5-hk-cin" {
+                cfg.show_prefix_candidates_while_typing = root.get_bool(
+                    "ShowPrefixCandidatesWhileTyping",
+                    cfg.show_prefix_candidates_while_typing,
+                );
+            }
         }
         cfg
     }
@@ -2062,6 +2078,58 @@ impl EngineRuntime {
         } else {
             true
         }
+    }
+
+    fn cangjie_prefix_char_score(&self, ch: &str) -> (u8, f32) {
+        if let Ok(guard) = self.cangjie_char_scores.lock() {
+            if let Some(&sc) = guard.get(ch) {
+                return sc;
+            }
+        }
+        let mut best: Option<f32> = None;
+        let canto_rds = crate::cantonese::lookup_cantonese_readings(&self.lexicon, ch);
+        let attested_rev = !canto_rds.is_empty();
+        for rd in canto_rds {
+            let mut found_toned = false;
+            for hit in self.lexicon.find_unigrams(&format!("@CT:{rd}")) {
+                if hit.value == ch {
+                    found_toned = true;
+                    best = Some(best.map_or(hit.log_prob, |b| b.max(hit.log_prob)));
+                }
+            }
+            if !found_toned {
+                let base = rd.trim_end_matches(|c: char| c.is_ascii_digit());
+                if !base.is_empty() {
+                    for hit in self.lexicon.find_unigrams(&format!("@C:{base}")) {
+                        if hit.value == ch {
+                            best = Some(best.map_or(hit.log_prob, |b| b.max(hit.log_prob)));
+                        }
+                    }
+                }
+            }
+        }
+        for bpmf_k in self.lexicon.find_bpmf_keys_for_char(ch) {
+            for hit in self.lexicon.find_unigrams(&bpmf_k) {
+                if hit.value == ch {
+                    best = Some(best.map_or(hit.log_prob, |b| b.max(hit.log_prob)));
+                }
+            }
+        }
+        let res = if let Some(prob) = best {
+            (0u8, prob)
+        } else if attested_rev {
+            (0u8, -15.0)
+        } else if crate::hkscs::is_big5_or_hkscs(ch) {
+            (1u8, -99.0)
+        } else {
+            (2u8, -199.0)
+        };
+        if let Ok(mut guard) = self.cangjie_char_scores.lock() {
+            if guard.len() < 32_768 {
+                guard.insert(ch.to_string(), res);
+            }
+        }
+        res
     }
 
     fn cin_localized_name_without_decode(&self, module_id: &str, locale: &str) -> Option<String> {
@@ -5433,9 +5501,13 @@ impl EngineSession {
                     let is_stroke5 = module_id.eq_ignore_ascii_case("Generic-stroke5-cin");
                     let single_item = items.len() == 1;
                     let is_live = *live_compose;
-                    let send_first_one_page =
-                        rt.generic_im_config(module_id).send_first_with_space_one_page;
-                    if (is_live && is_stroke5) || (is_live && single_item) {
+                    let gcfg = rt.generic_im_config(module_id);
+                    let is_cj_live_prefix = is_live
+                        && gcfg.show_prefix_candidates_while_typing
+                        && (module_id.eq_ignore_ascii_case("Generic-cj-cin")
+                            || module_id.eq_ignore_ascii_case("Generic-cj5-hk-cin"));
+                    let send_first_one_page = gcfg.send_first_with_space_one_page;
+                    if (is_live && is_stroke5) || (is_live && single_item) || is_cj_live_prefix {
                         let global = self.cand_page * self.per_page() + self.cand_highlight;
                         Some(self.apply_candidate_index(rt, global))
                     } else if self.cand_sel_keys.first() == Some(&' ') {
@@ -8846,6 +8918,88 @@ impl EngineSession {
         let (mut cands, is_wildcard) =
             rt.lookup_generic_candidates(module_id, cin, cfg, &pat, limit, false);
         let mut annotations: Vec<String> = Vec::new();
+        let is_cj = module_id.eq_ignore_ascii_case("Generic-cj-cin")
+            || module_id.eq_ignore_ascii_case("Generic-cj5-hk-cin");
+        let want_cj_prefix = is_cj
+            && cfg.show_prefix_candidates_while_typing
+            && !is_wildcard
+            && !send_if_single
+            && !pat.is_empty();
+        if want_cj_prefix {
+            let eff_pat = EngineRuntime::normalize_generic_query_key(
+                module_id,
+                cin,
+                &pat,
+                cfg.match_zero_or_more_char,
+                cfg.use_uiojkl_stroke_keys,
+            );
+            annotations = vec![String::new(); cands.len()];
+            let exact_set: HashSet<String> = cands.iter().cloned().collect();
+            let mut best_by_char: std::collections::HashMap<String, (usize, String, usize)> =
+                std::collections::HashMap::new();
+            let mut seq = 0usize;
+            for (k, vals) in cin.entries.range(eff_pat.clone()..) {
+                if !k.starts_with(&eff_pat) {
+                    break;
+                }
+                if k.len() <= eff_pat.len() || k.len() > cfg.max_radical_length {
+                    continue;
+                }
+                for v in vals {
+                    if exact_set.contains(v)
+                        || !EngineRuntime::matches_encoding_filter(&cfg.use_encoding, v)
+                    {
+                        continue;
+                    }
+                    seq += 1;
+                    match best_by_char.get_mut(v) {
+                        Some(existing) => {
+                            if k.len() < existing.0 {
+                                existing.0 = k.len();
+                                existing.1 = k.clone();
+                                existing.2 = seq;
+                            }
+                        }
+                        None => {
+                            best_by_char.insert(v.clone(), (k.len(), k.clone(), seq));
+                        }
+                    }
+                }
+            }
+            let mut scored: Vec<(u8, f32, usize, String, usize, String)> =
+                Vec::with_capacity(best_by_char.len());
+            for (ch, (k_len, k, first_seq)) in best_by_char {
+                let (tier, prob) = rt.cangjie_prefix_char_score(&ch);
+                scored.push((tier, prob, k_len, k, first_seq, ch));
+            }
+            scored.sort_by(|a, b| {
+                a.0.cmp(&b.0)
+                    .then_with(|| {
+                        b.1.partial_cmp(&a.1)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .then_with(|| a.2.cmp(&b.2))
+                    .then_with(|| a.3.cmp(&b.3))
+                    .then_with(|| a.4.cmp(&b.4))
+            });
+            let remaining_slots = limit.saturating_sub(cands.len());
+            for (_, _, _, k, _, ch) in scored.into_iter().take(remaining_slots) {
+                let rem_rads: String = k[eff_pat.len()..]
+                    .chars()
+                    .map(|rc| {
+                        let s = rc.to_string();
+                        cin.keynames.get(&s).cloned().unwrap_or(s)
+                    })
+                    .collect();
+                let ann = if rem_rads.is_empty() {
+                    k
+                } else {
+                    format!("{k} (+{rem_rads})")
+                };
+                cands.push(ch);
+                annotations.push(ann);
+            }
+        }
         let primary_empty = cands.is_empty();
         let min_en_len = if primary_empty { 2 } else { 3 };
         if rt.is_english_translation_enabled()
@@ -8856,7 +9010,7 @@ impl EngineSession {
             let en_hits = rt.lookup_english_translation_candidates(&pat, primary_empty, 24);
             if !en_hits.is_empty() {
                 let mut seen: HashSet<String> = cands.iter().cloned().collect();
-                annotations = vec![String::new(); cands.len()];
+                annotations.resize(cands.len(), String::new());
                 for (text, key_en) in en_hits {
                     if EngineRuntime::matches_encoding_filter(&cfg.use_encoding, &text)
                         && seen.insert(text.clone())
@@ -8869,10 +9023,19 @@ impl EngineSession {
                     cands.push(pat.clone());
                     annotations.push("EN".to_string());
                 }
-                if annotations.iter().all(|a| a.is_empty()) {
-                    annotations.clear();
-                }
             }
+        }
+        if want_cj_prefix
+            && !cands.is_empty()
+            && pat.bytes().all(|b| b.is_ascii_lowercase())
+            && !cands.iter().any(|c| c == &pat)
+        {
+            annotations.resize(cands.len(), String::new());
+            cands.push(pat.clone());
+            annotations.push("EN".to_string());
+        }
+        if annotations.iter().all(|a| a.is_empty()) {
+            annotations.clear();
         }
         if cands.is_empty() {
             if send_if_single {
@@ -9819,9 +9982,14 @@ impl EngineSession {
                     self.pop_generic_key();
                     self.close_candidates();
                     if !self.generic_keys.is_empty() {
+                        let has_wc_left = self.generic_keys.iter().any(|&k| {
+                            Some(k) == cfg.match_one_char || Some(k) == cfg.match_zero_or_more_char
+                        });
                         if has_stroke5_non_stroke_en_key(&self.generic_keys) {
                             self.compose_generic_english_only(rt);
-                        } else if cfg.compose_while_typing {
+                        } else if cfg.compose_while_typing
+                            || (is_cj && cfg.show_prefix_candidates_while_typing && !has_wc_left)
+                        {
                             self.compose_generic(rt, module_id, &cin, &cfg, false, true);
                         } else if was_live_generic_panel && rt.is_english_translation_enabled() {
                             if is_quick && self.generic_keys.len() == cfg.max_radical_length {
@@ -10148,8 +10316,15 @@ impl EngineSession {
                 return true;
             }
 
-            if cfg.compose_while_typing {
+            if cfg.compose_while_typing
+                || (is_cj && cfg.show_prefix_candidates_while_typing && !is_wc && !has_buffered_wc)
+            {
                 self.compose_generic(rt, module_id, &cin, &cfg, false, true);
+            } else if is_cj
+                && cfg.show_prefix_candidates_while_typing
+                && (is_wc || has_buffered_wc)
+            {
+                self.close_candidates();
             } else if is_cj
                 && rt.is_english_translation_enabled()
                 && !is_wc
@@ -19575,6 +19750,210 @@ abc 乙
         assert_eq!(after_bg.candidates[1], "靄", "bigram target 靄 must rise to #2 after 香");
         assert_eq!(after_bg.candidates.last().map(|s| s.as_str()), Some("oi"));
         assert_eq!(after_bg.candidate_annotations.last().map(|s| s.as_str()), Some("EN"));
+
+        sess.deactivate(&mut rt);
+        drop(rt);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_macos_issue4_cangjie_opt_in_prefix_candidates_and_space_commit() {
+        let root = std::env::temp_dir().join(format!(
+            "kk_issue4_cj_prefix_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let data_dir = root.join("data");
+        let db_dir = data_dir.join("Databases");
+        let user_dir = root.join("user");
+        fs::create_dir_all(&db_dir).unwrap();
+        fs::create_dir_all(&user_dir).unwrap();
+
+        let cj3_cin = CinTable::parse_str(
+            "Generic-cj-cin",
+            "%gen_inp\n%ename cj\n%cname 倉頡\n%selkey 123456789\n\
+             %keyname begin\na 日\nb 月\nc 金\nd 木\nf 火\ng 土\nh 竹\nm 一\no 人\nr 口\ns 尸\nz 重\n%keyname end\n\
+             %chardef begin\n\
+             r 口\n\
+             rba 吧\n\
+             rc 只\n\
+             rs 㕧\n\
+             rsqf 嗎\n\
+             rsh 叨\n\
+             rshf 煦\n\
+             grmbc 頡\n\
+             %chardef end\n",
+        )
+        .unwrap();
+        let cj5_cin = CinTable::parse_str(
+            "Generic-cj5-hk-cin",
+            "%gen_inp\n%ename cj5_hk\n%cname 倉頡五代\n%selkey 123456789\n\
+             %keyname begin\na 日\nb 月\nc 金\nf 火\nh 竹\nr 口\ns 尸\n%keyname end\n\
+             %chardef begin\n\
+             r 口\n\
+             rba 吧\n\
+             %chardef end\n",
+        )
+        .unwrap();
+
+        let mut unigrams: BTreeMap<String, Vec<(String, f32, f32)>> = BTreeMap::new();
+        unigrams.insert("@CR:嗎".to_string(), vec![("maa1 maa3".to_string(), 0.0, 0.0)]);
+        unigrams.insert("@CT:maa3".to_string(), vec![("嗎".to_string(), -2.0, 0.0)]);
+        unigrams.insert("@CR:只".to_string(), vec![("zi2".to_string(), 0.0, 0.0)]);
+        unigrams.insert("@CT:zi2".to_string(), vec![("只".to_string(), -2.5, 0.0)]);
+        unigrams.insert("@CR:吧".to_string(), vec![("baa1".to_string(), 0.0, 0.0)]);
+        unigrams.insert("@CT:baa1".to_string(), vec![("吧".to_string(), -3.0, 0.0)]);
+        unigrams.insert("@CR:叨".to_string(), vec![("tou1".to_string(), 0.0, 0.0)]);
+        unigrams.insert("@CT:tou1".to_string(), vec![("叨".to_string(), -4.5, 0.0)]);
+        unigrams.insert("@CR:煦".to_string(), vec![("heoi2".to_string(), 0.0, 0.0)]);
+        unigrams.insert("@CT:heoi2".to_string(), vec![("煦".to_string(), -6.5, 0.0)]);
+
+        let klm_bytes = crate::klm::build_klm_bytes(&crate::klm::KlmBuildInput {
+            version: "1.0.38-issue4-test".to_string(),
+            unigrams,
+            bigrams: Vec::new(),
+            bpmf_fwd: BTreeMap::new(),
+            bpmf_rev: BTreeMap::new(),
+            assoc: BTreeMap::new(),
+            tc2sc_stage0: BTreeMap::new(),
+            tc2sc_stage1: BTreeMap::new(),
+            system_cins: vec![cj3_cin, cj5_cin],
+            canned_messages_xml: String::new(),
+        })
+        .unwrap();
+        fs::write(db_dir.join("KeyKeyLexicon.klm"), klm_bytes).unwrap();
+        fs::write(
+            user_dir.join("com.keykeywin.KeyKey.plist"),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+             <key>PrimaryInputMethod</key><string>Generic-cj-cin</string>\
+             </dict></plist>",
+        )
+        .unwrap();
+        fs::write(
+            user_dir.join("com.keykeywin.KeyKey.Generic-cj-cin.plist"),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+             <key>ComposeWhileTyping</key><string>false</string>\
+             <key>UseDynamicFrequency</key><string>true</string>\
+             </dict></plist>",
+        )
+        .unwrap();
+
+        let mut rt = EngineRuntime::initialize(data_dir.clone(), user_dir.clone(), "zh_HK".to_string())
+            .expect("init issue4 runtime");
+        let mut sess = EngineSession::new();
+        sess.activate(&mut rt);
+
+        // 1. Default ShowPrefixCandidatesWhileTyping=false keeps classic 1.1.2528 Cangjie silent while typing.
+        for b in b"rsh" {
+            let pred = sess.test_ov_key(&mut rt, *b as u32, 0);
+            let step = sess.handle_ov_key(&mut rt, *b as u32, 0, "");
+            assert_eq!(pred, step.handled);
+            assert!(!step.candidate_visible, "default-off Cangjie must stay silent");
+        }
+        sess.handle_ov_key(&mut rt, KEY_ESC, 0, "");
+
+        // 2. Enable ShowPrefixCandidatesWhileTyping=true strictly on Generic-cj-cin.
+        fs::write(
+            user_dir.join("com.keykeywin.KeyKey.Generic-cj-cin.plist"),
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+             <key>ComposeWhileTyping</key><string>false</string>\
+             <key>UseDynamicFrequency</key><string>true</string>\
+             <key>ShowPrefixCandidatesWhileTyping</key><string>true</string>\
+             </dict></plist>",
+        )
+        .unwrap();
+        rt.check_and_reload_config_if_needed(true, true);
+
+        // `r` -> exact `口` (#1, empty annotation), frequency-ordered prefix hits (`嗎`, `只`, `吧`, ...), trailing `r` (`EN`), no radical clutter.
+        assert!(sess.test_ov_key(&mut rt, b'r' as u32, 0));
+        let r_snap = sess.handle_ov_key(&mut rt, b'r' as u32, 0, "");
+        assert!(r_snap.candidate_visible);
+        assert_eq!(r_snap.candidates[0], "口");
+        assert_eq!(r_snap.candidate_annotations[0], "");
+        assert_eq!(r_snap.candidates[1], "嗎");
+        assert_eq!(r_snap.candidates[2], "只");
+        assert_eq!(r_snap.candidates[3], "吧");
+        assert_eq!(r_snap.candidate_annotations[3], "rba (+月日)");
+        assert_eq!(r_snap.all_candidates.last().map(|s| s.as_str()), Some("r"));
+        assert_eq!(r_snap.candidate_annotations.last().map(|s| s.as_str()), Some("EN"));
+
+        // 1-press Space while live commits `#1` (`口`) immediately!
+        assert!(sess.test_ov_key(&mut rt, KEY_SPACE, 0));
+        let r_space = sess.handle_ov_key(&mut rt, KEY_SPACE, 0, "");
+        assert_eq!(r_space.committed_text, "口");
+        assert!(!sess.is_composing());
+
+        // `r` -> `s` -> `h`: exact `叨` #1, prefix `煦` (`rshf (+火)`), trailing `rsh` (`EN`), zero `口尸竹` clutter.
+        for b in b"rsh" {
+            let pred = sess.test_ov_key(&mut rt, *b as u32, 0);
+            let st = sess.handle_ov_key(&mut rt, *b as u32, 0, "");
+            assert_eq!(pred, st.handled);
+        }
+        let rsh_snap = sess.snapshot(&rt, false);
+        assert_eq!(rsh_snap.candidates, vec!["叨", "煦", "rsh"]);
+        assert_eq!(rsh_snap.candidate_annotations, vec!["", "rshf (+火)", "EN"]);
+        assert!(!rsh_snap.all_candidates.iter().any(|c| c == "口尸竹"));
+
+        // Backspace updates live `rsh -> rs -> r -> ""` and closes cleanly at empty.
+        let bs_rs = sess.handle_ov_key(&mut rt, KEY_BACKSPACE, 0, "");
+        assert!(bs_rs.candidate_visible && bs_rs.candidates.contains(&"嗎".to_string()));
+        let bs_r = sess.handle_ov_key(&mut rt, KEY_BACKSPACE, 0, "");
+        assert!(bs_r.candidate_visible && bs_r.candidates.first().map(|s| s.as_str()) == Some("口"));
+        let bs_empty = sess.handle_ov_key(&mut rt, KEY_BACKSPACE, 0, "");
+        assert!(!bs_empty.candidate_visible && !sess.is_composing());
+
+        // Selecting a prefix item (`2` on `rsh` -> `煦`) must NOT pollute `generic_candidate_order`.
+        for b in b"rsh" {
+            sess.handle_ov_key(&mut rt, *b as u32, 0, "");
+        }
+        let pick_prefix = sess.handle_ov_key(&mut rt, b'2' as u32, 0, "");
+        assert_eq!(pick_prefix.committed_text, "煦");
+        assert!(
+            !rt.user_cache
+                .generic_orders
+                .contains_key(&("Generic-cj-cin".to_string(), "rsh".to_string())),
+            "selecting prefix completion must not write bogus generic_candidate_order row"
+        );
+
+        // `Down` locks the candidate list (`candidate_in_control == true`) so `Space` preserves highlight / pages.
+        sess.handle_ov_key(&mut rt, b'r' as u32, 0, "");
+        let down_snap = sess.handle_ov_key(&mut rt, KEY_DOWN, 0, "");
+        assert!(down_snap.candidate_in_control && down_snap.highlighted_candidate_index == 1);
+        let locked_ret = sess.handle_ov_key(&mut rt, KEY_RETURN, 0, "");
+        assert_eq!(locked_ret.committed_text, "嗎");
+
+        // Dead-end invalid code `rsz` (0 exact & 0 prefix matches) closes popup cleanly and beeps/clears on Space.
+        for b in b"rsz" {
+            sess.handle_ov_key(&mut rt, *b as u32, 0, "");
+        }
+        let rsz_snap = sess.snapshot(&rt, false);
+        assert!(!rsz_snap.candidate_visible);
+        let rsz_space = sess.handle_ov_key(&mut rt, KEY_SPACE, 0, "");
+        assert!(rsz_space.beep && rsz_space.committed_text.is_empty() && !sess.is_composing());
+
+        // Wildcard transition (`r` -> `?` -> Space): typing `?` must close the stale `r` prefix list
+        // while keeping the reading so Space runs the `r?` wildcard lookup (`rc -> 只`, the sole BIG5-HKSCS
+        // 2-key match in this fixture) instead of committing stale `#1` (`口`).
+        let r_before_wc = sess.handle_ov_key(&mut rt, b'r' as u32, 0, "");
+        assert!(r_before_wc.candidate_visible && r_before_wc.candidates.first().map(|s| s.as_str()) == Some("口"));
+        let r_q_snap = sess.handle_ov_key(&mut rt, b'?' as u32, 0, "");
+        assert!(!r_q_snap.candidate_visible && sess.is_composing());
+        let r_q_space = sess.handle_ov_key(&mut rt, KEY_SPACE, 0, "");
+        assert!(
+            r_q_space.committed_text == "只" && !sess.is_composing(),
+            "Space after r? must run wildcard lookup and commit '只' rather than stale '口' (got committed={:?}, cands={:?})",
+            r_q_space.committed_text,
+            r_q_space.all_candidates
+        );
+
+        // Generation decoupling: `Generic-cj5-hk-cin` remains default-off (`candidate_visible == false`).
+        assert!(rt.set_primary_input_method("Generic-cj5-hk-cin"));
+        sess.activate(&mut rt);
+        let cj5_r = sess.handle_ov_key(&mut rt, b'r' as u32, 0, "");
+        assert!(!cj5_r.candidate_visible, "Gen 5 must stay decoupled when only Gen 3 opted in");
 
         sess.deactivate(&mut rt);
         drop(rt);

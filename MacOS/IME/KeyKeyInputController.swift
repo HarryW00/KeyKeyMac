@@ -524,36 +524,57 @@ public final class KeyKeyInputController: IMKInputController {
         return m
     }
 
-    @objc private func menuSelectIM(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String, let s = session else { return }
+    private func unpackMenuSender(_ sender: Any?) -> (menuItem: NSMenuItem?, client: Any?) {
+        if let dict = sender as? [AnyHashable: Any] {
+            let item = (dict[kIMKCommandMenuItemName] as? NSMenuItem)
+                ?? (dict["IMKCommandMenuItem"] as? NSMenuItem)
+            let cli = dict[kIMKCommandClientName] ?? dict["IMKCommandClient"] ?? currentClient
+            return (item, cli)
+        }
+        if let item = sender as? NSMenuItem {
+            return (item, currentClient)
+        }
+        return (nil, currentClient)
+    }
+
+    @objc private func menuSelectIM(_ sender: Any?) {
+        let (item, client) = unpackMenuSender(sender)
+        guard let id = item?.representedObject as? String, let s = ensureSession() else { return }
         appDelegate?.toolTipAndToast.dismissToolTip()
         let snap = s.selectInputMethodWithToast(id)
-        applySnapshot(snap, client: currentClient)
+        applySnapshot(snap, client: client)
+        appDelegate?.refreshFloatingBar()
     }
 
-    @objc private func menuToggleAlpha(_ sender: NSMenuItem) {
-        guard let s = session else { return }
+    @objc private func menuToggleAlpha(_ sender: Any?) {
+        let (_, client) = unpackMenuSender(sender)
+        guard let s = ensureSession() else { return }
         appDelegate?.toolTipAndToast.dismissToolTip()
         let snap = s.toggleAlphanumericModeWithToast()
-        applySnapshot(snap, client: currentClient)
+        applySnapshot(snap, client: client)
+        appDelegate?.refreshFloatingBar()
     }
 
-    @objc private func menuToggleWidth(_ sender: NSMenuItem) {
-        guard let s = session else { return }
+    @objc private func menuToggleWidth(_ sender: Any?) {
+        let (_, client) = unpackMenuSender(sender)
+        guard let s = ensureSession() else { return }
         appDelegate?.toolTipAndToast.dismissToolTip()
         let snap = s.toggleFullWidthModeWithToast()
-        applySnapshot(snap, client: currentClient)
+        applySnapshot(snap, client: client)
+        appDelegate?.refreshFloatingBar()
     }
 
-    @objc private func menuToggleSimplified(_ sender: NSMenuItem) {
-        guard let s = session else { return }
+    @objc private func menuToggleSimplified(_ sender: Any?) {
+        let (_, client) = unpackMenuSender(sender)
+        guard let s = ensureSession() else { return }
         appDelegate?.toolTipAndToast.dismissToolTip()
         let snap = s.toggleSimplifiedChineseWithToast()
-        applySnapshot(snap, client: currentClient)
+        applySnapshot(snap, client: client)
+        appDelegate?.refreshFloatingBar()
     }
 
     public func toggleSymbolPanel(client sender: Any?) {
-        guard let s = session else { return }
+        guard let s = ensureSession() else { return }
         appDelegate?.toolTipAndToast.dismissToolTip()
         let dismissed = s.dismissAssociatedPhrasesIfAny()
         if dismissed != nil || (!s.isComposing && (appDelegate?.candidatePanel.isVisible ?? false)) {
@@ -568,7 +589,7 @@ public final class KeyKeyInputController: IMKInputController {
     }
 
     public func togglePunctuationKeyboard(client sender: Any?) {
-        guard let s = session else { return }
+        guard let s = ensureSession() else { return }
         appDelegate?.toolTipAndToast.dismissToolTip()
         let dismissed = s.dismissAssociatedPhrasesIfAny()
         if dismissed != nil || (!s.isComposing && (appDelegate?.candidatePanel.isVisible ?? false)) {
@@ -581,22 +602,25 @@ public final class KeyKeyInputController: IMKInputController {
         )
     }
 
-    @objc private func menuToggleSymbols(_ sender: NSMenuItem) {
-        toggleSymbolPanel(client: currentClient)
+    @objc private func menuToggleSymbols(_ sender: Any?) {
+        let (_, client) = unpackMenuSender(sender)
+        toggleSymbolPanel(client: client)
     }
 
-    @objc private func menuToggleKeyboard(_ sender: NSMenuItem) {
-        togglePunctuationKeyboard(client: currentClient)
+    @objc private func menuToggleKeyboard(_ sender: Any?) {
+        let (_, client) = unpackMenuSender(sender)
+        togglePunctuationKeyboard(client: client)
     }
 
-    @objc private func menuSelectReverseLookup(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String, let s = session else { return }
+    @objc private func menuSelectReverseLookup(_ sender: Any?) {
+        let (item, _) = unpackMenuSender(sender)
+        guard let id = item?.representedObject as? String, let s = ensureSession() else { return }
         appDelegate?.toolTipAndToast.dismissToolTip()
         s.runtime.setReverseLookup(id)
     }
 
-    @objc private func menuToggleFloatingBar(_ sender: NSMenuItem) {
-        guard let s = session else { return }
+    @objc private func menuToggleFloatingBar(_ sender: Any?) {
+        guard let s = ensureSession() else { return }
         let nextShow = !s.runtime.appearanceSettings.showFloatingBar
         let plistPath = KeyKeyPlistStore.pathForModule(userDir: s.runtime.userDirectory)
         if let handle = KeyKeyPlistHandle(path: plistPath, readIfExists: true) {
@@ -605,14 +629,15 @@ public final class KeyKeyInputController: IMKInputController {
         }
         s.runtime.checkConfigStampsNow(signaled: true)
         refreshFloatingBar()
+        appDelegate?.refreshFloatingBar()
     }
 
-    @objc private func menuOpenPreferences(_ sender: NSMenuItem) {
+    @objc private func menuOpenPreferences(_ sender: Any?) {
         appDelegate?.toolTipAndToast.dismissToolTip()
         appDelegate?.launchPreferencesApp(tab: nil)
     }
 
-    @objc private func menuOpenUpdates(_ sender: NSMenuItem) {
+    @objc private func menuOpenUpdates(_ sender: Any?) {
         appDelegate?.toolTipAndToast.dismissToolTip()
         appDelegate?.launchPreferencesApp(tab: "update")
     }

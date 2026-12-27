@@ -44,10 +44,10 @@
 
 ## 7. Never Execute Ad-Hoc Staging Binaries, Invoke `/usr/bin/sudo`, or `sed`-Parse `dscl` Home Paths in `.pkg` `postinstall` on macOS 27
 
-- **Hidden Truth:** On macOS 27 (`Installer.app` / `package_script_service`), four `postinstall` assumptions trigger `PKInstallErrorDomain Code=112` (`安裝失敗`): (1) executing an ad-hoc Mach-O binary (`$stage/KeyKey.app/Contents/MacOS/KeyKey --deploy-bundle`) out of `~/Library/Caches/` under `Installer.app` responsibility triggers `amfid Code=-423`, `syspolicyd GatekeeperPolicyScanError Code=-67018`, and `XPBehavioralDetection` telemetry, failing under strict Gatekeeper or XProtect policy; (2) `/usr/bin/sudo -H -u` inside non-TTY root scripts parses `/etc/sudoers` and PAM (`sudo_local`, `pam_smartcard.so`, `pam_opendirectory.so`) on every call, while `/usr/bin/python3` links `libxcselect.dylib` (Xcode CLT shim); (3) `dscl . -read /Users/<user> NFSHomeDirectory` wraps paths containing spaces onto the next line with a leading space, making `sed -n 's/^NFSHomeDirectory: //p'` return `""`; and (4) Finder-locked `UF_IMMUTABLE` bundles or stale `uid 0` `~/Library/Input Methods` directories fail `renamex_np` with `EPERM`/`EACCES`.
-- **Consequence if Violated:** End users on macOS 27.2.1 (strict Gatekeeper, custom sudoers/PAM, external SSD homes with spaces, or locked/legacy-owned `Input Methods` folders) hit `安裝失敗` at the `摘要` screen.
-- **Rule:** In `Packaging/macOS/scripts/postinstall`, use Apple SSV `/usr/bin/perl` (zero CLT, zero `/usr/bin/sudo`) for irrevocable POSIX UID/GID drop, descriptor-pinned `O_RDONLY|O_NOFOLLOW|O_DIRECTORY` `uid 0` dir repair (passing mutable scalars to `syscall()`), stdin-streamed `tar -xzf -`, and `SYS_renameatx_np` (`488`, `RENAME_SWAP`) + rollback backup-swap deployment; resolve home directories via `dscl -plist` + `plutil`; and test live with a poisoned `exit 99` staging binary and spaced/CJK home paths.
-- **Reader:** `MacOS/Tests/KeyKeyMacTests.swift` (Section 12 live `postinstall` & `KeyKeyBundleDeployer` tests), `Packaging/macOS/scripts/postinstall`, and `MacOS/Shared/PlistStore.swift`.
+- **Hidden Truth:** On macOS 27 (`Installer.app` / `package_script_service`), four `postinstall` traps cause `PKInstallErrorDomain Code=112` (`安裝失敗`): (1) running an ad-hoc staging binary (`$stage/KeyKey.app/.../KeyKey --deploy-bundle`) out of `~/Library/Caches/` triggers `amfid Code=-423` / `syspolicyd Code=-67018`; (2) `/usr/bin/sudo -H -u` inside non-TTY root scripts invokes `/etc/sudoers` + PAM while `/usr/bin/python3` requires CLT; (3) `dscl . -read ... NFSHomeDirectory` wraps spaced paths onto the next line, breaking `sed`; and (4) `UF_IMMUTABLE` bundles or `uid 0` `~/Library/Input Methods` dirs fail `renamex_np`.
+- **Consequence if Violated:** Users on macOS 27.2.1+ hit `安裝失敗` at `摘要`.
+- **Rule:** In `Packaging/macOS/scripts/postinstall`, use Apple SSV `/usr/bin/perl` (zero CLT, zero `/usr/bin/sudo`) for POSIX UID/GID drop, `O_RDONLY|O_NOFOLLOW|O_DIRECTORY` `uid 0` dir repair, stdin `tar -xzf -`, and `SYS_renameatx_np` (`488`, `RENAME_SWAP`) + rollback swap; resolve homes via `dscl -plist` + `plutil`; test with a poisoned `exit 99` staging binary and spaced/CJK home paths.
+- **Reader:** `MacOS/Tests/KeyKeyMacTests.swift` (Section 12), `Packaging/macOS/scripts/postinstall`, and `MacOS/Shared/PlistStore.swift`.
 
 ## 8. macOS 27 SwiftUI `ObservableObject` View-Update Deferral, `.buttonStyle(.plain)` Hit Areas, & `KeyKeyWin` `⇧1..⇧9` Selection Badges
 
@@ -69,3 +69,10 @@
 - **Consequence if Violated:** Setting `SQLITE_FCNTL_PERSIST_WAL = 0` breaks `open_readonly` (`SQLITE_CANTOPEN 14`); checking only `!s.wal_exists` always clears `last_verified_storage` on macOS, disabling the `.epoch` fast path.
 - **Rule:** Keep Apple's default `PERSIST_WAL = 1` in `macos_ffi.rs`, check `!s.wal_exists || s.wal_len == 0` in `EngineRust/src/user_db.rs` (`refresh_verified_storage_after_local_commit`), and guard it idempotently in `Tools/sync-from-keykeywin.sh`.
 - **Reader:** `EngineRust/src/user_db.rs` & `Tools/sync-from-keykeywin.sh`.
+
+## 11. `IMKInputController` Dispatches System Menu Bar Actions with `NSDictionary` (`kIMKCommandMenuItemName`), Not `NSMenuItem`
+
+- **Hidden Truth:** Top-right macOS System Input Menu clicks route through `IMKInputController.doCommand(by:command:)` calling `performSelector:withObject:infoDictionary` where `sender` is an `NSDictionary` (`kIMKCommandMenuItemName` -> `NSMenuItem`, `kIMKCommandClientName` -> client), whereas Floating Bar `NSMenu.popUp` passes `NSMenuItem` directly.
+- **Consequence if Violated:** Typing `@objc` menu handlers as `(_ sender: NSMenuItem)` sends `-representedObject` to `NSDictionary`, raising a swallowed `NSInvalidArgumentException` so menu-bar sub-IM and Reverse Lookup clicks silently do nothing (`KeyKeyMac#5`).
+- **Rule:** Type all `IMKInputController` `@objc` menu actions as `(_ sender: Any?)`, unpack `(menuItem, client)` from both `NSDictionary` and `NSMenuItem`, use `ensureSession()`, and test `doCommand(by:command:)` in `KeyKeyMacTests` S13r.
+- **Reader:** `MacOS/IME/KeyKeyInputController.swift` & `MacOS/Tests/KeyKeyMacTests.swift`.

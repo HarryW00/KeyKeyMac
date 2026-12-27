@@ -504,6 +504,14 @@ struct CangjieSimplexTabView: View {
                         Toggle(store.t("達最大字根數時自動送出", "达最大字根数时自动送出", "Auto-Commit at Maximum Radical Length"), isOn: store.deferredBinding(\.cjCommitAtMax))
                         Toggle(store.t("動態調整常用字排序", "动态调整常用字排序", "Use Dynamic Frequency"), isOn: store.deferredBinding(\.cjDynamicFreq))
                         Toggle(store.t("邊打邊組字（即時顯示候選字）", "边打边组字（实时显示候选字）", "Compose While Typing"), isOn: store.deferredBinding(\.cjAutoCompose))
+                        Toggle(
+                            store.t(
+                                "輸入時顯示字碼前綴候選字（附 (+字根) 補碼提示，類似 macOS 內建倉頡）",
+                                "输入时显示字码前缀候选字（附 (+字根) 补码提示，类似 macOS 内置仓颉）",
+                                "Show Prefix Candidates While Typing (with (+radical) hints, macOS Cangjie style)"
+                            ),
+                            isOn: store.deferredBinding(\.cjShowPrefixCandidates)
+                        )
                         Toggle(store.t("組字錯誤時清除字根", "组字错误时清除字根", "Clear Reading Buffer on Error"), isOn: store.deferredBinding(\.cjClearOnError))
                         Toggle(store.t("啟用萬用字元查詢 (? 與 *)", "启用通配符查询 (? 与 *)", "Enable Wildcard Matching (? and *)"), isOn: store.deferredBinding(\.cjWildcard))
                         Toggle(KeyKeyLocalization.genericShiftUppercaseLabel(lang: store.uiLang), isOn: store.deferredBinding(\.cjShiftUppercase))
@@ -725,6 +733,16 @@ struct GenericTabView: View {
                             Toggle(store.t("動態常用字排序 (MRU)", "动态常用字排序 (MRU)", "Use Dynamic Frequency (MRU)"), isOn: store.deferredBinding(\.genDynamicFreq))
                             Toggle(store.t("組字錯誤時清除輸入緩衝區", "组字错误时清除输入缓冲区", "Clear Reading Buffer on Error"), isOn: store.deferredBinding(\.genClearOnError))
                             Toggle(store.t("邊打邊組字 (Compose While Typing)", "边打边组字 (Compose While Typing)", "Compose While Typing"), isOn: store.deferredBinding(\.genAutoCompose))
+                            if store.isSelectedGenericCangjie {
+                                Toggle(
+                                    store.t(
+                                        "輸入時顯示字碼前綴候選字（附 (+字根) 補碼提示，類似 macOS 內建倉頡）",
+                                        "输入时显示字码前缀候选字（附 (+字根) 补码提示，类似 macOS 内置仓颉）",
+                                        "Show Prefix Candidates While Typing (with (+radical) hints, macOS Cangjie style)"
+                                    ),
+                                    isOn: store.deferredBinding(\.genShowPrefixCandidates)
+                                )
+                            }
                             Toggle(store.t("以空白鍵選出第一個候選字", "以空格键选出第一个候选字", "Use Space as First Candidate Selection Key"), isOn: store.deferredBinding(\.genSpaceFirst))
                             Toggle(KeyKeyLocalization.genericShiftUppercaseLabel(lang: store.uiLang), isOn: store.deferredBinding(\.genShiftUppercase))
                         }
