@@ -157,7 +157,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
     let runtime = KeyKeyRuntime(dataDir: dataDir, userDir: tempUser, localeOverride: "zh_HK")
     expect(runtime.isInitialized, "S2: KeyKeyRuntime initialized (\(runtime.lastError))")
     expect(runtime.isMemoryMappedLexiconActive, "S2: Zero-copy POSIX mmap active for KeyKeyLexicon.klm")
-    expect(["1.0.36-win11-2026", "1.0.38-win11-2026"].contains(runtime.databaseVersion), "S2: Lexicon version in {1.0.36-win11-2026, 1.0.38-win11-2026} (got '\(runtime.databaseVersion)')")
+    expect(["1.0.36-win11-2026", "1.0.38-win11-2026", "1.1.0-win11-2026"].contains(runtime.databaseVersion), "S2: Lexicon version in {1.0.36-win11-2026, 1.0.38-win11-2026, 1.1.0-win11-2026} (got '\(runtime.databaseVersion)')")
     expect(runtime.unigramCount >= 500_000, "S2: Unigram count >= 500,000 (actual: \(runtime.unigramCount))")
     expect(runtime.bigramCount >= 20_000, "S2: Bigram count >= 20,000 (actual: \(runtime.bigramCount))")
     expect(!KeyKeyRuntime.sqliteRuntimeVersion().isEmpty, "S2: macOS inbox libsqlite3 version: \(KeyKeyRuntime.sqliteRuntimeVersion())")
@@ -1795,9 +1795,10 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             if let plistData = try? Data(contentsOf: plistURL),
                let plistObj = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] {
                 expect((plistObj["CFBundleDevelopmentRegion"] as? String) == "en", "S12: KeyKey.app Info.plist sets CFBundleDevelopmentRegion = en (OpenVanilla 1.8.7)")
-                expect((plistObj["CFBundleShortVersionString"] as? String) == "1.0.39", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.0.39")
+                expect((plistObj["CFBundleShortVersionString"] as? String) == "1.1.0", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.1.0")
                 expect((plistObj["CFBundleSignature"] as? String) == "KEYK", "S12: KeyKey.app Info.plist sets CFBundleSignature = KEYK")
-                expect((plistObj["CFBundleVersion"] as? String) == "1046", "S12: KeyKey.app Info.plist bumps CFBundleVersion = 1046 for LaunchServices cache invalidation")
+                expect((plistObj["CFBundleVersion"] as? String) == "1.1.0", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.1.0")
+                expect(KeyKeyLocalization.appVersion == "1.1.0" && KeyKeyUpdateChecker.compareSemVer("1.0.38", "1.1.0") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == 1.1.0 and 3-part SemVer compares 1.0.38 < 1.1.0")
                 expect((plistObj["InputMethodConnectionName"] as? String) == "KeyKey_1_Connection", "S12: KeyKey.app Info.plist keeps InputMethodConnectionName for macOS 13-15 legacy IMKServer compatibility")
                 expect((plistObj["LSApplicationCategoryType"] as? String) == "public.app-category.utilities", "S12: KeyKey.app Info.plist sets LSApplicationCategoryType")
                 expect((plistObj["LSHasLocalizedDisplayName"] as? Bool) == true, "S12: KeyKey.app Info.plist sets LSHasLocalizedDisplayName = true")
@@ -4265,7 +4266,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 s38.deactivate()
             }
 
-            // 13r. v1.0.39 / KeyKeyMac#5: IMK System Menu Bar NSDictionary dispatch, macOS 26/27 XPC
+            // 13r. v1.1.0 / KeyKeyMac#5: IMK System Menu Bar NSDictionary dispatch, macOS 26/27 XPC
             //      representedObject==nil + tag routing, canonical ReverseLookup-* submenu, cross-controller
             //      ensureSession() sync, and classic Cangjie non-popup parity (#4).
             do {
@@ -4439,7 +4440,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                            && symOpenedViaDict && kbdOpenedViaDict
                            && switchedViaXpcTag && revCj5ViaXpcTag && revOffViaXpcTag
                            && untaggedNoOp && directMenuOK,
-                           "S13r(1): v1.0.39 (#5) IMK NSDictionary (cj5=\(switchedViaDict), badge=\(badgeCj5), residue='\(clientR.committed)', rev=\(revCj3ViaDict), check=\(menuCheckAfterRev), sc=\(simpToggledViaDict), alpha=\(alphaToggledViaDict), width=\(widthToggledViaDict), sym=\(symOpenedViaDict), kbd=\(kbdOpenedViaDict)), XPC nil-representedObject tag routing (im=\(switchedViaXpcTag), rev=\(revCj5ViaXpcTag), off=\(revOffViaXpcTag), noOp=\(untaggedNoOp)), and direct NSMenuItem (\(directMenuOK)) all pass")
+                           "S13r(1): v1.1.0 (#5) IMK NSDictionary (cj5=\(switchedViaDict), badge=\(badgeCj5), residue='\(clientR.committed)', rev=\(revCj3ViaDict), check=\(menuCheckAfterRev), sc=\(simpToggledViaDict), alpha=\(alphaToggledViaDict), width=\(widthToggledViaDict), sym=\(symOpenedViaDict), kbd=\(kbdOpenedViaDict)), XPC nil-representedObject tag routing (im=\(switchedViaXpcTag), rev=\(revCj5ViaXpcTag), off=\(revOffViaXpcTag), noOp=\(untaggedNoOp)), and direct NSMenuItem (\(directMenuOK)) all pass")
                 } else {
                     expect(false, "S13r(1): KeyKeyInputController initialized")
                 }
@@ -4517,7 +4518,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
 
                     expect(switchedAcrossControllers && silentOnH && silentOnHqi && committedWo
                            && activeInEngFull && labelsNotInverted && toggledBackToZhHalf && idleFlagsPreserved,
-                           "S13r(2): v1.0.39 (#5/#4) Secondary controller XPC tag + ensureSession() switches IM (\(switchedAcrossControllers)), preserves classic silent Cangjie 3 (silentH=\(silentOnH), silentHqi=\(silentOnHqi), committed='\(clientActive.committed)'), syncs English/Full-Width labels & toggles back (engFull=\(activeInEngFull), labels=\(labelsNotInverted), back=\(toggledBackToZhHalf)), and preserves idleSession flags when inactive (\(idleFlagsPreserved))")
+                           "S13r(2): v1.1.0 (#5/#4) Secondary controller XPC tag + ensureSession() switches IM (\(switchedAcrossControllers)), preserves classic silent Cangjie 3 (silentH=\(silentOnH), silentHqi=\(silentOnHqi), committed='\(clientActive.committed)'), syncs English/Full-Width labels & toggles back (engFull=\(activeInEngFull), labels=\(labelsNotInverted), back=\(toggledBackToZhHalf)), and preserves idleSession flags when inactive (\(idleFlagsPreserved))")
                 } else {
                     expect(false, "S13r(2): Cross-controller KeyKeyInputControllers initialized")
                 }
@@ -4549,7 +4550,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     runtime.checkConfigStampsNow(signaled: true)
                 }
 
-                // Seed legacy stray unprefixed IM IDs written by pre-1.0.39 menus alongside valid filters
+                // Seed legacy stray unprefixed IM IDs written by pre-1.1.0 menus alongside valid filters
                 let dirtyDocR = KeyKeyPlistStore.load(path: genPlistS13)
                 dirtyDocR.setArray("ActivatedAroundFilters", [
                     "AssociatedPhrase",
@@ -4657,7 +4658,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
 
                     expect(parityWithPrefs && rejectsUnprefixed && yalePrunedOK
                            && customDirectOK && customXpcOK && prefsPrunedOK && !ctrlSpaceHandled,
-                           "S13r(3): v1.0.39 Reverse Lookup submenu shares 1:1 canonical 12+custom list with Preferences (parity=\(parityWithPrefs)), rejects unprefixed (\(rejectsUnprefixed)), prunes stray bare IM IDs on IMK XPC tag save (yale=\(yalePrunedOK), disk=\(afterYaleDisk)) & PreferencesStore save (\(prefsPrunedOK)), supports custom .cin direct/XPC (\(customDirectOK)/\(customXpcOK)), and passes native ^Space through (handled=\(ctrlSpaceHandled))")
+                           "S13r(3): v1.1.0 Reverse Lookup submenu shares 1:1 canonical 12+custom list with Preferences (parity=\(parityWithPrefs)), rejects unprefixed (\(rejectsUnprefixed)), prunes stray bare IM IDs on IMK XPC tag save (yale=\(yalePrunedOK), disk=\(afterYaleDisk)) & PreferencesStore save (\(prefsPrunedOK)), supports custom .cin direct/XPC (\(customDirectOK)/\(customXpcOK)), and passes native ^Space through (handled=\(ctrlSpaceHandled))")
                 } else {
                     expect(false, "S13r(3): KeyKeyInputController initialized")
                 }

@@ -776,7 +776,7 @@ public enum KeyKeyPlistStore {
     }
 
     /// Keeps only valid around-filters (`AssociatedPhrase`, `BopomofoCorrection`, and at most one
-    /// `ReverseLookup-*`), pruning any legacy stray unprefixed IM IDs written by pre-1.0.39 menus.
+    /// `ReverseLookup-*`), pruning any legacy stray unprefixed IM IDs written by pre-1.1.0 menus.
     public static func sanitizeActivatedAroundFilters(
         _ existing: [String],
         reverseLookupOverride: String? = nil

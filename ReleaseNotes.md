@@ -1,4 +1,4 @@
-## KeyKey for macOS v1.0.39
+## KeyKey for macOS v1.1.0
 
 本版本以繁體中文與英文雙語發佈版本說明。
 KeyKey for macOS publishes bilingual Traditional Chinese and English release notes.
@@ -11,7 +11,7 @@ KeyKey for macOS publishes bilingual Traditional Chinese and English release not
   - 系統選單列「反查編碼」子選單對齊 `KeyKeyPreferences` 的標準反查清單（香港粵語、倉頡三代／五代、五筆畫、注音、漢語拼音、粵拼排於最後，以及自訂 `.cin` 碼表），並於切換時即時同步所有控制器與浮動語言列徽章。
 - **經典倉頡體驗與即時前綴候選（#4）：**
   - 獨立的 `倉頡三代` 與 `倉頡五代（香港）` 完整保留經典 Yahoo! KeyKey「輸入字根後按空白鍵送出、打字過程不彈窗」的手感；需要打字即時顯示倉頡三代／五代前綴候選字、動態剩餘字根提示（`+<字根>·倉`）、詞頻／二元詞排序與直接送出英文的用戶，請切換使用內建的 **`混合輸入（倉頡＋粵語＋英譯）`**（徽章 `混`）。
-- **升級方式：** 已安裝舊版本的用戶可透過浮動語言列齒輪圖示的 **「檢查更新…」**（或 **「偏好設定 → 關於 → 立即檢查更新」**）或直接執行下方 `KeyKeyMac-1.0.39.pkg` 升級（完整保留 `~/Library/Application Support/KeyKey` 內的個人詞庫、自訂 `.cin` 碼表與偏好設定）。若安裝後舊版進程仍駐留於已開啟之應用程式，請重新開啟該應用程式或登出再登入一次。
+- **升級方式：** 已安裝舊版本的用戶可透過浮動語言列齒輪圖示的 **「檢查更新…」**（或 **「偏好設定 → 關於 → 立即檢查更新」**）或直接執行下方 `KeyKeyMac-1.1.0.pkg` 升級（完整保留 `~/Library/Application Support/KeyKey` 內的個人詞庫、自訂 `.cin` 碼表與偏好設定）。若安裝後舊版進程仍駐留於已開啟之應用程式，請重新開啟該應用程式或登出再登入一次。
 
 ### English
 
@@ -21,14 +21,14 @@ KeyKey for macOS publishes bilingual Traditional Chinese and English release not
   - Unified the menu bar Reverse Lookup submenu with `KeyKeyPreferences`'s canonical `ReverseLookup-*` targets (HK Cantonese, Cangjie 3/5, 5-Stroke, Bopomofo, Hanyu Pinyin, LSHK Jyutping last, plus custom `.cin` tables) and synchronized active controllers, config stamps, and Floating Status Bar badges immediately.
 - **Classic Cangjie Fidelity & Live Prefix Candidates (#4):**
   - Standalone `Cangjie 3` and `Cangjie 5 (HK)` preserve the classic Yahoo! KeyKey Space-to-commit workflow with no popup while typing radicals; users wanting live CJ3 + CJ5 prefix candidates while typing (`3..4` keys + dynamic `+<radical>·倉` hints), frequency/bigram ranking, and direct English commit can switch to the built-in **`Mixed (Cangjie + Cantonese + EN)`** (`混合輸入（倉頡＋粵語＋英譯）`, badge `混`) mode.
-- **Upgrade Path:** Upgrade via **Floating Bar gear → Check for Updates…** (or **Preferences → About → Check for Updates**) or run `KeyKeyMac-1.0.39.pkg` directly while preserving `~/Library/Application Support/KeyKey` user phrases, custom `.cin` tables, and preferences. If an already-open app retains an earlier session, reopen that app or log out and back in once.
+- **Upgrade Path:** Upgrade via **Floating Bar gear → Check for Updates…** (or **Preferences → About → Check for Updates**) or run `KeyKeyMac-1.1.0.pkg` directly while preserving `~/Library/Application Support/KeyKey` user phrases, custom `.cin` tables, and preferences. If an already-open app retains an earlier session, reopen that app or log out and back in once.
 
 ### 下載與校驗 / Downloads & Checksums
 
-- **安裝及一鍵升級程式 / Recommended Installer & Upgrader:** `KeyKeyMac-1.0.39.pkg` (~24 MiB, Universal macOS 13+ Apple Silicon `arm64` & Intel `x86_64`)
-- **通用磁碟映像檔 / Universal Disk Image:** `KeyKeyMac-1.0.39-Universal.dmg` (~24 MiB, bundles `.pkg`, `Uninstall KeyKeyMac.command`, `README`, and License Notices)
+- **安裝及一鍵升級程式 / Recommended Installer & Upgrader:** `KeyKeyMac-1.1.0.pkg` (~24 MiB, Universal macOS 13+ Apple Silicon `arm64` & Intel `x86_64`)
+- **通用磁碟映像檔 / Universal Disk Image:** `KeyKeyMac-1.1.0-Universal.dmg` (~24 MiB, bundles `.pkg`, `Uninstall KeyKeyMac.command`, `README`, and License Notices)
 - **SHA-256 校驗碼 / Checksums:** `SHA256SUMS.txt`
 
 KeyKeyMac created by Keith Li, follow me on [LinkedIn](https://www.linkedin.com/in/keithlihk/) or [keithli.com](https://keithli.com/). Sister Windows 11 edition: [KeyKeyWin](https://github.com/keithligh/KeyKeyWin) · Default Cantonese scheme: [NewYale (新耶魯)](https://github.com/keithligh/NewYale). MIT License.
 
-**Full Changelog**: https://github.com/keithligh/KeyKeyMac/compare/v1.0.38...v1.0.39
+**Full Changelog**: https://github.com/keithligh/KeyKeyMac/compare/v1.0.38...v1.1.0
