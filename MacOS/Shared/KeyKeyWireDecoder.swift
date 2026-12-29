@@ -93,6 +93,7 @@ public struct KeyKeyAppearanceSettings: Equatable {
     public var textColor: String = ""
     public var lastSymbolTablePage: Int = 0
     public var commitRawAsciiOnShiftToggle: Bool = false
+    public var toggleFullWidthWithShiftSpace: Bool = false
 
     public init() {}
 
@@ -140,6 +141,7 @@ public struct KeyKeyAppearanceSettings: Equatable {
         if let v = r.readString() { app.textColor = v }
         if let v = r.readI32() { app.lastSymbolTablePage = max(0, Int(v)) }
         if let v = r.readBool() { app.commitRawAsciiOnShiftToggle = v }
+        if let v = r.readBool() { app.toggleFullWidthWithShiftSpace = v }
         return app
     }
 }

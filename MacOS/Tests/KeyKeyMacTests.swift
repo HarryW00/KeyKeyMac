@@ -157,7 +157,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
     let runtime = KeyKeyRuntime(dataDir: dataDir, userDir: tempUser, localeOverride: "zh_HK")
     expect(runtime.isInitialized, "S2: KeyKeyRuntime initialized (\(runtime.lastError))")
     expect(runtime.isMemoryMappedLexiconActive, "S2: Zero-copy POSIX mmap active for KeyKeyLexicon.klm")
-    expect(["1.0.36-win11-2026", "1.0.38-win11-2026", "1.1.0-win11-2026", "1.1.1-win11-2026"].contains(runtime.databaseVersion), "S2: Lexicon version in {1.0.36-win11-2026, 1.0.38-win11-2026, 1.1.0-win11-2026, 1.1.1-win11-2026} (got '\(runtime.databaseVersion)')")
+    expect(["1.0.36-win11-2026", "1.0.38-win11-2026", "1.1.0-win11-2026", "1.1.1-win11-2026", "1.1.2-win11-2026"].contains(runtime.databaseVersion), "S2: Lexicon version in {1.0.36-win11-2026, 1.0.38-win11-2026, 1.1.0-win11-2026, 1.1.1-win11-2026, 1.1.2-win11-2026} (got '\(runtime.databaseVersion)')")
     expect(runtime.unigramCount >= 500_000, "S2: Unigram count >= 500,000 (actual: \(runtime.unigramCount))")
     expect(runtime.bigramCount >= 20_000, "S2: Bigram count >= 20,000 (actual: \(runtime.bigramCount))")
     expect(!KeyKeyRuntime.sqliteRuntimeVersion().isEmpty, "S2: macOS inbox libsqlite3 version: \(KeyKeyRuntime.sqliteRuntimeVersion())")
@@ -1795,10 +1795,10 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             if let plistData = try? Data(contentsOf: plistURL),
                let plistObj = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] {
                 expect((plistObj["CFBundleDevelopmentRegion"] as? String) == "en", "S12: KeyKey.app Info.plist sets CFBundleDevelopmentRegion = en (OpenVanilla 1.8.7)")
-                expect((plistObj["CFBundleShortVersionString"] as? String) == "1.1.1", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.1.1")
+                expect((plistObj["CFBundleShortVersionString"] as? String) == "1.1.2", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.1.2")
                 expect((plistObj["CFBundleSignature"] as? String) == "KEYK", "S12: KeyKey.app Info.plist sets CFBundleSignature = KEYK")
-                expect((plistObj["CFBundleVersion"] as? String) == "1.1.1", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.1.1")
-                expect(KeyKeyLocalization.appVersion == "1.1.1" && KeyKeyUpdateChecker.compareSemVer("1.1.0", "1.1.1") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == 1.1.1 and 3-part SemVer compares 1.1.0 < 1.1.1")
+                expect((plistObj["CFBundleVersion"] as? String) == "1.1.2", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.1.2")
+                expect(KeyKeyLocalization.appVersion == "1.1.2" && KeyKeyUpdateChecker.compareSemVer("1.1.1", "1.1.2") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == 1.1.2 and 3-part SemVer compares 1.1.1 < 1.1.2")
                 expect((plistObj["InputMethodConnectionName"] as? String) == "KeyKey_1_Connection", "S12: KeyKey.app Info.plist keeps InputMethodConnectionName for macOS 13-15 legacy IMKServer compatibility")
                 expect((plistObj["LSApplicationCategoryType"] as? String) == "public.app-category.utilities", "S12: KeyKey.app Info.plist sets LSApplicationCategoryType")
                 expect((plistObj["LSHasLocalizedDisplayName"] as? Bool) == true, "S12: KeyKey.app Info.plist sets LSHasLocalizedDisplayName = true")
@@ -5024,6 +5024,86 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                        && candPanelResilient && cinTmpSuffixOK && emptyRejected && preserved0600
                        && installedCleanly && unreadableSwiftFiles.isEmpty && badSwiftWrites.isEmpty,
                        "S13s(4): v1.1.1 multi-display clamping (disp2=\(stayedOnDisp2), flip=\(flippedAboveUncovered)), caret/panel guards (zero=\(rejectsDummyZero), nan=\(rejectsNaN), real=\(acceptsReal), panel=\(candPanelResilient)), and Swift SSOT atomic persistence (cinTmp=\(cinTmpSuffixOK), emptyRej=\(emptyRejected), mode0600=\(preserved0600), installed=\(installedCleanly), unreadable=\(unreadableSwiftFiles), badWrites=\(badSwiftWrites))")
+            }
+
+            // 13t. v1.1.2 upstream sync: ToggleFullWidthWithShiftSpace FFI trailing byte decode,
+            //      wire-reader trailing-byte tolerance, and native macOS Cmd+Shift+Space & Caps Lock preservation
+            do {
+                let v112Dir = URL(fileURLWithPath: tempUser).appendingPathComponent("V112ShiftSpaceFfiTest", isDirectory: true).path
+                try? FileManager.default.createDirectory(atPath: v112Dir, withIntermediateDirectories: true)
+                let rt112 = KeyKeyRuntime(dataDir: dataDir, userDir: v112Dir, localeOverride: "zh_HK")
+                let defaultFalse = rt112.isInitialized && !rt112.appearanceSettings.toggleFullWidthWithShiftSpace
+
+                let v112PlistPath = KeyKeyPlistStore.pathForModule(userDir: v112Dir)
+                let v112Doc = KeyKeyPlistDocument()
+                v112Doc.setString("LastSymbolTablePage", "3")
+                v112Doc.setBool("CommitRawAsciiOnShiftToggle", true)
+                v112Doc.setBool("ToggleFullWidthWithShiftSpace", true)
+                try? KeyKeyPlistStore.saveAtomic(path: v112PlistPath, doc: v112Doc)
+                let reloadedOn = rt112.checkConfigStampsNow(signaled: true)
+                let appOn = rt112.appearanceSettings
+                let decodedOn = reloadedOn
+                    && appOn.lastSymbolTablePage == 3
+                    && appOn.commitRawAsciiOnShiftToggle
+                    && appOn.toggleFullWidthWithShiftSpace
+
+                v112Doc.setBool("ToggleFullWidthWithShiftSpace", false)
+                try? KeyKeyPlistStore.saveAtomic(path: v112PlistPath, doc: v112Doc)
+                let reloadedOff = rt112.checkConfigStampsNow(signaled: true)
+                let appOff = rt112.appearanceSettings
+                let decodedOff = reloadedOff
+                    && appOff.lastSymbolTablePage == 3
+                    && appOff.commitRawAsciiOnShiftToggle
+                    && !appOff.toggleFullWidthWithShiftSpace
+
+                // Confirm KeyKeyWireDecoder never asserts strict EOF (`pos == raw.len`) so trailing bytes never fail
+                let repoRoot112 = URL(fileURLWithPath: #filePath)
+                    .deletingLastPathComponent()
+                    .deletingLastPathComponent()
+                    .deletingLastPathComponent()
+                let decoderSrc = (try? String(contentsOf: repoRoot112.appendingPathComponent("MacOS/Shared/KeyKeyWireDecoder.swift"), encoding: .utf8)) ?? ""
+                let toleratesTrailingBytes = decoderSrc.contains("app.toggleFullWidthWithShiftSpace = v")
+                    && !decoderSrc.contains("pos == raw.len")
+                    && !decoderSrc.contains("pos != raw.len")
+
+                // Confirm native macOS Cmd+Shift+Space passes through untouched and native Caps Lock behavior stays intact
+                let client112 = TestIMKTextInputClient()
+                var cmdShiftSpacePassThrough = false
+                var capsDefaultPassThrough = false
+                var capsAlphanumInversionOK = false
+                if let ctrl112 = KeyKeyInputController(server: nil, delegate: nil, client: nil) {
+                    testApp.idleSession?.setAlphanumericMode(false)
+                    testApp.idleSession?.setFullWidthMode(false)
+                    ctrl112.activateServer(client112)
+                    let cmdShiftSpaceHandled = ctrl112.handle(
+                        makeKeyDownEvent(keyCode: MacKeyTranslator.vkSpace, characters: " ", modifierFlags: [.command, .shift]),
+                        client: client112
+                    )
+                    cmdShiftSpacePassThrough = !cmdShiftSpaceHandled && !(testApp.idleSession?.isFullWidthMode ?? true)
+
+                    let capsFlagsHandled = ctrl112.handle(
+                        makeFlagsChangedEvent(keyCode: MacKeyTranslator.vkCapsLock, modifierFlags: [.capsLock]),
+                        client: client112
+                    )
+                    capsDefaultPassThrough = !capsFlagsHandled
+                    ctrl112.deactivateServer(client112)
+                }
+
+                // Verify CapsLock alphanumeric mode still inverts A..Z cleanly (SYSTEM_KNOWLEDGE.md §10)
+                v112Doc.setBool("EnablesCapsLockAsAlphanumericModeToggle", true)
+                try? KeyKeyPlistStore.saveAtomic(path: v112PlistPath, doc: v112Doc)
+                _ = rt112.checkConfigStampsNow(signaled: true)
+                let sess112 = KeyKeySession(runtime: rt112)
+                sess112.activate()
+                let capsLowerA = sess112.handleMacKey(MacKeyInput(keyCode: 0x00, characters: "A", modifierFlags: [.capsLock]))
+                let capsUpperA = sess112.handleMacKey(MacKeyInput(keyCode: 0x00, characters: "a", modifierFlags: [.capsLock, .shift]))
+                capsAlphanumInversionOK = capsLowerA.handled && capsLowerA.committedText == "a"
+                    && capsUpperA.handled && capsUpperA.committedText == "A"
+                sess112.deactivate()
+
+                expect(defaultFalse && decodedOn && decodedOff && toleratesTrailingBytes
+                       && cmdShiftSpacePassThrough && capsDefaultPassThrough && capsAlphanumInversionOK,
+                       "S13t: v1.1.2 ToggleFullWidthWithShiftSpace FFI decode (defaultFalse=\(defaultFalse), on=\(decodedOn), off=\(decodedOff), trailingOK=\(toleratesTrailingBytes)), Cmd+Shift+Space passthrough (\(cmdShiftSpacePassThrough)), and native Caps Lock preservation (default=\(capsDefaultPassThrough), invertAZ=\(capsAlphanumInversionOK))")
             }
 
             // Restore test config
