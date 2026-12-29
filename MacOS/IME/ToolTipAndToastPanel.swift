@@ -3,21 +3,66 @@ import AppKit
 // MARK: - Strictly Separated Reverse-Lookup Tooltip (10,000 ms) vs Status Toast (750 ms)
 
 public enum KeyKeyPanelPositioning {
-    public static func screenFrame(containing point: NSPoint) -> NSRect {
-        for screen in NSScreen.screens {
-            if screen.frame.contains(point) {
-                return screen.visibleFrame
+    public static func bestVisibleFrame(
+        for caretRect: NSRect,
+        screens: [(frame: NSRect, visibleFrame: NSRect)],
+        fallback: NSRect = NSRect(x: 0, y: 0, width: 1440, height: 900)
+    ) -> NSRect {
+        guard !screens.isEmpty else { return fallback }
+        let mid = NSPoint(x: caretRect.midX, y: caretRect.midY)
+        for sc in screens {
+            if mid.x >= sc.frame.minX && mid.x <= sc.frame.maxX
+                && mid.y >= sc.frame.minY && mid.y <= sc.frame.maxY {
+                return sc.visibleFrame
             }
         }
-        return NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        var bestOverlapArea: CGFloat = 0
+        var bestOverlapVisible: NSRect? = nil
+        for sc in screens {
+            let inter = caretRect.intersection(sc.frame)
+            if !inter.isNull && inter.width >= 0 && inter.height >= 0 {
+                let area = max(inter.width, 1) * max(inter.height, 1)
+                if (inter.width > 0 || inter.height > 0) && area > bestOverlapArea {
+                    bestOverlapArea = area
+                    bestOverlapVisible = sc.visibleFrame
+                }
+            }
+        }
+        if let vis = bestOverlapVisible {
+            return vis
+        }
+        var bestDistSq = CGFloat.greatestFiniteMagnitude
+        var nearestVisible = screens[0].visibleFrame
+        for sc in screens {
+            let clampedX = min(max(mid.x, sc.frame.minX), sc.frame.maxX)
+            let clampedY = min(max(mid.y, sc.frame.minY), sc.frame.maxY)
+            let dx = mid.x - clampedX
+            let dy = mid.y - clampedY
+            let d2 = dx * dx + dy * dy
+            if d2 < bestDistSq {
+                bestDistSq = d2
+                nearestVisible = sc.visibleFrame
+            }
+        }
+        return nearestVisible
+    }
+
+    public static func screenFrame(for caretRect: NSRect) -> NSRect {
+        let pairs = NSScreen.screens.map { (frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        let fallback = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        return bestVisibleFrame(for: caretRect, screens: pairs, fallback: fallback)
+    }
+
+    public static func screenFrame(containing point: NSPoint) -> NSRect {
+        return screenFrame(for: NSRect(origin: point, size: .zero))
     }
 
     public static func anchorBelowOrAbove(
         panelSize: NSSize,
         caretRect: NSRect,
+        visibleFrame visible: NSRect,
         verticalGap: CGFloat = 6.0
     ) -> NSPoint {
-        let visible = screenFrame(containing: caretRect.origin)
         var x = caretRect.origin.x
         if x + panelSize.width > visible.maxX - 8 {
             x = visible.maxX - panelSize.width - 8
@@ -26,15 +71,37 @@ public enum KeyKeyPanelPositioning {
             x = visible.minX + 8
         }
 
-        // Prefer directly below the caret line; flip above if clipped by bottom edge
-        var y = caretRect.origin.y - panelSize.height - verticalGap
-        if y < visible.minY + 8 {
-            y = caretRect.maxY + verticalGap
-        }
-        if y + panelSize.height > visible.maxY - 8 {
-            y = visible.maxY - panelSize.height - 8
+        let minY = visible.minY + 8
+        let maxY = max(minY, visible.maxY - panelSize.height - 8)
+        let belowY = caretRect.minY - panelSize.height - verticalGap
+        let aboveY = caretRect.maxY + verticalGap
+        let spaceBelow = caretRect.minY - verticalGap - minY
+        let spaceAbove = (visible.maxY - 8) - (caretRect.maxY + verticalGap)
+
+        let y: CGFloat
+        if panelSize.height <= spaceBelow {
+            y = max(minY, min(belowY, maxY))
+        } else if panelSize.height <= spaceAbove {
+            y = max(minY, min(aboveY, maxY))
+        } else if spaceAbove > spaceBelow {
+            y = max(minY, min(aboveY, maxY))
+        } else {
+            y = max(minY, min(belowY, maxY))
         }
         return NSPoint(x: floor(x), y: floor(y))
+    }
+
+    public static func anchorBelowOrAbove(
+        panelSize: NSSize,
+        caretRect: NSRect,
+        verticalGap: CGFloat = 6.0
+    ) -> NSPoint {
+        return anchorBelowOrAbove(
+            panelSize: panelSize,
+            caretRect: caretRect,
+            visibleFrame: screenFrame(for: caretRect),
+            verticalGap: verticalGap
+        )
     }
 }
 
@@ -101,12 +168,15 @@ public final class KeyKeyToolTipAndToastController {
             backing: .buffered,
             defer: false
         )
+        panel.isFloatingPanel = true
         panel.level = .popUpMenu
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.canHide = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
         let view = ClickDismissBubbleView(frame: panel.contentView?.bounds ?? .zero)
         view.autoresizingMask = [.width, .height]

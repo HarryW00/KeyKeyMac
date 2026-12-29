@@ -334,6 +334,18 @@ public enum KeyKeyCinHelper {
         return builtInGenericModules().contains { $0.moduleId.caseInsensitiveCompare(moduleId) == .orderedSame }
     }
 
+    private static func isGeneratedCinStagingTempName(_ fileName: String) -> Bool {
+        let lower = fileName.lowercased()
+        guard lower.hasSuffix(".cin") else { return false }
+        let stem = lower.dropLast(4) // strip ".cin"
+        guard let marker = stem.range(of: ".tmp.", options: .backwards) else { return false }
+        let tail = stem[marker.upperBound...]
+        let parts = tail.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 2
+            && !parts[0].isEmpty && parts[0].allSatisfy(\.isASCII) && parts[0].allSatisfy(\.isNumber)
+            && !parts[1].isEmpty && parts[1].allSatisfy(\.isASCII) && parts[1].allSatisfy(\.isNumber)
+    }
+
     public static func discoverInstalledGenericCins(userDir: String) -> [KeyKeyCinTableInfo] {
         let genericDir = (userDir as NSString).appendingPathComponent("DataTables/Generic")
         guard let entries = try? FileManager.default.contentsOfDirectory(atPath: genericDir) else {
@@ -342,6 +354,7 @@ public enum KeyKeyCinHelper {
         var result: [KeyKeyCinTableInfo] = []
         for file in entries.sorted(by: { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }) {
             guard (file as NSString).pathExtension.lowercased() == "cin" else { continue }
+            if isGeneratedCinStagingTempName(file) { continue }
             let fullPath = (genericDir as NSString).appendingPathComponent(file)
             if case .success(let (info, _)) = parseAndNormalize(sourcePath: fullPath) {
                 result.append(info)
@@ -448,9 +461,8 @@ public enum KeyKeyCinHelper {
 
         do {
             let destDir = (userDir as NSString).appendingPathComponent("DataTables/Generic")
-            try FileManager.default.createDirectory(atPath: destDir, withIntermediateDirectories: true)
             let destPath = (destDir as NSString).appendingPathComponent(parsed.fileName)
-            try normalized.write(toFile: destPath, atomically: true, encoding: .utf8)
+            try KeyKeyPlistStore.writeTextAtomic(path: destPath, utf8Content: normalized, requireNonEmpty: true)
             parsed.filePath = destPath
 
             // Unsuppress case-insensitively in ModulesSuppressedFromUI

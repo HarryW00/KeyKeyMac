@@ -163,6 +163,7 @@ public enum KeyKeyPhraseBridge {
 public final class KeyKeyRuntime {
     fileprivate let lock = NSRecursiveLock()
     fileprivate var rawRuntime: OpaquePointer?
+    fileprivate let sessions = NSHashTable<KeyKeySession>.weakObjects()
 
     public let dataDirectory: String
     public let userDirectory: String
@@ -430,6 +431,46 @@ public final class KeyKeyRuntime {
         return kkConsumeBytesToString(raw)
     }
 
+    public func hasAnyActiveComposingOrCandidateSession(excluding excluded: KeyKeySession? = nil) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return hasAnyActiveComposingOrCandidateSessionLocked(excluding: excluded)
+    }
+
+    fileprivate func hasAnyActiveComposingOrCandidateSessionLocked(excluding excluded: KeyKeySession? = nil) -> Bool {
+        for sess in sessions.allObjects {
+            if let ex = excluded, sess === ex { continue }
+            if sess.isActivatedAndBusyLocked {
+                return true
+            }
+        }
+        return false
+    }
+
+    @discardableResult
+    fileprivate func checkAndReloadConfigIfAllSessionsIdleLocked() -> Bool {
+        if hasAnyActiveComposingOrCandidateSessionLocked(excluding: nil) {
+            return false
+        }
+        return checkAndReloadConfigIfNeeded(force: false, signaled: false)
+    }
+
+    /// Enforces the `v1.1.1` `kk_session_activate` reload-deferral contract: reloads config on
+    /// activation/idle polling ONLY when neither `session` nor any active sibling session is
+    /// currently composing or displaying candidates.
+    @discardableResult
+    public func checkAndReloadConfigOnActivationIfIdle(for session: KeyKeySession? = nil) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if let s = session, s.isBusyLocked {
+            return false
+        }
+        if hasAnyActiveComposingOrCandidateSessionLocked(excluding: session) {
+            return false
+        }
+        return checkAndReloadConfigIfNeeded(force: false, signaled: false)
+    }
+
     public func createSession() -> KeyKeySession {
         return KeyKeySession(runtime: self)
     }
@@ -454,6 +495,7 @@ public final class KeyKeySession {
         if runtime.rawRuntime != nil {
             self.rawSession = kk_session_create()
             self.alphanumericMode = (runtime.appearanceSettings.initialInputMode == "English")
+            runtime.sessions.add(self)
         }
         runtime.lock.unlock()
     }
@@ -461,6 +503,7 @@ public final class KeyKeySession {
     deinit {
         deactivate()
         runtime.lock.lock()
+        runtime.sessions.remove(self)
         if let s = rawSession {
             kk_session_destroy(s)
             rawSession = nil
@@ -468,13 +511,27 @@ public final class KeyKeySession {
         runtime.lock.unlock()
     }
 
+    fileprivate var isBusyLocked: Bool {
+        guard let s = rawSession else { return false }
+        return kk_session_is_composing(s) != 0 || kk_session_is_candidate_visible(s) != 0
+    }
+
+    fileprivate var isActivatedAndBusyLocked: Bool {
+        return activated && isBusyLocked
+    }
+
     public func activate() {
         runtime.lock.lock()
         defer { runtime.lock.unlock() }
-        guard let s = rawSession, let rt = runtime.rawRuntime, !activated else { return }
-        runtime.checkAndReloadConfigIfNeeded(force: false, signaled: false)
-        kk_session_activate(s, rt)
-        activated = true
+        guard let s = rawSession, let rt = runtime.rawRuntime else { return }
+        let selfBusy = isBusyLocked
+        if !selfBusy {
+            _ = runtime.checkAndReloadConfigIfAllSessionsIdleLocked()
+        }
+        if !activated || !selfBusy {
+            kk_session_activate(s, rt)
+            activated = true
+        }
     }
 
     public func deactivate() {
@@ -863,8 +920,8 @@ public final class KeyKeySession {
             return toggleFullWidthModeWithToast()
         }
 
-        if !composingOrCand {
-            runtime.checkAndReloadConfigIfNeeded(force: false, signaled: false)
+        if !testOnly && !composingOrCand {
+            _ = runtime.checkAndReloadConfigIfAllSessionsIdleLocked()
         }
 
         let cfg = runtime.appearanceSettings

@@ -459,7 +459,7 @@ public final class KeyKeyAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         guard let s = idleSession else { return }
-        s.runtime.checkAndReloadConfigIfNeeded(force: false, signaled: false)
+        _ = s.runtime.checkAndReloadConfigOnActivationIfIdle(for: s)
         let state = KeyKeyFloatingBarState(
             imId: s.runtime.primaryInputMethod(),
             imName: s.runtime.primaryInputMethodLocalizedName(),

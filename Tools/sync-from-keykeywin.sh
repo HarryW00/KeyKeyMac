@@ -323,13 +323,50 @@ raw_udb = user_db_path.read_bytes().decode("utf-8")
 eol_udb = "\r\n" if "\r\n" in raw_udb else "\n"
 norm_udb = raw_udb.replace("\r\n", "\n")
 updated_udb = norm_udb
-old_wal_check = "&& post_stamp.map_or(false, |s| !s.wal_exists)"
-new_wal_check = "&& post_stamp.map_or(false, |s| !s.wal_exists || s.wal_len == 0)"
-if new_wal_check not in updated_udb:
-    if old_wal_check in updated_udb:
-        updated_udb = updated_udb.replace(old_wal_check, new_wal_check, 1)
-    elif "refresh_verified_storage_after_local_commit" in updated_udb:
-        print("[WARN] EngineRust/src/user_db.rs refresh_verified_storage_after_local_commit changed upstream; inspect before building.", file=sys.stderr)
+stamp_struct = """#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DbStorageStamp {
+    pub db_modified_ns: u128,
+    pub db_len: u64,
+    pub wal_exists: bool,
+    pub wal_modified_ns: u128,
+    pub wal_len: u64,
+    pub journal_exists: bool,
+}"""
+stamp_with_helper = stamp_struct + """
+
+impl DbStorageStamp {
+    /// Returns `true` when the database has no uncheckpointed WAL frames and no rollback journal.
+    /// On macOS, inbox `libsqlite3.dylib` (`PERSIST_WAL = 1`) checkpoints and truncates `-wal` to
+    /// `0` bytes rather than unlinking it on sole-writer close (`wal_len == 0`); any active WAL
+    /// always carries at least a 32-byte header (`wal_len >= 32`).
+    #[inline]
+    pub fn is_checkpointed_for_immutable_read(&self) -> bool {
+        (!self.wal_exists || self.wal_len == 0) && !self.journal_exists
+    }
+}"""
+if "fn is_checkpointed_for_immutable_read" not in updated_udb:
+    if stamp_struct in updated_udb:
+        updated_udb = updated_udb.replace(stamp_struct, stamp_with_helper, 1)
+    else:
+        print("[WARN] EngineRust/src/user_db.rs DbStorageStamp layout changed upstream; inspect before building.", file=sys.stderr)
+updated_udb = updated_udb.replace(
+    "if pre_stamp.map_or(true, |s| s.wal_exists || s.journal_exists)",
+    "if pre_stamp.map_or(true, |s| !s.is_checkpointed_for_immutable_read())",
+)
+updated_udb = updated_udb.replace(
+    "|s| !s.wal_exists && !s.journal_exists",
+    "|s| s.is_checkpointed_for_immutable_read()",
+)
+updated_udb = updated_udb.replace(
+    "unicode_cache.last_verified_storage.map_or(false, |s| !s.wal_exists)",
+    "unicode_cache.last_verified_storage.map_or(false, |s| s.is_checkpointed_for_immutable_read())",
+)
+updated_udb = updated_udb.replace(
+    "read_db_storage_stamp(&unicode_db).map_or(false, |s| !s.wal_exists)",
+    "read_db_storage_stamp(&unicode_db).map_or(false, |s| s.is_checkpointed_for_immutable_read())",
+)
+if "is_checkpointed_for_immutable_read" not in updated_udb and "refresh_verified_storage_after_local_commit" in updated_udb:
+    print("[WARN] EngineRust/src/user_db.rs refresh_verified_storage_after_local_commit changed upstream; inspect before building.", file=sys.stderr)
 
 if updated_udb != norm_udb:
     user_db_path.write_bytes(updated_udb.replace("\n", eol_udb).encode("utf-8"))

@@ -63,12 +63,12 @@
 - **Rule:** Keep `PreferencesStore.candidateFontSizeRange = 11...32` aligned with `sz.clamp(11, 32)` in `EngineRust/src/engine.rs` (and `CandidatePanel`/`FloatingInputBufferPanel` caps), persist canonical `"KeyboardFormShouldFollowCursor"` (retiring `"ShouldKeyboardFollowCursor"` with read fallback), preserve both `engine.rs` guards idempotently in `Tools/sync-from-keykeywin.sh`, and assert full `11...32 pt` + cursor-follow round-trips in `KeyKeyMacTests` S14.
 - **Reader:** `EngineRust/src/engine.rs`, `Tools/sync-from-keykeywin.sh`, `MacOS/Preferences/PreferencesStore.swift`, `MacOS/Preferences/PreferencesTabsExtra.swift`, `MacOS/IME/CandidatePanel.swift`, and `MacOS/Tests/KeyKeyMacTests.swift` (Section 14).
 
-## 10. Apple `libsqlite3.dylib` Requires Default `PERSIST_WAL = 1` and Truncates Sole-Writer `-wal` to `0` Bytes
+## 10. Apple `libsqlite3.dylib` Requires `PERSIST_WAL = 1` & `0`-Byte `-wal` Immutable Checks
 
-- **Hidden Truth:** Apple's `/usr/lib/libsqlite3.dylib` defaults `PERSIST_WAL = 1` (truncating `-wal` to `0` bytes on sole-writer close rather than unlinking) because macOS `SQLITE_OPEN_READONLY` rejects unlinked WAL DBs with `SQLITE_CANTOPEN (14)`. Under concurrent connections (`nRef > 0`), `-wal` stays non-empty (`wal_len > 0`).
-- **Consequence if Violated:** Setting `SQLITE_FCNTL_PERSIST_WAL = 0` breaks `open_readonly` (`SQLITE_CANTOPEN 14`); checking only `!s.wal_exists` always clears `last_verified_storage` on macOS, disabling the `.epoch` fast path.
-- **Rule:** Keep Apple's default `PERSIST_WAL = 1` in `macos_ffi.rs`, check `!s.wal_exists || s.wal_len == 0` in `EngineRust/src/user_db.rs` (`refresh_verified_storage_after_local_commit`), and guard it idempotently in `Tools/sync-from-keykeywin.sh`.
-- **Reader:** `EngineRust/src/user_db.rs` & `Tools/sync-from-keykeywin.sh`.
+- **Hidden Truth:** Apple's `/usr/lib/libsqlite3.dylib` defaults `PERSIST_WAL = 1` (truncating `-wal` to `0` bytes on sole-writer close instead of unlinking) because macOS `SQLITE_OPEN_READONLY` rejects unlinked WAL DBs (`SQLITE_CANTOPEN 14`). Active WALs always have `wal_len >= 32`.
+- **Consequence if Violated:** Setting `PERSIST_WAL = 0` breaks `open_readonly`; checking only `!s.wal_exists` disables `?immutable=1` reads and clears `last_verified_storage` on macOS.
+- **Rule:** Keep `PERSIST_WAL = 1` and implement `open_readonly_immutable` in `macos_ffi.rs`, use `DbStorageStamp::is_checkpointed_for_immutable_read` (`(!wal_exists || wal_len == 0) && !journal_exists`) in `EngineRust/src/user_db.rs`, and guard it in `Tools/sync-from-keykeywin.sh`.
+- **Reader:** `EngineRust/src/user_db.rs`, `EngineRust/src/macos_ffi.rs`, & `Tools/sync-from-keykeywin.sh`.
 
 ## 11. `IMKInputController` System Menu Bar Uses `NSDictionary` & XPC Strips `representedObject`
 

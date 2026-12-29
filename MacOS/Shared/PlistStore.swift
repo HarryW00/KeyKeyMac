@@ -269,11 +269,149 @@ public enum KeyKeyPlistStore {
         return doc
     }
 
-    public static func saveAtomic(path: String, doc: KeyKeyPlistDocument) throws {
-        let url = URL(fileURLWithPath: path)
-        let dir = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    private static let atomicSeqLock = NSLock()
+    private static var atomicTmpSeq: UInt64 = 0
 
+    private static func nextAtomicSeq() -> UInt64 {
+        atomicSeqLock.lock()
+        defer { atomicSeqLock.unlock() }
+        atomicTmpSeq &+= 1
+        return atomicTmpSeq
+    }
+
+    /// Builds a bounded-length sibling staging path in `targetPath`'s parent directory that ALWAYS
+    /// ends with `.tmp` (never `.cin` or `.plist`) and stays well below Darwin `NAME_MAX` (255)
+    /// regardless of `targetPath`'s filename length.
+    public static func buildAtomicSiblingTempPath(for targetPath: String) -> String {
+        let ns = targetPath as NSString
+        let dir = ns.deletingLastPathComponent
+        let seq = nextAtomicSeq()
+        let tmpName = ".KeyKey.\(getpid()).\(seq).\(UUID().uuidString).tmp"
+        if dir.isEmpty {
+            return tmpName
+        }
+        return (dir as NSString).appendingPathComponent(tmpName)
+    }
+
+    /// Single Source of Truth (SSOT) for atomic durable writes across `KeyKeyMac`:
+    /// validates non-empty payload when requested, stages into a sibling `O_EXCL` `.tmp` file
+    /// (preserving an existing target's POSIX mode without widening access), `fsync`s the file,
+    /// atomically replaces via `Darwin.rename`, `fsync`s the parent directory, and cleans up the
+    /// `.tmp` file on any failure.
+    public static func writeDataAtomic(
+        path: String,
+        data: Data,
+        requireNonEmpty: Bool = true
+    ) throws {
+        guard !path.isEmpty else {
+            throw NSError(
+                domain: NSPOSIXErrorDomain,
+                code: Int(EINVAL),
+                userInfo: [NSLocalizedDescriptionKey: "Target path is empty."]
+            )
+        }
+        if requireNonEmpty && data.isEmpty {
+            throw NSError(
+                domain: NSPOSIXErrorDomain,
+                code: Int(EINVAL),
+                userInfo: [NSLocalizedDescriptionKey: "Refusing to atomically persist empty payload."]
+            )
+        }
+        var targetStat = stat()
+        var existingMode: mode_t? = nil
+        if Darwin.lstat(path, &targetStat) == 0 {
+            if (targetStat.st_mode & S_IFMT) == S_IFDIR {
+                throw NSError(
+                    domain: NSPOSIXErrorDomain,
+                    code: Int(EISDIR),
+                    userInfo: [NSLocalizedDescriptionKey: "Target path is a directory."]
+                )
+            }
+            if (targetStat.st_mode & S_IFMT) == S_IFREG {
+                existingMode = targetStat.st_mode & 0o777
+            }
+        }
+
+        let url = URL(fileURLWithPath: path)
+        let dirURL = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+
+        let tmpPath = buildAtomicSiblingTempPath(for: path)
+        var fd: Int32 = -1
+        var renamed = false
+        defer {
+            if fd >= 0 {
+                _ = Darwin.close(fd)
+            }
+            if !renamed {
+                _ = Darwin.unlink(tmpPath)
+            }
+        }
+
+        // Start restrictive (0600) when replacing an existing file so private modes (e.g. 0600)
+        // never experience a broader-permission exposure window before rename.
+        let createMode: mode_t = (existingMode != nil) ? mode_t(0o600) : mode_t(0o644)
+        fd = Darwin.open(tmpPath, O_WRONLY | O_CREAT | O_EXCL, createMode)
+        guard fd >= 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+
+        if let preserveMode = existingMode, preserveMode != mode_t(0o600) {
+            guard Darwin.fchmod(fd, preserveMode) == 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+        }
+
+        if !data.isEmpty {
+            try data.withUnsafeBytes { rawBuf in
+                guard let base = rawBuf.baseAddress else { return }
+                var written = 0
+                let total = rawBuf.count
+                while written < total {
+                    let rc = Darwin.write(fd, base.advanced(by: written), total - written)
+                    if rc < 0 {
+                        if errno == EINTR { continue }
+                        throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+                    }
+                    if rc == 0 {
+                        throw NSError(domain: NSPOSIXErrorDomain, code: Int(EIO))
+                    }
+                    written += rc
+                }
+            }
+        }
+
+        guard Darwin.fsync(fd) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        let closeRc = Darwin.close(fd)
+        fd = -1
+        guard closeRc == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+
+        guard Darwin.rename(tmpPath, path) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        renamed = true
+
+        let dirPath = dirURL.path.isEmpty ? "." : dirURL.path
+        let dirFd = Darwin.open(dirPath, O_RDONLY)
+        if dirFd >= 0 {
+            _ = Darwin.fsync(dirFd)
+            _ = Darwin.close(dirFd)
+        }
+    }
+
+    public static func writeTextAtomic(
+        path: String,
+        utf8Content: String,
+        requireNonEmpty: Bool = true
+    ) throws {
+        try writeDataAtomic(path: path, data: Data(utf8Content.utf8), requireNonEmpty: requireNonEmpty)
+    }
+
+    public static func saveAtomic(path: String, doc: KeyKeyPlistDocument) throws {
         var dict: [String: Any] = [:]
         for (k, v) in doc.strings {
             dict[k] = v
@@ -282,7 +420,7 @@ public enum KeyKeyPlistStore {
             dict[k] = arr
         }
         let xmlData = try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
-        try xmlData.write(to: url, options: .atomic)
+        try writeDataAtomic(path: path, data: xmlData, requireNonEmpty: true)
     }
 
     public static func loadUserCannedCategories(userDir: String) -> [KeyKeyCannedCategory] {
@@ -308,8 +446,6 @@ public enum KeyKeyPlistStore {
 
     public static func saveUserCannedCategoriesAtomic(userDir: String, categories: [KeyKeyCannedCategory]) throws {
         let path = pathForUserCannedMessages(userDir: userDir)
-        let url = URL(fileURLWithPath: path)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
 
         var list: [[String: Any]] = []
         for cat in categories where !cat.isBuiltIn {
@@ -323,7 +459,7 @@ public enum KeyKeyPlistStore {
         }
         let root: [String: Any] = ["CannedMessages": list]
         let xmlData = try PropertyListSerialization.data(fromPropertyList: root, format: .xml, options: 0)
-        try xmlData.write(to: url, options: .atomic)
+        try writeDataAtomic(path: path, data: xmlData, requireNonEmpty: true)
     }
 
     public static func pathForCustomAssociatedPhrases(userDir: String) -> String {
@@ -536,19 +672,7 @@ public enum KeyKeyPlistStore {
             return
         }
 
-        try fm.createDirectory(atPath: userDir, withIntermediateDirectories: true)
-        let tmpPath = "\(path).\(getpid()).\(UUID().uuidString).tmp"
-        do {
-            try Data(normalizedUtf8.utf8).write(to: URL(fileURLWithPath: tmpPath))
-            if Darwin.rename(tmpPath, path) != 0 {
-                let errCode = errno
-                try? fm.removeItem(atPath: tmpPath)
-                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errCode))
-            }
-        } catch {
-            try? fm.removeItem(atPath: tmpPath)
-            throw error
-        }
+        try writeTextAtomic(path: path, utf8Content: normalizedUtf8, requireNonEmpty: true)
     }
 
     public static func pathForCustomEnglishTranslation(userDir: String) -> String {
@@ -760,19 +884,7 @@ public enum KeyKeyPlistStore {
             return
         }
 
-        try fm.createDirectory(atPath: userDir, withIntermediateDirectories: true)
-        let tmpPath = "\(path).\(getpid()).\(UUID().uuidString).tmp"
-        do {
-            try Data(normalizedUtf8.utf8).write(to: URL(fileURLWithPath: tmpPath))
-            if Darwin.rename(tmpPath, path) != 0 {
-                let errCode = errno
-                try? fm.removeItem(atPath: tmpPath)
-                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errCode))
-            }
-        } catch {
-            try? fm.removeItem(atPath: tmpPath)
-            throw error
-        }
+        try writeTextAtomic(path: path, utf8Content: normalizedUtf8, requireNonEmpty: true)
     }
 
     /// Keeps only valid around-filters (`AssociatedPhrase`, `BopomofoCorrection`, and at most one
@@ -818,8 +930,9 @@ public enum KeyKeyPlistStore {
         let fm = FileManager.default
         if fm.fileExists(atPath: userDir) {
             let markerPath = (userDir as NSString).appendingPathComponent(reloadGenMarkerFileName)
-            let token = "\(Date().timeIntervalSince1970):\(ProcessInfo.processInfo.processIdentifier):\(UUID().uuidString)"
-            try? token.write(toFile: markerPath, atomically: true, encoding: .utf8)
+            let padLen = Int(nextAtomicSeq() & 7)
+            let token = "\(Date().timeIntervalSince1970):\(ProcessInfo.processInfo.processIdentifier):\(UUID().uuidString)\(String(repeating: " ", count: padLen))"
+            try? writeTextAtomic(path: markerPath, utf8Content: token, requireNonEmpty: true)
         }
         DistributedNotificationCenter.default().postNotificationName(
             reloadNotificationName,

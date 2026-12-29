@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import InputMethodKit
 
 // MARK: - Native macOS InputMethodKit Controller (Offline IME Process — Zero Network Calls)
@@ -16,10 +17,27 @@ public final class KeyKeyInputController: IMKInputController {
     internal weak var currentClient: AnyObject?
     private var wasComposing: Bool = false
     private var isApplyingSnapshot: Bool = false
+    private var hasValidCaretRect: Bool = false
     private var lastCaretRect: NSRect = NSRect(x: 300, y: 400, width: 2, height: 18)
+    internal var isSecureInputActive: () -> Bool = { IsSecureEventInputEnabled() }
 
     private var appDelegate: KeyKeyAppDelegate? {
         return NSApp.delegate as? KeyKeyAppDelegate
+    }
+
+    private var ownsSharedTransientUI: Bool {
+        guard let app = appDelegate else { return true }
+        return app.activeController == nil || app.activeController === self
+    }
+
+    internal static func isUsableCaretRect(_ rect: NSRect) -> Bool {
+        guard rect.origin.x.isFinite, rect.origin.y.isFinite,
+              rect.size.width.isFinite, rect.size.height.isFinite,
+              rect.size.width >= 0, rect.size.height >= 0,
+              abs(rect.origin.x) < 100_000, abs(rect.origin.y) < 100_000 else {
+            return false
+        }
+        return rect.origin.x != 0 || rect.origin.y != 0
     }
 
     private func syncSessionFlagsFromLiveState(_ s: KeyKeySession) {
@@ -127,14 +145,39 @@ public final class KeyKeyInputController: IMKInputController {
         super.activateServer(sender)
         currentClient = sender as AnyObject?
         guard let s = ensureSession() else { return }
-        s.runtime.checkAndReloadConfigIfNeeded(force: false, signaled: false)
         s.activate()
-        if let idle = appDelegate?.idleSession {
+        if !s.isComposing && !s.isCandidateVisible, let idle = appDelegate?.idleSession {
             s.setAlphanumericMode(idle.isAlphanumericMode())
             s.setFullWidthMode(idle.isFullWidthMode)
         }
         appDelegate?.activeController = self
         wirePanelCallbacks()
+        if isSecureInputActive() {
+            if s.isComposing || s.isCandidateVisible {
+                s.clearComposition()
+            }
+            if wasComposing {
+                clearMarkedText(client: sender)
+                wasComposing = false
+            }
+            appDelegate?.hideTransientPanels()
+        } else if let app = appDelegate, s.isComposing || s.isCandidateVisible {
+            let snap = s.snapshotState()
+            let appearance = s.runtime.appearanceSettings
+            var anchorRect = resolveCaretRect(client: sender)
+            if appearance.useFloatingInputBuffer && !snap.composingText.isEmpty {
+                anchorRect = app.floatingInputBuffer.update(snapshot: snap, appearance: appearance, caretRect: anchorRect)
+            } else {
+                app.floatingInputBuffer.hide()
+            }
+            if snap.candidateVisible && !snap.candidates.isEmpty {
+                app.candidatePanel.update(snapshot: snap, appearance: appearance, caretRect: anchorRect)
+            } else {
+                app.candidatePanel.hide()
+            }
+        } else {
+            appDelegate?.hideTransientPanels()
+        }
         refreshFloatingBar()
     }
 
@@ -156,16 +199,22 @@ public final class KeyKeyInputController: IMKInputController {
             }
         }
         wasComposing = false
-        syncStateToIdleSession()
+        let wasActiveOwner = (appDelegate?.activeController === self)
+        let ownsUI = ownsSharedTransientUI
+        if ownsUI {
+            syncStateToIdleSession()
+        }
         // CRITICAL: Flushes dirty UserLearningCache bigrams & MRU to OVIMMandarinPackage/SmartMandarinUserData.db
         session?.deactivate()
-        appDelegate?.hideTransientPanels()
-        if appDelegate?.activeController === self {
+        if ownsUI {
+            appDelegate?.hideTransientPanels()
+        }
+        if wasActiveOwner {
             appDelegate?.activeController = nil
             appDelegate?.restoreIdleFloatingBarCallbacks()
+            appDelegate?.scheduleDeactivateCleanup()
         }
         currentClient = nil
-        appDelegate?.scheduleDeactivateCleanup()
         super.deactivateServer(sender)
     }
 
@@ -174,6 +223,7 @@ public final class KeyKeyInputController: IMKInputController {
         currentClient = sender as AnyObject?
         guard let s = session else { return }
         s.resetPassThroughContext()
+        let ownsUI = ownsSharedTransientUI
         if s.isComposing || wasComposing {
             let residue = s.flushResidueTextAndClear()
             if !residue.isEmpty {
@@ -182,11 +232,15 @@ public final class KeyKeyInputController: IMKInputController {
                 clearMarkedText(client: sender)
             }
             wasComposing = false
-            appDelegate?.candidatePanel.hide()
-            appDelegate?.floatingInputBuffer.hide()
+            if ownsUI {
+                appDelegate?.candidatePanel.hide()
+                appDelegate?.floatingInputBuffer.hide()
+            }
         } else if s.isCandidateVisible {
             s.clearComposition()
-            appDelegate?.candidatePanel.hide()
+            if ownsUI {
+                appDelegate?.candidatePanel.hide()
+            }
         }
     }
 
@@ -196,6 +250,20 @@ public final class KeyKeyInputController: IMKInputController {
         guard let s = ensureSession() else { return false }
 
         if event.type == .keyUp {
+            return false
+        }
+
+        if isSecureInputActive() {
+            if s.isComposing || s.isCandidateVisible {
+                s.clearComposition()
+            }
+            if wasComposing {
+                clearMarkedText(client: sender)
+                wasComposing = false
+            }
+            if ownsSharedTransientUI {
+                appDelegate?.hideTransientPanels()
+            }
             return false
         }
 
@@ -235,7 +303,9 @@ public final class KeyKeyInputController: IMKInputController {
         s.cancelPendingShiftTap()
         if !s.isComposing && s.isCandidateVisible {
             s.clearComposition()
-            appDelegate?.candidatePanel.hide()
+            if ownsSharedTransientUI {
+                appDelegate?.candidatePanel.hide()
+            }
         }
     }
 
@@ -448,18 +518,24 @@ public final class KeyKeyInputController: IMKInputController {
         if let inputClient = sender as? IMKTextInput {
             var lineRect = NSRect.zero
             _ = inputClient.attributes(forCharacterIndex: 0, lineHeightRectangle: &lineRect)
-            if lineRect.origin.x != 0 || lineRect.origin.y != 0 || lineRect.height > 0 {
+            if Self.isUsableCaretRect(lineRect) {
                 lastCaretRect = lineRect
+                hasValidCaretRect = true
                 return lineRect
             }
             var actualRange = NSRange(location: NSNotFound, length: 0)
             let rect = inputClient.firstRect(forCharacterRange: NSRange(location: 0, length: 0), actualRange: &actualRange)
-            if rect.origin.x != 0 || rect.origin.y != 0 || rect.height > 0 {
+            if Self.isUsableCaretRect(rect) {
                 lastCaretRect = rect
+                hasValidCaretRect = true
                 return rect
             }
         }
-        return lastCaretRect
+        if hasValidCaretRect {
+            return lastCaretRect
+        }
+        let visible = KeyKeyPanelPositioning.screenFrame(containing: NSEvent.mouseLocation)
+        return NSRect(x: visible.minX + 120, y: visible.midY, width: 2, height: 18)
     }
 
     private func syncStateToIdleSession() {

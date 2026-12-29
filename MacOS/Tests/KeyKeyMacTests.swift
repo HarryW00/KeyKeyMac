@@ -157,7 +157,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
     let runtime = KeyKeyRuntime(dataDir: dataDir, userDir: tempUser, localeOverride: "zh_HK")
     expect(runtime.isInitialized, "S2: KeyKeyRuntime initialized (\(runtime.lastError))")
     expect(runtime.isMemoryMappedLexiconActive, "S2: Zero-copy POSIX mmap active for KeyKeyLexicon.klm")
-    expect(["1.0.36-win11-2026", "1.0.38-win11-2026", "1.1.0-win11-2026"].contains(runtime.databaseVersion), "S2: Lexicon version in {1.0.36-win11-2026, 1.0.38-win11-2026, 1.1.0-win11-2026} (got '\(runtime.databaseVersion)')")
+    expect(["1.0.36-win11-2026", "1.0.38-win11-2026", "1.1.0-win11-2026", "1.1.1-win11-2026"].contains(runtime.databaseVersion), "S2: Lexicon version in {1.0.36-win11-2026, 1.0.38-win11-2026, 1.1.0-win11-2026, 1.1.1-win11-2026} (got '\(runtime.databaseVersion)')")
     expect(runtime.unigramCount >= 500_000, "S2: Unigram count >= 500,000 (actual: \(runtime.unigramCount))")
     expect(runtime.bigramCount >= 20_000, "S2: Bigram count >= 20,000 (actual: \(runtime.bigramCount))")
     expect(!KeyKeyRuntime.sqliteRuntimeVersion().isEmpty, "S2: macOS inbox libsqlite3 version: \(KeyKeyRuntime.sqliteRuntimeVersion())")
@@ -1795,10 +1795,10 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             if let plistData = try? Data(contentsOf: plistURL),
                let plistObj = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] {
                 expect((plistObj["CFBundleDevelopmentRegion"] as? String) == "en", "S12: KeyKey.app Info.plist sets CFBundleDevelopmentRegion = en (OpenVanilla 1.8.7)")
-                expect((plistObj["CFBundleShortVersionString"] as? String) == "1.1.0", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.1.0")
+                expect((plistObj["CFBundleShortVersionString"] as? String) == "1.1.1", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.1.1")
                 expect((plistObj["CFBundleSignature"] as? String) == "KEYK", "S12: KeyKey.app Info.plist sets CFBundleSignature = KEYK")
-                expect((plistObj["CFBundleVersion"] as? String) == "1.1.0", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.1.0")
-                expect(KeyKeyLocalization.appVersion == "1.1.0" && KeyKeyUpdateChecker.compareSemVer("1.0.38", "1.1.0") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == 1.1.0 and 3-part SemVer compares 1.0.38 < 1.1.0")
+                expect((plistObj["CFBundleVersion"] as? String) == "1.1.1", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.1.1")
+                expect(KeyKeyLocalization.appVersion == "1.1.1" && KeyKeyUpdateChecker.compareSemVer("1.1.0", "1.1.1") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == 1.1.1 and 3-part SemVer compares 1.1.0 < 1.1.1")
                 expect((plistObj["InputMethodConnectionName"] as? String) == "KeyKey_1_Connection", "S12: KeyKey.app Info.plist keeps InputMethodConnectionName for macOS 13-15 legacy IMKServer compatibility")
                 expect((plistObj["LSApplicationCategoryType"] as? String) == "public.app-category.utilities", "S12: KeyKey.app Info.plist sets LSApplicationCategoryType")
                 expect((plistObj["LSHasLocalizedDisplayName"] as? Bool) == true, "S12: KeyKey.app Info.plist sets LSHasLocalizedDisplayName = true")
@@ -4223,7 +4223,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 s38.clearComposition()
                 _ = typeOV38("hda")
                 let commitHeung1 = s38.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
-                let gongAfterHeung = typeOV38("gong")
+                let gongAfterHeung = typeOV38("gong", clear: false)
                 s38.clearComposition()
 
                 // Teach SQLite user bigram ('香', '@C:oi', '哀') via SmartCantonese 2-syllable progressive selection,
@@ -4251,7 +4251,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 s38.activate()
                 _ = typeOV38("hda")
                 _ = s38.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
-                let oiAfterUserBigram = typeOV38("oi")
+                let oiAfterUserBigram = typeOV38("oi", clear: false)
                 expect(commitHeung1.committedText == "香"
                        && gongBeforeHeung.candidates.first == gongAfterHeung.candidates.first
                        && gongAfterHeung.candidates.count >= 2 && gongAfterHeung.candidates[1] == "港"
@@ -4662,6 +4662,368 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 } else {
                     expect(false, "S13r(3): KeyKeyInputController initialized")
                 }
+            }
+
+            // 13s. v1.1.1 upstream sync + macOS native candidate-panel & SSOT atomic persistence suite
+            do {
+                // (1) OVIMGeneric Generic-Relaxhk-cin live prefix-gap continuity (cheu/cheun -> cheung,
+                //     jeu/jeun -> jeung) and dead-key in-place beep keeping candidate panel open
+                gDocS13.setString("PrimaryInputMethod", "Generic-Relaxhk-cin")
+                gDocS13.setBool("EnableEnglishTranslation", false)
+                gDocS13.setArray("ActivatedAroundFilters", [])
+                gDocS13.setArray("ActivatedOutputFilters", [])
+                gDocS13.setString("CandidateListFontSize", "14")
+                try? KeyKeyPlistStore.saveAtomic(path: genPlistS13, doc: gDocS13)
+                runtime.checkConfigStampsNow(signaled: true)
+                testApp.idleSession?.setAlphanumericMode(false)
+                testApp.idleSession?.setFullWidthMode(false)
+
+                let clientS1 = TestIMKTextInputClient()
+                if let ctrlS1 = KeyKeyInputController(server: nil, delegate: nil, client: nil) {
+                    ctrlS1.isSecureInputActive = { false }
+                    ctrlS1.activateServer(clientS1)
+
+                    let cheungKeys: [(UInt16, String)] = [
+                        (0x08, "c"), (0x04, "h"), (0x0E, "e"), (0x20, "u"), (0x2D, "n"), (0x05, "g")
+                    ]
+                    var cheungVisContinuity = true
+                    for (idx, (kc, ch)) in cheungKeys.enumerated() {
+                        let handled = ctrlS1.handle(makeKeyDownEvent(keyCode: kc, characters: ch), client: clientS1)
+                        if idx == 0 {
+                            if !handled || testApp.candidatePanel.isVisible {
+                                cheungVisContinuity = false
+                            }
+                        } else if !handled || !testApp.candidatePanel.isVisible {
+                            cheungVisContinuity = false
+                        }
+                    }
+                    let cheungHasCands = !testApp.candidatePanel.currentCandidates.isEmpty
+                    _ = ctrlS1.handle(makeKeyDownEvent(keyCode: 0x12, characters: "1"), client: clientS1)
+                    let cheungCommitted = !clientS1.committed.isEmpty
+
+                    let jeungKeys: [(UInt16, String)] = [
+                        (0x26, "j"), (0x0E, "e"), (0x20, "u"), (0x2D, "n"), (0x05, "g")
+                    ]
+                    var jeungVisContinuity = true
+                    for (idx, (kc, ch)) in jeungKeys.enumerated() {
+                        let handled = ctrlS1.handle(makeKeyDownEvent(keyCode: kc, characters: ch), client: clientS1)
+                        if idx >= 1 && (!handled || !testApp.candidatePanel.isVisible) {
+                            jeungVisContinuity = false
+                        }
+                    }
+                    _ = ctrlS1.handle(makeKeyDownEvent(keyCode: 0x12, characters: "1"), client: clientS1)
+
+                    // Idle dead letters i/q/r/v/z in Relaxhk.cin beep in place with empty buffer
+                    let deadKeys: [(UInt16, String)] = [
+                        (0x22, "i"), (0x0C, "q"), (0x0F, "r"), (0x09, "v"), (0x06, "z")
+                    ]
+                    var allIdleDeadOK = true
+                    if let sessS1 = ctrlS1.ensureSession() {
+                        for (kc, ch) in deadKeys {
+                            let snap = sessS1.handleMacKey(MacKeyInput(keyCode: kc, characters: ch))
+                            if !(snap.handled && snap.beep && !sessS1.isComposing && snap.composingText.isEmpty) {
+                                allIdleDeadOK = false
+                            }
+                        }
+                    } else {
+                        allIdleDeadOK = false
+                    }
+
+                    // Mid-word dead key: "ngo" opens candidate panel ("我"), then "q" beeps in place keeping panel open
+                    _ = ctrlS1.handle(makeKeyDownEvent(keyCode: 0x2D, characters: "n"), client: clientS1)
+                    _ = ctrlS1.handle(makeKeyDownEvent(keyCode: 0x05, characters: "g"), client: clientS1)
+                    _ = ctrlS1.handle(makeKeyDownEvent(keyCode: 0x1F, characters: "o"), client: clientS1)
+                    let ngoPanelOpen = testApp.candidatePanel.isVisible && testApp.candidatePanel.currentCandidates.contains("我")
+                    let qHandled = ctrlS1.handle(makeKeyDownEvent(keyCode: 0x0C, characters: "q"), client: clientS1)
+                    let ngoSurvivedDeadQ = qHandled
+                        && testApp.candidatePanel.isVisible
+                        && testApp.candidatePanel.currentCandidates.contains("我")
+                    clientS1.committed = ""
+                    _ = ctrlS1.handle(makeKeyDownEvent(keyCode: 0x12, characters: "1"), client: clientS1)
+                    let ngoCommittedAfterDeadQ = clientS1.committed == "我"
+
+                    ctrlS1.deactivateServer(clientS1)
+                    testApp.hideAllPanels()
+
+                    expect(cheungVisContinuity && cheungHasCands && cheungCommitted && jeungVisContinuity
+                           && allIdleDeadOK && ngoPanelOpen && ngoSurvivedDeadQ && ngoCommittedAfterDeadQ,
+                           "S13s(1): v1.1.1 Relaxhk prefix-gap continuity (cheung=\(cheungVisContinuity)/\(cheungHasCands)/\(cheungCommitted), jeung=\(jeungVisContinuity)), idle i/q/r/v/z dead-key beep (\(allIdleDeadOK)), and ngo+q keeps panel open & commits 我 (\(ngoPanelOpen)/\(ngoSurvivedDeadQ)/\(ngoCommittedAfterDeadQ))")
+                } else {
+                    expect(false, "S13s(1): KeyKeyInputController initialized")
+                }
+
+                // (2) BlendedMixed TC2SC unfiltered Traditional bigram context + passthrough reset + post-digit reset
+                //     Teach user bigram ('樓', '@C:oi', '哀') where Traditional '樓' converts to Simplified '楼' (!= '樓'),
+                //     then compare rank of '哀' against a no-context control and verify passthrough Space clears the boost.
+                let s13s2 = runtime.createSession()
+                expect(runtime.setPrimaryInputMethod("SmartCantonese"), "S13s(2): Switch to SmartCantonese to teach TC2SC bigram")
+                s13s2.activate()
+                runtime.setSimplifiedChineseEnabled(false)
+                for (kc, ch) in [
+                    (UInt16(0x25), "l"), (0x00, "a"), (0x20, "u"),
+                    (0x1F, "o"), (0x22, "i")
+                ] {
+                    _ = s13s2.handleMacKey(MacKeyInput(keyCode: kc, characters: ch))
+                }
+                func pickCandS13s2(_ target: String) {
+                    var snap = s13s2.snapshotState()
+                    for _ in 0..<max(1, snap.pageCount) {
+                        if let idx = snap.candidates.firstIndex(of: target) {
+                            _ = s13s2.selectCandidate(pageLocalIndex: idx)
+                            return
+                        }
+                        snap = s13s2.changeCandidatePage(nextPage: true)
+                    }
+                }
+                pickCandS13s2("樓")
+                pickCandS13s2("哀")
+                if s13s2.isComposing {
+                    _ = s13s2.handleOVKey(keyCode: UInt32(KK_KEY_RETURN), modifiers: 0)
+                }
+
+                expect(runtime.setPrimaryInputMethod("BlendedMixed"), "S13s(2): Switch to BlendedMixed")
+                s13s2.activate()
+                runtime.setSimplifiedChineseEnabled(true)
+
+                // No-context control: '哀' is NOT #2 without '樓' context
+                _ = s13s2.handleMacKey(MacKeyInput(keyCode: 0x1F, characters: "o"))
+                _ = s13s2.handleMacKey(MacKeyInput(keyCode: 0x22, characters: "i"))
+                let oiNoContext = s13s2.snapshotState().candidates
+                s13s2.clearComposition()
+
+                // With TC2SC active, committing Traditional '樓' outputs Simplified '楼' while preserving
+                // unfiltered Traditional '樓' in adjacent_prev_raw_text to boost '哀' to #2!
+                let tc2scCommit = s13s2.commitDirectText("樓")
+                let tc2scConvertedToSimp = (tc2scCommit.committedText == "楼")
+                _ = s13s2.handleMacKey(MacKeyInput(keyCode: 0x1F, characters: "o"))
+                _ = s13s2.handleMacKey(MacKeyInput(keyCode: 0x22, characters: "i"))
+                let oiUnderTc2sc = s13s2.snapshotState().candidates
+                let aiBoostedUnderTc2sc = oiNoContext.count >= 2
+                    && oiNoContext[1] != "哀"
+                    && oiUnderTc2sc.count >= 2
+                    && oiUnderTc2sc[0] == "伐"
+                    && oiUnderTc2sc[1] == "哀"
+                s13s2.clearComposition()
+
+                // Intervening passthrough Space invalidates adjacent bigram context while keeping repeatLastCommittedText -> "楼"
+                _ = s13s2.commitDirectText("樓")
+                _ = s13s2.handleMacKey(MacKeyInput(keyCode: 0x31, characters: " "))
+                _ = s13s2.handleMacKey(MacKeyInput(keyCode: 0x1F, characters: "o"))
+                _ = s13s2.handleMacKey(MacKeyInput(keyCode: 0x22, characters: "i"))
+                let oiAfterPassthrough = s13s2.snapshotState().candidates
+                let passthroughClearedBoost = oiAfterPassthrough.count >= 2 && oiAfterPassthrough[1] != "哀"
+                s13s2.clearComposition()
+                let repeatKeptSimp = (s13s2.repeatLastCommittedText().committedText == "楼")
+
+                // Post-digit "." passthrough reset after commitDirectText and repeatLastCommittedText
+                runtime.setSimplifiedChineseEnabled(false)
+                _ = s13s2.handleMacKey(MacKeyInput(keyCode: 0x17, characters: "5")) // idle digit '5'
+                let dotPassthroughAfterDigit = !s13s2.testMacKey(MacKeyInput(keyCode: 0x2F, characters: "."))
+                _ = s13s2.commitDirectText("，")
+                let dotHandledAfterDirectCommit = s13s2.testMacKey(MacKeyInput(keyCode: 0x2F, characters: "."))
+                _ = s13s2.handleMacKey(MacKeyInput(keyCode: 0x17, characters: "5"))
+                _ = s13s2.repeatLastCommittedText()
+                let dotHandledAfterRepeat = s13s2.testMacKey(MacKeyInput(keyCode: 0x2F, characters: "."))
+                s13s2.deactivate()
+
+                expect(tc2scConvertedToSimp && aiBoostedUnderTc2sc && passthroughClearedBoost && repeatKeptSimp
+                       && dotPassthroughAfterDigit && dotHandledAfterDirectCommit && dotHandledAfterRepeat,
+                       "S13s(2): v1.1.1 BlendedMixed TC2SC bigram context (樓->楼=\(tc2scConvertedToSimp), ctrl=\(oiNoContext.prefix(3)), boosted=\(oiUnderTc2sc.prefix(3)), ptClear=\(passthroughClearedBoost), repeat=\(repeatKeptSimp)) and post-digit '.' reset (\(dotPassthroughAfterDigit)/\(dotHandledAfterDirectCommit)/\(dotHandledAfterRepeat))")
+
+                // (3) Sibling-session reload deferral (kk_session_activate contract), out-of-order XPC
+                //     activateServer(B) -> deactivateServer(A) / commitComposition(A) panel preservation,
+                //     and IsSecureEventInputEnabled() password-field protection
+                gDocS13.setString("PrimaryInputMethod", "SmartCantonese")
+                gDocS13.setString("CandidateListFontSize", "14")
+                try? KeyKeyPlistStore.saveAtomic(path: genPlistS13, doc: gDocS13)
+                KeyKeyPlistStore.signalConfigReload(userDir: tempUser)
+                runtime.checkConfigStampsNow(signaled: true)
+
+                let clientA = TestIMKTextInputClient()
+                let clientB = TestIMKTextInputClient()
+                if let ctrlA = KeyKeyInputController(server: nil, delegate: nil, client: nil),
+                   let ctrlB = KeyKeyInputController(server: nil, delegate: nil, client: nil) {
+                    ctrlA.isSecureInputActive = { false }
+                    ctrlB.isSecureInputActive = { false }
+
+                    ctrlA.activateServer(clientA)
+                    _ = ctrlA.handle(makeKeyDownEvent(keyCode: 0x2D, characters: "n"), client: clientA)
+                    _ = ctrlA.handle(makeKeyDownEvent(keyCode: 0x05, characters: "g"), client: clientA)
+                    _ = ctrlA.handle(makeKeyDownEvent(keyCode: 0x1F, characters: "o"), client: clientA)
+                    let aComposing = (ctrlA.ensureSession()?.isComposing ?? false) && testApp.candidatePanel.isVisible
+
+                    // Update plist + reload token while ctrlA is actively composing
+                    gDocS13.setString("CandidateListFontSize", "26")
+                    try? KeyKeyPlistStore.saveAtomic(path: genPlistS13, doc: gDocS13)
+                    KeyKeyPlistStore.signalConfigReload(userDir: tempUser)
+
+                    // Out-of-order XPC: ctrlB activates BEFORE ctrlA deactivates -> reload MUST defer!
+                    ctrlB.activateServer(clientB)
+                    let deferredWhileABusy = (runtime.appearanceSettings.candidateFontSize == 14)
+                        && runtime.hasAnyActiveComposingOrCandidateSession(excluding: ctrlB.ensureSession())
+
+                    // User types in ctrlB opening ctrlB's candidate panel
+                    _ = ctrlB.handle(makeKeyDownEvent(keyCode: 0x04, characters: "h"), client: clientB)
+                    _ = ctrlB.handle(makeKeyDownEvent(keyCode: 0x1F, characters: "o"), client: clientB)
+                    let bPanelVisibleBeforeLateA = testApp.candidatePanel.isVisible
+
+                    // Late ctrlA.commitComposition + ctrlA.deactivateServer arrive -> flush A residue WITHOUT hiding B's panel!
+                    ctrlA.commitComposition(clientA)
+                    let bSurvivedLateACommit = testApp.candidatePanel.isVisible
+                    ctrlA.deactivateServer(clientA)
+                    let aFlushedResidue = clientA.committed.contains("我")
+                    let bSurvivedLateADeactivate = testApp.candidatePanel.isVisible && (testApp.activeController === ctrlB)
+
+                    // Once ctrlB finishes (all sessions idle), next activateServer hot-reloads CandidateListFontSize = 26!
+                    _ = ctrlB.handle(makeKeyDownEvent(keyCode: 0x35, characters: "\u{1B}"), client: clientB)
+                    ctrlB.activateServer(clientB)
+                    let reloadedWhenIdle = (runtime.appearanceSettings.candidateFontSize == 26)
+
+                    // Password / SecureEventInput transition: entering secure input clears composition, hides panel, returns handled=false
+                    _ = ctrlB.handle(makeKeyDownEvent(keyCode: 0x2D, characters: "n"), client: clientB)
+                    _ = ctrlB.handle(makeKeyDownEvent(keyCode: 0x05, characters: "g"), client: clientB)
+                    _ = ctrlB.handle(makeKeyDownEvent(keyCode: 0x1F, characters: "o"), client: clientB)
+                    let openBeforeSecure = testApp.candidatePanel.isVisible
+                    ctrlB.isSecureInputActive = { true }
+                    let secureHandled = ctrlB.handle(makeKeyDownEvent(keyCode: 0x00, characters: "a"), client: clientB)
+                    let secureClearedAndHid = !secureHandled
+                        && !(ctrlB.ensureSession()?.isComposing ?? true)
+                        && !testApp.candidatePanel.isVisible
+                    ctrlB.isSecureInputActive = { false }
+                    let resumedAfterSecure = ctrlB.handle(makeKeyDownEvent(keyCode: 0x2D, characters: "n"), client: clientB)
+                        && (ctrlB.ensureSession()?.isComposing ?? false)
+
+                    ctrlB.deactivateServer(clientB)
+                    testApp.hideAllPanels()
+
+                    // Restore font size to 14
+                    gDocS13.setString("CandidateListFontSize", "14")
+                    try? KeyKeyPlistStore.saveAtomic(path: genPlistS13, doc: gDocS13)
+                    KeyKeyPlistStore.signalConfigReload(userDir: tempUser)
+                    runtime.checkConfigStampsNow(signaled: true)
+
+                    expect(aComposing && deferredWhileABusy && bPanelVisibleBeforeLateA
+                           && bSurvivedLateACommit && aFlushedResidue && bSurvivedLateADeactivate
+                           && reloadedWhenIdle && openBeforeSecure && secureClearedAndHid && resumedAfterSecure,
+                           "S13s(3): v1.1.1 sibling reload deferral (\(aComposing)/\(deferredWhileABusy)/idleReload=\(reloadedWhenIdle)), out-of-order XPC deactivate/commit preserves B panel (commit=\(bSurvivedLateACommit), deact=\(bSurvivedLateADeactivate), aResidue=\(aFlushedResidue)), and SecureEventInput guard (\(openBeforeSecure)/\(secureClearedAndHid)/\(resumedAfterSecure))")
+                } else {
+                    expect(false, "S13s(3): KeyKeyInputController A/B initialized")
+                }
+
+                // (4) Multi-display KeyKeyPanelPositioning clamping, isUsableCaretRect, NSPanel resilience,
+                //     and Swift SSOT atomic persistence (.tmp suffix on .cin, zero leftover temps, no direct .write)
+                let disp1 = (frame: NSRect(x: 0, y: 0, width: 1440, height: 900),
+                             visibleFrame: NSRect(x: 0, y: 40, width: 1440, height: 835))
+                let disp2 = (frame: NSRect(x: 1440, y: 0, width: 1920, height: 1080),
+                             visibleFrame: NSRect(x: 1440, y: 40, width: 1920, height: 1015))
+                let dualScreens = [disp1, disp2]
+                let straddleRect = NSRect(x: 1439, y: 500, width: 10, height: 20)
+                let straddleVis = KeyKeyPanelPositioning.bestVisibleFrame(for: straddleRect, screens: dualScreens)
+                let offRightDisp2 = NSRect(x: 3375, y: 500, width: 2, height: 18)
+                let offRightVis = KeyKeyPanelPositioning.bestVisibleFrame(for: offRightDisp2, screens: dualScreens)
+                let clampedOrigin = KeyKeyPanelPositioning.anchorBelowOrAbove(
+                    panelSize: NSSize(width: 240, height: 220),
+                    caretRect: offRightDisp2,
+                    visibleFrame: offRightVis
+                )
+                let stayedOnDisp2 = (straddleVis == disp2.visibleFrame)
+                    && (offRightVis == disp2.visibleFrame)
+                    && (clampedOrigin.x >= disp2.visibleFrame.minX + 8)
+                    && (clampedOrigin.x + 240 <= disp2.visibleFrame.maxX - 8)
+
+                // Tall panel near bottom flips cleanly above caret without covering caret
+                let bottomCaret = NSRect(x: 200, y: 120, width: 2, height: 20)
+                let flippedOrigin = KeyKeyPanelPositioning.anchorBelowOrAbove(
+                    panelSize: NSSize(width: 220, height: 320),
+                    caretRect: bottomCaret,
+                    visibleFrame: disp1.visibleFrame,
+                    verticalGap: 6
+                )
+                let flippedAboveUncovered = flippedOrigin.y >= bottomCaret.maxY + 6
+
+                let rejectsDummyZero = !KeyKeyInputController.isUsableCaretRect(NSRect(x: 0, y: 0, width: 0, height: 16))
+                let rejectsNaN = !KeyKeyInputController.isUsableCaretRect(NSRect(x: CGFloat.nan, y: 100, width: 2, height: 18))
+                let acceptsReal = KeyKeyInputController.isUsableCaretRect(NSRect(x: 420, y: 360, width: 2, height: 18))
+                let candPanelResilient = (testApp.candidatePanel.hostPanel?.level == .popUpMenu)
+                    && (testApp.candidatePanel.hostPanel?.canHide == false)
+
+                let cinTmpPath = KeyKeyPlistStore.buildAtomicSiblingTempPath(for: "/tmp/DataTables/Generic/" + String(repeating: "a", count: 210) + ".cin")
+                let cinTmpBase = (cinTmpPath as NSString).lastPathComponent
+                let cinTmpSuffixOK = cinTmpPath.hasSuffix(".tmp")
+                    && !cinTmpPath.lowercased().hasSuffix(".cin")
+                    && cinTmpBase.utf8.count <= 128
+                var emptyRejected = false
+                do {
+                    try KeyKeyPlistStore.writeDataAtomic(
+                        path: (tempUser as NSString).appendingPathComponent("empty_guard_test.txt"),
+                        data: Data(),
+                        requireNonEmpty: true
+                    )
+                } catch {
+                    emptyRejected = true
+                }
+
+                // Private 0600 file mode preservation on atomic replacement
+                let privatePath = (tempUser as NSString).appendingPathComponent("private_mode_test.plist")
+                try? KeyKeyPlistStore.writeTextAtomic(path: privatePath, utf8Content: "v1", requireNonEmpty: true)
+                _ = Darwin.chmod(privatePath, mode_t(0o600))
+                try? KeyKeyPlistStore.writeTextAtomic(path: privatePath, utf8Content: "v2", requireNonEmpty: true)
+                var privSt = stat()
+                let preserved0600 = (Darwin.lstat(privatePath, &privSt) == 0) && ((privSt.st_mode & 0o777) == 0o600)
+                try? fm.removeItem(atPath: privatePath)
+
+                // Verify zero leftover .tmp files after installCinHeadless (including valid 'custom.tmp.cin' name)
+                // + strict source hygiene across Swift production writers (failing explicitly on unreadable files)
+                let atomicCinSrc = (tempUser as NSString).appendingPathComponent("custom.tmp.cin")
+                let atomicCinBody = "%gen_inp\n%ename CustomTmp\n%cname 原子測試\n%selkey 123456789\n%keyname begin\na 日\n%keyname end\n%chardef begin\na 日\n%chardef end\n"
+                try? KeyKeyPlistStore.writeTextAtomic(path: atomicCinSrc, utf8Content: atomicCinBody, requireNonEmpty: true)
+                let installAtomicRes = KeyKeyCinHelper.installCinHeadless(userDir: tempUser, sourcePath: atomicCinSrc)
+                let genericDirS13 = (tempUser as NSString).appendingPathComponent("DataTables/Generic")
+                let leftoverTmpFiles = ((try? fm.contentsOfDirectory(atPath: genericDirS13)) ?? []).filter { $0.hasSuffix(".tmp") }
+                let discoveredCustomTmp = KeyKeyCinHelper.discoverInstalledGenericCins(userDir: tempUser)
+                    .contains(where: { $0.moduleId == "Generic-custom-tmp-cin" })
+                let installedCleanly: Bool
+                if case .success(let info) = installAtomicRes {
+                    let removedOK = KeyKeyCinHelper.removeInstalledCin(userDir: tempUser, moduleId: info.moduleId)
+                    installedCleanly = leftoverTmpFiles.isEmpty
+                        && info.moduleId == "Generic-custom-tmp-cin"
+                        && discoveredCustomTmp
+                        && removedOK
+                } else {
+                    installedCleanly = false
+                }
+                try? fm.removeItem(atPath: atomicCinSrc)
+
+                let repoRootS13s = URL(fileURLWithPath: #filePath)
+                    .deletingLastPathComponent()
+                    .deletingLastPathComponent()
+                    .deletingLastPathComponent()
+                let swiftWriterFiles = [
+                    "MacOS/Shared/PlistStore.swift",
+                    "MacOS/Shared/CinHelper.swift",
+                    "MacOS/Preferences/PreferencesStore.swift",
+                    "MacOS/Preferences/UpdateChecker.swift"
+                ]
+                var badSwiftWrites: [String] = []
+                var unreadableSwiftFiles: [String] = []
+                for rel in swiftWriterFiles {
+                    guard let src = try? String(contentsOf: repoRootS13s.appendingPathComponent(rel), encoding: .utf8) else {
+                        unreadableSwiftFiles.append(rel)
+                        continue
+                    }
+                    for (idx, line) in src.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                        let trimmed = line.trimmingCharacters(in: .whitespaces)
+                        if trimmed.hasPrefix("//") { continue }
+                        if trimmed.contains(".write(to:") || trimmed.contains(".write(toFile:") {
+                            badSwiftWrites.append("\(rel):\(idx + 1)")
+                        }
+                    }
+                }
+
+                expect(stayedOnDisp2 && flippedAboveUncovered && rejectsDummyZero && rejectsNaN && acceptsReal
+                       && candPanelResilient && cinTmpSuffixOK && emptyRejected && preserved0600
+                       && installedCleanly && unreadableSwiftFiles.isEmpty && badSwiftWrites.isEmpty,
+                       "S13s(4): v1.1.1 multi-display clamping (disp2=\(stayedOnDisp2), flip=\(flippedAboveUncovered)), caret/panel guards (zero=\(rejectsDummyZero), nan=\(rejectsNaN), real=\(acceptsReal), panel=\(candPanelResilient)), and Swift SSOT atomic persistence (cinTmp=\(cinTmpSuffixOK), emptyRej=\(emptyRejected), mode0600=\(preserved0600), installed=\(installedCleanly), unreadable=\(unreadableSwiftFiles), badWrites=\(badSwiftWrites))")
             }
 
             // Restore test config

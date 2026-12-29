@@ -22,6 +22,7 @@ pub const SQLITE_DONE: c_int = 101;
 pub const SQLITE_OPEN_READONLY: c_int = 0x0000_0001;
 pub const SQLITE_OPEN_READWRITE: c_int = 0x0000_0002;
 pub const SQLITE_OPEN_CREATE: c_int = 0x0000_0004;
+pub const SQLITE_OPEN_URI: c_int = 0x0000_0040;
 pub const SQLITE_OPEN_FULLMUTEX: c_int = 0x0001_0000;
 
 const SQLITE_TRANSIENT: usize = usize::MAX; // ((sqlite3_destructor_type)-1)
@@ -109,6 +110,62 @@ unsafe impl Send for SqliteDb {}
 impl SqliteDb {
     pub fn open_readonly(path: &str) -> Result<Self, String> {
         Self::open_with_flags(path, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX)
+    }
+
+    /// Opens a checkpointed SQLite file (`(!wal_exists || wal_len == 0) && !journal_exists`)
+    /// via SQLite URI `?immutable=1` (`SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX`)
+    /// so `/usr/lib/libsqlite3.dylib` reads directly from the main `.db` file without creating
+    /// `-wal`/`-shm` sidecars or taking POSIX file locks. Callers MUST bracket with
+    /// `read_db_storage_stamp` (`is_checkpointed_for_immutable_read`).
+    pub fn open_readonly_immutable(path: &Path) -> Result<Self, String> {
+        let abs = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map_err(|e| format!("current_dir failed: {e}"))?
+                .join(path)
+        };
+        let raw_str = abs
+            .to_str()
+            .ok_or_else(|| "non-UTF-8 SQLite path".to_string())?;
+        if raw_str.contains('\0') {
+            return Err("NUL byte in SQLite path".to_string());
+        }
+        let normalized = if raw_str
+            .get(..8)
+            .map_or(false, |p| p.eq_ignore_ascii_case(r"\\?\UNC\"))
+        {
+            format!(r"\\{}", &raw_str[8..])
+        } else if let Some(stripped) = raw_str.strip_prefix(r"\\?\") {
+            stripped.to_string()
+        } else {
+            raw_str.to_string()
+        };
+        let mut encoded = String::with_capacity(normalized.len() + 16);
+        for ch in normalized.chars() {
+            match ch {
+                '\\' => encoded.push_str("%5C"),
+                '%' => encoded.push_str("%25"),
+                '?' => encoded.push_str("%3F"),
+                '#' => encoded.push_str("%23"),
+                ' ' => encoded.push_str("%20"),
+                c if (c as u32) >= 0x01 && (c as u32) <= 0x1F => {
+                    encoded.push_str(&format!("%{:02X}", c as u32));
+                }
+                c => encoded.push(c),
+            }
+        }
+        let uri = if encoded.starts_with("//") {
+            format!("file:{encoded}?immutable=1")
+        } else if encoded.starts_with('/') {
+            format!("file://{encoded}?immutable=1")
+        } else {
+            format!("file:///{encoded}?immutable=1")
+        };
+        Self::open_with_flags(
+            &uri,
+            SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX,
+        )
     }
 
     pub fn open_readwrite_create(path: &str) -> Result<Self, String> {
@@ -875,5 +932,97 @@ mod tests {
         assert!(rt_canonical.appearance_settings().keyboard_follow_cursor);
 
         let _ = fs::remove_dir_all(&tmp_user);
+    }
+
+    #[test]
+    fn test_v111_macos_open_readonly_immutable_uri_encoding_and_utf8_safety() {
+        let dir = std::env::temp_dir().join(format!(
+            "kk_macos_imm_{} 測試 #1 %25",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("SmartMandarinUserData.db");
+
+        {
+            let db = SqliteDb::open_readwrite_create(db_path.to_str().unwrap()).unwrap();
+            db.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v INTEGER);")
+                .unwrap();
+            db.execute("INSERT INTO meta (k, v) VALUES ('epoch', 42);")
+                .unwrap();
+        }
+        let wal_path = dir.join("SmartMandarinUserData.db-wal");
+        let shm_path = dir.join("SmartMandarinUserData.db-shm");
+        assert!(!wal_path.exists() && !shm_path.exists());
+
+        {
+            let ro = SqliteDb::open_readonly_immutable(&db_path).expect("immutable open");
+            let mut st = ro
+                .prepare("SELECT v FROM meta WHERE k = 'epoch' LIMIT 1")
+                .unwrap();
+            assert_eq!(st.step().unwrap(), StepResult::Row);
+            assert_eq!(st.col_i64(0), 42);
+        }
+        assert!(
+            !wal_path.exists() && !shm_path.exists(),
+            "open_readonly_immutable must not create -wal/-shm sidecars"
+        );
+
+        // Literal backslash in macOS directory name must be percent-encoded (%5C), not treated as '/'.
+        let bs_dir = dir.join(r"Key\Key");
+        fs::create_dir_all(&bs_dir).unwrap();
+        let bs_db = bs_dir.join("SmartMandarinUserData.db");
+        {
+            let db = SqliteDb::open_readwrite_create(bs_db.to_str().unwrap()).unwrap();
+            db.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v INTEGER);")
+                .unwrap();
+            db.execute("INSERT INTO meta (k, v) VALUES ('bs', 99);")
+                .unwrap();
+        }
+        {
+            let ro = SqliteDb::open_readonly_immutable(&bs_db)
+                .expect("immutable open with literal backslash in macOS dir");
+            let mut st = ro
+                .prepare("SELECT v FROM meta WHERE k = 'bs' LIMIT 1")
+                .unwrap();
+            assert_eq!(st.step().unwrap(), StepResult::Row);
+            assert_eq!(st.col_i64(0), 99);
+        }
+
+        // Concurrent write + checkpoint during an immutable read on a 0-byte-WAL DB must change
+        // the storage stamp so callers discard the immutable snapshot and retry lock-aware.
+        let conc_db = dir.join("ConcurrentWal.db");
+        {
+            let db = SqliteDb::open_readwrite_create(conc_db.to_str().unwrap()).unwrap();
+            db.enable_wal_or_fallback();
+            db.execute("CREATE TABLE user_db_meta (key TEXT PRIMARY KEY, val INTEGER);")
+                .unwrap();
+            db.execute("INSERT INTO user_db_meta (key, val) VALUES ('data_version', 1);")
+                .unwrap();
+        }
+        let pre_meta = file_write_stamp(&conc_db);
+        {
+            let ro = SqliteDb::open_readonly_immutable(&conc_db).expect("open 0-byte WAL immutable");
+            // Concurrent writer commits and checkpoints while `ro` is still open.
+            {
+                let rw = SqliteDb::open_readwrite_create(conc_db.to_str().unwrap()).unwrap();
+                rw.enable_wal_or_fallback();
+                rw.execute("UPDATE user_db_meta SET val = 2 WHERE key = 'data_version';")
+                    .unwrap();
+            }
+            drop(ro);
+        }
+        let post_meta = file_write_stamp(&conc_db);
+        assert_ne!(
+            pre_meta, post_meta,
+            "concurrent write+checkpoint must alter db storage stamp so immutable read is invalidated"
+        );
+
+        // UTF-8 safety: byte offset 8 falls inside multibyte CJK scalars; must never panic.
+        assert!(SqliteDb::open_readonly_immutable(Path::new("/\\?\\測試/nonexistent.db")).is_err());
+        assert!(SqliteDb::open_readonly_immutable(Path::new(r"\\?\測試\nonexistent.db")).is_err());
+        assert!(SqliteDb::open_readonly_immutable(Path::new(r"C:\測試\SmartMandarinUserData.db")).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

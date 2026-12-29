@@ -318,12 +318,15 @@ public final class KeyKeyCandidatePanelController {
             backing: .buffered,
             defer: false
         )
+        p.isFloatingPanel = true
         p.level = .popUpMenu
+        p.becomesKeyOnlyIfNeeded = true
+        p.canHide = false
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
         p.hidesOnDeactivate = false
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
         let view = CandidateContentView(frame: p.contentView?.bounds ?? .zero)
         view.autoresizingMask = [.width, .height]

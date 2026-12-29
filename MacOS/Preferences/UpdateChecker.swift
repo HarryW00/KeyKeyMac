@@ -192,9 +192,8 @@ public enum KeyKeyUpdateChecker {
 
             let stageDir = FileManager.default.temporaryDirectory
                 .appendingPathComponent("KeyKeyMac-Update-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
             let outURL = stageDir.appendingPathComponent(assetName)
-            try pkgData.write(to: outURL, options: .atomic)
+            try KeyKeyPlistStore.writeDataAtomic(path: outURL.path, data: pkgData, requireNonEmpty: true)
             return .verifiedReady(installerURL: outURL, sha256: actualHex)
         } catch is CancellationError {
             return .idle
