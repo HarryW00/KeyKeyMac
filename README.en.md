@@ -10,8 +10,8 @@
   <table>
     <tr>
       <td align="center">
-        🖥️ <strong>Also Available for Windows 11!</strong> Looking for the Windows edition? Get <strong><a href="https://github.com/keithligh/KeyKeyWin">KeyKey for Windows 11 (<code>KeyKeyWin</code>) →</a></strong><br />
-        <sub>Same pure-Rust engine, 12 input methods, <code>.plist</code> settings &amp; user phrase database across Windows 11 and macOS &nbsp;·&nbsp; Powered by <a href="https://github.com/keithligh/NewYale"><strong>NewYale (新耶魯)</strong></a></sub>
+        🖥️🐧 <strong>Available Across macOS, Windows 11 &amp; Ubuntu Linux!</strong> Need Windows or Linux? Get <strong><a href="https://github.com/keithligh/KeyKeyWin">KeyKey for Windows 11 (<code>KeyKeyWin</code>) →</a></strong> &nbsp;|&nbsp; <strong><a href="https://github.com/keithligh/KeyKeyLinux">KeyKey for Ubuntu (<code>KeyKeyLinux</code>) →</a></strong><br />
+        <sub>Same pure-Rust engine, 12 input methods, <code>.plist</code> settings &amp; SQLite user phrase database across all three platforms &nbsp;·&nbsp; Powered by <a href="https://github.com/keithligh/NewYale"><strong>NewYale (新耶魯)</strong></a></sub>
       </td>
     </tr>
   </table>
@@ -38,7 +38,7 @@
   <p>
     <a href="#download-and-install"><strong>Download &amp; Install</strong></a> &nbsp;·&nbsp;
     <a href="#orthodox-hanyu-pinyin-aligned-with-hong-kong-education-standards"><strong>Hanyu Pinyin (HK Education)</strong></a> &nbsp;·&nbsp;
-    <a href="#windows-edition-and-newyale-ecosystem"><strong>Windows &amp; NewYale</strong></a> &nbsp;·&nbsp;
+    <a href="#windows-ubuntu-editions-and-newyale-ecosystem"><strong>Windows, Ubuntu &amp; NewYale</strong></a> &nbsp;·&nbsp;
     <a href="#our-story">Our Story</a> &nbsp;·&nbsp;
     <a href="#visual-tour">Visual Tour</a> &nbsp;·&nbsp;
     <a href="#input-methods-and-everyday-shortcuts">Input Methods</a> &nbsp;·&nbsp;
@@ -58,11 +58,11 @@
 
 ## Our Story
 
-**KeyKeyMac is built out of love — bringing the sister edition of [`KeyKeyWin`](https://github.com/keithligh/KeyKeyWin) natively to Apple Silicon and Intel Macs.** For nearly two decades, countless people loved classic KeyKey, not for gimmicks or bloat, but because it stayed out of your way: instant response, a clean floating bar, thoughtful candidate ordering, and effortless `.cin` tables that felt like second nature.
+**KeyKeyMac is built out of love — bringing the sister edition of [`KeyKeyWin`](https://github.com/keithligh/KeyKeyWin) and [`KeyKeyLinux`](https://github.com/keithligh/KeyKeyLinux) natively to Apple Silicon and Intel Macs.** For nearly two decades, countless people loved classic KeyKey, not for gimmicks or bloat, but because it stayed out of your way: instant response, a clean floating bar, thoughtful candidate ordering, and effortless `.cin` tables that felt like second nature.
 
 It is also built to **preserve the living art of 「我手寫我口」 (*writing directly as we speak*)** for Cantonese speakers. Expressing everyday spoken Cantonese naturally (`唔該晒`, `喺邊度`, `屋企`, `傾偈`) is a cherished part of Hong Kong and Cantonese culture. While remaining a complete Traditional Chinese IME suite (Quick, Cangjie, 5-Stroke, Phonetic, and custom `.cin`), KeyKeyMac puts natural continuous Cantonese first so Cantonese speakers can write in their own voice effortlessly across macOS.
 
-**Built clean-room from the ground up, not a fork, for the next 20+ years.** KeyKeyMac shares the zero-dependency pure-Rust linguistic engine (`EngineRust/`) and `"KKLM2026"` zero-copy memory-mapped lexicon with `KeyKeyWin`, paired with native macOS `InputMethodKit` (`IMKServer` / `IMKInputController`), non-activating AppKit panels, a 9-tab SwiftUI/AppKit Preferences app, and macOS inbox `libsqlite3.dylib` WAL storage.
+**Built clean-room from the ground up, not a fork, for the next 20+ years.** KeyKeyMac shares the zero-dependency pure-Rust linguistic engine (`EngineRust/`) and `"KKLM2026"` zero-copy memory-mapped lexicon with `KeyKeyWin` and `KeyKeyLinux`, paired with native macOS `InputMethodKit` (`IMKServer` / `IMKInputController`), non-activating AppKit panels, a 9-tab SwiftUI/AppKit Preferences app, and macOS inbox `libsqlite3.dylib` WAL storage.
 
 <p align="center">
   <a href="https://github.com/keithligh/KeyKeyMac"><img src="docs/assets/star-banner-en.svg" alt="Star KeyKeyMac on GitHub to help more Cantonese and Traditional Chinese users discover it" width="100%" /></a>
@@ -75,7 +75,7 @@ It is also built to **preserve the living art of 「我手寫我口」 (*writing
 - **Type Cantonese the way Hong Kong actually speaks:** Write full multi-syllable phrases naturally in **Smart Cantonese** (**NewYale** multi-habit default, **Yale**, **Sidney Lau (`劉錫祥`)**, **EduHK (`教院拼音`)**, and **LSHK Jyutping** always last), switch to Keith Li's bundled personal **RelaxHK Cantonese (`鬆馳耶魯`)** `.cin` (`11,671` entries), or use the bundled multi-habit **NewYale Cantonese (`新耶魯`)** single-character `.cin` (from [`keithligh/NewYale`](https://github.com/keithligh/NewYale)).
 - **Every Hong Kong & classic KeyKey mode ready out of the box:** Switch instantly between classic **Quick 3 (`速成三代`)**, **Cangjie 3 (`倉頡三代`)**, **Quick 5 (HK)**, **Cangjie 5 (HK)**, **Mixed (`BlendedMixed`, badge `混`: Cangjie + Cantonese + English translation)**, **5-Stroke (`五筆畫`)** (simultaneous `hspnz` + `wsadz` + Apple/HK `jklui`, plus opt-in G6/T5 `uiojkl` and G6 one-handed Numpad modes), **Orthodox Hanyu Pinyin (`漢語拼音`)**, **Smart Phonetic (`好打注音`)**, and **Traditional Phonetic**, with an opt-in global **English-to-Cantonese/Traditional translation** toggle (`but → 但係`, `forget → 唔記得`, `lift → 𨋢`, plus custom `CustomEnglishTranslation.txt` import) in **Preferences → General**, preserving authentic Hong Kong Traditional glyphs (`裏`, `着`, `羣`, `啓`, `峯`, `污`, `衞`, `綫`, `邨`, `滙`, `恒`, `麪`, `菓`, `鈎`) and HKSCS Plane-2 characters (`𨋢`) with zero Private Use Area "tofu" boxes.
 - **1-Click `.cin` custom tables:** Import UTF-8, UTF-16, or Big5/CP950 `.cin` tables in **Preferences → Generic** (or open `.cin` files directly with `KeyKeyPreferences.app`) with live dynamic candidate ordering.
-- **Native Universal macOS (`arm64` + `x86_64`), 100% offline IME engine:** Crisp Retina rendering in *macOS System Auto*, *Light*, *Dark*, or *Classic KeyKey Purple Dark* across Safari, Chrome, Notes, VS Code, JetBrains IDEs, and Terminal, with **zero cloud typing calls, zero telemetry, zero ads, and 100% Windows ↔ macOS settings/phrase `.plist` & SQLite compatibility**.
+- **Native Universal macOS (`arm64` + `x86_64`), 100% offline IME engine:** Crisp Retina rendering in *macOS System Auto*, *Light*, *Dark*, or *Classic KeyKey Purple Dark* across Safari, Chrome, Notes, VS Code, JetBrains IDEs, and Terminal, with **zero cloud typing calls, zero telemetry, zero ads, and 100% macOS ↔ Windows ↔ Ubuntu `.plist` & SQLite compatibility**.
 
 ---
 
@@ -92,7 +92,7 @@ While KeyKeyMac remains Cantonese-first with **Smart Cantonese (`NewYale`)** unt
 ## Download and Install
 
 > [!TIP]
-> **Using Windows 11 (or both Mac & Windows)?** A native **Windows 11 edition** is also available: **[Get KeyKey for Windows 11 (`keithligh/KeyKeyWin`) →](https://github.com/keithligh/KeyKeyWin)** (`x64` & `WOW64 x86` installer + portable `.zip`, 100% compatible settings & user phrase database).
+> **Also using Windows 11 or Ubuntu Linux?** Native sister editions are available for all three desktop OSes: **[Get KeyKey for Windows 11 (`keithligh/KeyKeyWin`) →](https://github.com/keithligh/KeyKeyWin)** &nbsp;|&nbsp; **[Get KeyKey for Ubuntu (`keithligh/KeyKeyLinux`) →](https://github.com/keithligh/KeyKeyLinux)** (100% compatible `.plist` settings & SQLite user phrase database).
 
 **macOS 13 Ventura or later (Universal: Apple Silicon `arm64` & Intel `x86_64`):**
 
@@ -121,12 +121,13 @@ While KeyKeyMac remains Cantonese-first with **Smart Cantonese (`NewYale`)** unt
 
 ---
 
-## Windows Edition and NewYale Ecosystem
+## Windows, Ubuntu Editions and NewYale Ecosystem
 
 | Companion Repository | Platform / Role | Why It Pairs with KeyKeyMac |
 | :--- | :--- | :--- |
-| **[`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin)** | **Windows 11 Native Edition** (`x64` &amp; `WOW64 x86` TSF + Direct2D) | Also use a Windows PC, or sharing KeyKey with friends and teammates on Windows? **[KeyKeyWin](https://github.com/keithligh/KeyKeyWin)** is the flagship Windows 11 sister edition sharing the exact same zero-crate pure-Rust engine, `"KKLM2026"` zero-copy lexicon, 12 built-in input methods, `.plist` preferences, and `SmartMandarinUserData.db` SQLite WAL user phrases, so your typing flow and custom phrases move seamlessly between Windows and macOS. |
-| **[`keithligh/NewYale`](https://github.com/keithligh/NewYale)** | **新耶魯 (`NewYale`) Cantonese Romanization &amp; `.cin`** (`27,050` characters + HKSCS) | **[NewYale](https://github.com/keithligh/NewYale)** was clean-room designed **specifically to be used with `KeyKeyWin` and `KeyKeyMac`** — powering both continuous **Smart Cantonese** (as its default romanization scheme) and the bundled **`NewYale.cin`** single-character mode with offline dynamic frequency learning. Type Cantonese naturally the way Hong Kongers actually spell — uniting **Cantonese Yale**, **HK ID-card &amp; street-sign English** (`gwaan` / `kwan` / `guan` → `關`), **Sidney Lau**, **EduHK**, **Guangdong**, and 1-hop spoken **`懶音`** without typing tone numbers `1–6`. |
+| **[`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin)** | **Windows 11 Native Edition** (`x64` &amp; `WOW64 x86` TSF + Direct2D) | Also use a Windows PC, or sharing KeyKey with friends and teammates on Windows? **[KeyKeyWin](https://github.com/keithligh/KeyKeyWin)** is the flagship Windows 11 sister edition sharing the exact same zero-crate pure-Rust engine, `"KKLM2026"` zero-copy lexicon, 12 built-in input methods, `.plist` preferences, and `SmartMandarinUserData.db` SQLite WAL user phrases (`~/Library/Application Support/KeyKey` ↔ `%APPDATA%\KeyKey`). |
+| **[`keithligh/KeyKeyLinux`](https://github.com/keithligh/KeyKeyLinux)** | **Ubuntu Linux Native Edition** (Ubuntu 24.04+ `amd64` &amp; `arm64` `.deb`, IBus + GTK 3 + Cairo) | Also use an Ubuntu Linux desktop, workstation, or Apple Silicon Ubuntu VM? **[KeyKeyLinux](https://github.com/keithligh/KeyKeyLinux)** (KeyKey for Ubuntu) keeps 100% parity across typing rules, themes, and user phrase storage (`~/Library/Application Support/KeyKey` ↔ `~/.local/share/KeyKey`). |
+| **[`keithligh/NewYale`](https://github.com/keithligh/NewYale)** | **新耶魯 (`NewYale`) Cantonese Romanization &amp; `.cin`** (`27,050` characters + HKSCS) | **[NewYale](https://github.com/keithligh/NewYale)** was clean-room designed **specifically to power the KeyKey family (`KeyKeyWin`, `KeyKeyMac`, and `KeyKeyLinux`)** — driving both continuous **Smart Cantonese** (as its default romanization scheme) and the bundled **`NewYale.cin`** single-character mode with offline dynamic frequency learning. Type Cantonese naturally the way Hong Kongers actually spell — uniting **Cantonese Yale**, **HK ID-card &amp; street-sign English** (`gwaan` / `kwan` / `guan` → `關`), **Sidney Lau**, **EduHK**, **Guangdong**, and 1-hop spoken **`懶音`** without typing tone numbers `1–6`. |
 
 ---
 
@@ -219,7 +220,7 @@ Every screenshot below is captured directly from KeyKeyMac's production **AppKit
 | **Lexicon Memory** | Per-keystroke SQLite lookups | **`KKLM2026` (`KeyKeyLexicon.klm`, `~45.3 MiB`)** zero-copy POSIX `mmap(PROT_READ, MAP_SHARED)` with FNV-1a verification |
 | **User Phrase Sync** | Legacy out-of-process RPC | macOS inbox **`libsqlite3.dylib` in WAL mode** with lock-free `data_version` epoch sync (`~/Library/Application Support/KeyKey`) |
 | **Cantonese & HK Suite** | Basic `.cin` lookups or Taiwan-only Mandarin | **Continuous Smart Cantonese Viterbi** (*NewYale* default, *Yale*, *Sidney Lau*, *EduHK*, *Jyutping* last) + **RelaxHK** + **NewYale** + HK **Quick/Cangjie `3代` & `5代`** + **Mixed (Cangjie + Cantonese + EN)** + **5-Stroke G6** + Orthodox **Hanyu Pinyin (`漢語拼音`)** |
-| **Cross-Platform Parity** | macOS-only legacy format | **100% `.plist` & SQLite WAL schema compatibility** with [`KeyKeyWin`](https://github.com/keithligh/KeyKeyWin) for effortless Windows ↔ macOS migration |
+| **Cross-Platform Parity** | macOS-only legacy format | **100% `.plist` & SQLite WAL schema compatibility** with [`KeyKeyWin`](https://github.com/keithligh/KeyKeyWin) and [`KeyKeyLinux`](https://github.com/keithligh/KeyKeyLinux) for effortless macOS ↔ Windows ↔ Ubuntu migration |
 | **IP & Reproducibility** | Opaque legacy binary blobs | **MIT License**; **27 SHA-256-pinned permissive upstream datasets (11 sources)** + inline WHATWG HKSCS-2016 (`CC0-1.0`) + Keith Li's `Relaxhk.cin` (`MIT`) & `NewYale.cin` (`MIT` / `CC-BY-4.0`) |
 
 ---
@@ -279,7 +280,7 @@ python3 Tools/BuildDatabase.py --cooker build/universal/KeyKeyDbCooker --repo-ro
   <a href="#our-story"><img src="docs/assets/badge-community-en.svg" alt="Heritage: Keep 我手寫我口 Alive" height="24" /></a>
 </p>
 
-If KeyKeyMac brings back the crisp typing flow you loved in classic KeyKey, or helps you write natural Cantonese on macOS, please click **Star** at the top-right of this GitHub repository, check out the Windows 11 edition at [`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin), and explore [`keithligh/NewYale`](https://github.com/keithligh/NewYale) — the multi-habit Hong Kong Cantonese romanization scheme purpose-built for `KeyKeyWin` and `KeyKeyMac`.
+If KeyKeyMac brings back the crisp typing flow you loved in classic KeyKey, or helps you write natural Cantonese on macOS, please click **Star** at the top-right of this GitHub repository, check out the Windows 11 edition at [`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin) and the Ubuntu Linux edition at [`keithligh/KeyKeyLinux`](https://github.com/keithligh/KeyKeyLinux), and explore [`keithligh/NewYale`](https://github.com/keithligh/NewYale) — the multi-habit Hong Kong Cantonese romanization scheme purpose-built for the KeyKey family.
 
 ---
 
