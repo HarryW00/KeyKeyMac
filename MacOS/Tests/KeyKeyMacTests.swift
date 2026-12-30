@@ -157,7 +157,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
     let runtime = KeyKeyRuntime(dataDir: dataDir, userDir: tempUser, localeOverride: "zh_HK")
     expect(runtime.isInitialized, "S2: KeyKeyRuntime initialized (\(runtime.lastError))")
     expect(runtime.isMemoryMappedLexiconActive, "S2: Zero-copy POSIX mmap active for KeyKeyLexicon.klm")
-    expect(["1.0.36-win11-2026", "1.0.38-win11-2026", "1.1.0-win11-2026", "1.1.1-win11-2026", "1.1.2-win11-2026"].contains(runtime.databaseVersion), "S2: Lexicon version in {1.0.36-win11-2026, 1.0.38-win11-2026, 1.1.0-win11-2026, 1.1.1-win11-2026, 1.1.2-win11-2026} (got '\(runtime.databaseVersion)')")
+    expect(["1.0.36-win11-2026", "1.0.38-win11-2026", "1.1.0-win11-2026", "1.1.1-win11-2026", "1.1.2-win11-2026", "1.1.3-win11-2026"].contains(runtime.databaseVersion), "S2: Lexicon version in {1.0.36-win11-2026, 1.0.38-win11-2026, 1.1.0-win11-2026, 1.1.1-win11-2026, 1.1.2-win11-2026, 1.1.3-win11-2026} (got '\(runtime.databaseVersion)')")
     expect(runtime.unigramCount >= 500_000, "S2: Unigram count >= 500,000 (actual: \(runtime.unigramCount))")
     expect(runtime.bigramCount >= 20_000, "S2: Bigram count >= 20,000 (actual: \(runtime.bigramCount))")
     expect(!KeyKeyRuntime.sqliteRuntimeVersion().isEmpty, "S2: macOS inbox libsqlite3 version: \(KeyKeyRuntime.sqliteRuntimeVersion())")
@@ -1795,10 +1795,10 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             if let plistData = try? Data(contentsOf: plistURL),
                let plistObj = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] {
                 expect((plistObj["CFBundleDevelopmentRegion"] as? String) == "en", "S12: KeyKey.app Info.plist sets CFBundleDevelopmentRegion = en (OpenVanilla 1.8.7)")
-                expect((plistObj["CFBundleShortVersionString"] as? String) == "1.1.2", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.1.2")
+                expect((plistObj["CFBundleShortVersionString"] as? String) == "1.1.3", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.1.3")
                 expect((plistObj["CFBundleSignature"] as? String) == "KEYK", "S12: KeyKey.app Info.plist sets CFBundleSignature = KEYK")
-                expect((plistObj["CFBundleVersion"] as? String) == "1.1.2", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.1.2")
-                expect(KeyKeyLocalization.appVersion == "1.1.2" && KeyKeyUpdateChecker.compareSemVer("1.1.1", "1.1.2") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == 1.1.2 and 3-part SemVer compares 1.1.1 < 1.1.2")
+                expect((plistObj["CFBundleVersion"] as? String) == "1.1.3", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.1.3")
+                expect(KeyKeyLocalization.appVersion == "1.1.3" && KeyKeyUpdateChecker.compareSemVer("1.1.2", "1.1.3") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == 1.1.3 and 3-part SemVer compares 1.1.2 < 1.1.3")
                 expect((plistObj["InputMethodConnectionName"] as? String) == "KeyKey_1_Connection", "S12: KeyKey.app Info.plist keeps InputMethodConnectionName for macOS 13-15 legacy IMKServer compatibility")
                 expect((plistObj["LSApplicationCategoryType"] as? String) == "public.app-category.utilities", "S12: KeyKey.app Info.plist sets LSApplicationCategoryType")
                 expect((plistObj["LSHasLocalizedDisplayName"] as? Bool) == true, "S12: KeyKey.app Info.plist sets LSHasLocalizedDisplayName = true")
@@ -5104,6 +5104,94 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 expect(defaultFalse && decodedOn && decodedOff && toleratesTrailingBytes
                        && cmdShiftSpacePassThrough && capsDefaultPassThrough && capsAlphanumInversionOK,
                        "S13t: v1.1.2 ToggleFullWidthWithShiftSpace FFI decode (defaultFalse=\(defaultFalse), on=\(decodedOn), off=\(decodedOff), trailingOK=\(toleratesTrailingBytes)), Cmd+Shift+Space passthrough (\(cmdShiftSpacePassThrough)), and native Caps Lock preservation (default=\(capsDefaultPassThrough), invertAZ=\(capsAlphanumInversionOK))")
+            }
+
+            // 13u. v1.1.3 upstream sync (KeyKeyMac #6): BlendedMixed Layer 3.5 post-exact 3..4-key
+            //      Cangjie prefix tail against the real cooked KeyKeyLexicon.klm (CangjieGeneration="5").
+            do {
+                let v113Dir = URL(fileURLWithPath: tempUser).appendingPathComponent("V113BlendedLayer35Test", isDirectory: true).path
+                try? FileManager.default.createDirectory(atPath: v113Dir, withIntermediateDirectories: true)
+                let g113 = KeyKeyPlistDocument()
+                g113.setString("PrimaryInputMethod", "BlendedMixed")
+                try? KeyKeyPlistStore.saveAtomic(path: KeyKeyPlistStore.pathForModule(userDir: v113Dir), doc: g113)
+                let bm113 = KeyKeyPlistDocument()
+                bm113.setString("CangjieGeneration", "5")
+                try? KeyKeyPlistStore.saveAtomic(path: KeyKeyPlistStore.pathForModule(userDir: v113Dir, moduleSuffix: "BlendedMixed"), doc: bm113)
+
+                let rt113 = KeyKeyRuntime(dataDir: dataDir, userDir: v113Dir, localeOverride: "zh_HK")
+                let s113 = rt113.createSession()
+                s113.activate()
+
+                func typeBlended113(_ str: String, clear: Bool = true) -> KeyKeyStepSnapshot {
+                    if clear { s113.clearComposition() }
+                    var last = KeyKeyStepSnapshot()
+                    for b in str.utf8 {
+                        last = s113.handleOVKey(keyCode: UInt32(b), modifiers: 0)
+                    }
+                    return last
+                }
+
+                // 1. `rrr`: #1 品 + all 9 BIG5-HKSCS prefix completions + trailing EN "rrr",
+                //    Enter commits "rrr" from Page 1, Space commits locked #1 "品".
+                let rrrSnap = typeBlended113("rrr")
+                let rrrExpectedAll = ["品", "喿", "噪", "𠻝", "嘽", "碞", "㗊", "㗁", "喦", "嵒"]
+                let rrrAllPresent = rrrExpectedAll.allSatisfy { rrrSnap.allCandidates.contains($0) }
+                let rrrZoIdx = rrrSnap.candidates.firstIndex(of: "喿")
+                let rrrZoAnnOK = rrrZoIdx.map { $0 < rrrSnap.candidateAnnotations.count && rrrSnap.candidateAnnotations[$0] == "rrrd (+木) · 倉" } ?? false
+                let rrrTopAndTailOK = rrrSnap.candidates.first == "品"
+                    && rrrSnap.candidateAnnotations.first == "rrr · 倉"
+                    && rrrSnap.allCandidates.last == "rrr"
+                let rrrEnter = s113.handleOVKey(keyCode: UInt32(KK_KEY_RETURN), modifiers: 0)
+                _ = typeBlended113("rrr")
+                let rrrSpace = s113.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+
+                // 2. `rsh`: #1 叨 + 4 BIG5-HKSCS prefix completions + trailing "rsh"
+                let rshSnap = typeBlended113("rsh")
+                let rshOK = rshSnap.candidates.first == "叨"
+                    && ["𠳿", "啗", "鴞", "鶚"].allSatisfy { rshSnap.allCandidates.contains($0) }
+                    && rshSnap.allCandidates.last == "rsh"
+
+                // 3. `tlw`: #1 苖 and #2 銅鑼灣 strictly ahead of Layer 3.5 prefix tail (`黄`/`蔞`),
+                //    including after committing `香` (Step 5 bigram boost must not hoist `黄` above `銅鑼灣`).
+                let tlwSnap = typeBlended113("tlw")
+                let tlwWongIdx = tlwSnap.allCandidates.firstIndex(of: "黄") ?? -1
+                let tlwLauIdx = tlwSnap.allCandidates.firstIndex(of: "蔞") ?? -1
+                let tlwOrderOK = tlwSnap.allCandidates.count >= 4
+                    && tlwSnap.allCandidates[0] == "苖"
+                    && tlwSnap.allCandidates[1] == "銅鑼灣"
+                    && tlwWongIdx > 1 && tlwLauIdx > 1
+                    && tlwSnap.allCandidates.last == "tlw"
+
+                _ = typeBlended113("hda")
+                let commitHeung113 = s113.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+                let tlwAfterHeung = typeBlended113("tlw", clear: false)
+                let tlwBgWongIdx = tlwAfterHeung.allCandidates.firstIndex(of: "黄") ?? -1
+                let tlwBigramGuardOK = commitHeung113.committedText == "香"
+                    && tlwAfterHeung.allCandidates.count >= 4
+                    && tlwAfterHeung.allCandidates[0] == "苖"
+                    && tlwAfterHeung.allCandidates[1] == "銅鑼灣"
+                    && tlwBgWongIdx > 1
+
+                // 4. `but`: BIG5-HKSCS intact (`但係` surfaced) and Layer 1b (cj_exact_count == 0)
+                //    strictly caps the 9 real KLM `but*` BIG5-HKSCS prefix hits at 6 (`瞞`/`瞱`/`矔` excluded).
+                let butSnap = typeBlended113("but")
+                let butCjCount = butSnap.candidateAnnotations.filter { $0.hasSuffix(" · 倉") }.count
+                let butOK = butSnap.allCandidates.contains("但係")
+                    && butCjCount == 6
+                    && !butSnap.allCandidates.contains("瞞")
+
+                // 5. `abc`: cj_exact_count == 0 stays <= 6 (no Layer 3.5 overflow)
+                let abcSnap = typeBlended113("abc")
+                let abcCjCount = abcSnap.candidateAnnotations.filter { $0.hasSuffix(" · 倉") }.count
+                let abcOK = abcCjCount <= 6
+
+                s113.clearComposition()
+                s113.deactivate()
+
+                expect(rt113.isInitialized && rrrTopAndTailOK && rrrAllPresent && rrrZoAnnOK
+                       && rrrEnter.committedText == "rrr" && rrrSpace.committedText == "品"
+                       && rshOK && tlwOrderOK && tlwBigramGuardOK && butOK && abcOK,
+                       "S13u: v1.1.3 (#6) BlendedMixed Layer 3.5 cooked-KLM rrr (topTail=\(rrrTopAndTailOK), all9=\(rrrAllPresent), zoAnn=\(rrrZoAnnOK), ent='\(rrrEnter.committedText)', sp='\(rrrSpace.committedText)'), rsh=\(rshOK), tlw (order=\(tlwOrderOK), bgGuard=\(tlwBigramGuardOK)), but (ok=\(butOK), cjCount=\(butCjCount)), abc (cjCount=\(abcCjCount))")
             }
 
             // Restore test config
