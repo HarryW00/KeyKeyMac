@@ -1,0 +1,35 @@
+name: macOS 專屬介面或體驗建議
+description: 提出僅限 macOS 原生介面、InputMethodKit、選單列、偏好設定或安裝體驗的建議
+title: "[macOS Feature] "
+labels: ["enhancement", "macos"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **提案前請先確認：** 本表單僅供 **macOS 原生前端**體驗建議使用（Swift、`InputMethodKit`、系統選單列、浮動狀態列、macOS 偏好設定視窗、`.pkg` 或 `.dmg` 安裝程式）。
+        >
+        > 若建議涉及**新輸入法模式、共用引擎邏輯、詞庫、字碼表、候選字排序、聯想詞或跨平台預設按鍵**，請先前往上游倉庫 **[keithligh/KeyKeyWin](https://github.com/keithligh/KeyKeyWin/issues/new/choose)** 開設設計討論 Issue，讓三個平台保持一致。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 想解決的使用情境
+      description: 請說明你在 macOS 上遇到的具體痛點或操作場景。
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建議方案
+      description: 描述你希望在 macOS 介面或設定上如何運作。
+    validations:
+      required: true
+
+  - type: textarea
+    id: mockups
+    attributes:
+      label: 參考範例或截圖（選填）
+      description: 如有介面草圖、macOS 原生行為參考或其他補充說明，歡迎附上。
+    validations:
+      required: false

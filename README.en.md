@@ -284,6 +284,15 @@ If KeyKeyMac brings back the crisp typing flow you loved in classic KeyKey, or h
 
 ---
 
+## Contributing
+
+Contributions and macOS bug reports are warmly welcome! Please read [`CONTRIBUTING.en.md`](CONTRIBUTING.en.md) (and [`AGENTS.md`](AGENTS.md) if using an AI coding agent) before opening an Issue or Pull Request:
+
+- **`keithligh/KeyKeyWin` is the upstream SSOT for the shared core:** `EngineRust/`, `DataTables/`, and `Tools/BuildDatabase.py` in this repository are synced one-way from [`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin). Please submit all shared engine, dictionary, table, and cross-platform feature proposals to `KeyKeyWin`.
+- **`KeyKeyMac` focuses on the macOS native frontend:** Open Issues and PRs here only for macOS-native layers (`MacOS/`, `InputMethodKit`, menu bar, macOS Preferences, and `.pkg` or `.dmg` packaging).
+
+---
+
 ## Author
 
 KeyKeyMac created by **Keith Li**, follow me on [LinkedIn](https://www.linkedin.com/in/keithlihk/) or [keithli.com](https://keithli.com).

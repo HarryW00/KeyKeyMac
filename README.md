@@ -278,6 +278,15 @@ APPLE_NOTARY_PROFILE="keykey-notary-profile" \
 
 ---
 
+## 參與貢獻
+
+歡迎回報 macOS 問題或參與開源改進！提交 Issue 或 Pull Request 前請先閱讀 [`CONTRIBUTING.md`](CONTRIBUTING.md)（AI Coding Agent 請一併閱讀 [`AGENTS.md`](AGENTS.md)）：
+
+- **`keithligh/KeyKeyWin` 為共用核心的唯一上游真相來源（SSOT）：** 本倉庫的 `EngineRust/`、`DataTables/` 與 `Tools/BuildDatabase.py` 均由 [`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin) 單向同步；所有共用引擎、詞庫、字碼表與跨平台功能建議請直接提交至 `KeyKeyWin`。
+- **`KeyKeyMac` 專注 macOS 原生前端：** 本倉庫僅受理 macOS 專屬介面（`MacOS/`、`InputMethodKit`、系統選單列、macOS 偏好設定與 `.pkg`、`.dmg` 安裝程式）的錯誤回報與 PR。
+
+---
+
 ## 作者
 
 KeyKeyMac 由 **Keith Li** 創作，歡迎於 [LinkedIn](https://www.linkedin.com/in/keithlihk/) 或 [keithli.com](https://keithli.com) 追蹤我。  

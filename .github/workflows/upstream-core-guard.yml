@@ -1,0 +1,91 @@
+name: Upstream Shared-Core Notice
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  upstream-core-notice:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Check for upstream shared-core edits
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pull_number = context.payload.pull_request.number;
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner,
+              repo,
+              pull_number,
+              per_page: 100,
+            });
+
+            const isUpstreamCorePath = (filename) =>
+              filename.startsWith('EngineRust/') ||
+              filename.startsWith('DataTables/') ||
+              filename === 'Tools/BuildDatabase.py';
+
+            const matched = files
+              .map((f) => f.filename)
+              .filter(isUpstreamCorePath);
+
+            if (matched.length === 0) {
+              core.info('No upstream shared-core paths modified.');
+              return;
+            }
+
+            const marker = '<!-- keykey-upstream-ssot-guard -->';
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: pull_number,
+              per_page: 100,
+            });
+
+            if (comments.some((c) => typeof c.body === 'string' && c.body.includes(marker))) {
+              core.info('Upstream SSOT notice already posted.');
+              return;
+            }
+
+            const safePaths = matched
+              .slice(0, 10)
+              .map((p) => `- \`${p.replace(/[`\r\n<>]/g, '')}\``)
+              .join('\n');
+            const moreLineZh =
+              matched.length > 10 ? `\n- ……以及另外 ${matched.length - 10} 個檔案` : '';
+            const moreLineEn =
+              matched.length > 10 ? `\n- ...and ${matched.length - 10} more file(s)` : '';
+
+            const body = [
+              marker,
+              '感謝你的投入與貢獻！這是一則友善的自動提醒（不會自動關閉 PR，亦不會令 CI 失敗）。',
+              '',
+              '本 PR 修改了屬於 KeyKey 三平台共用核心的路徑：',
+              `${safePaths}${moreLineZh}`,
+              '',
+              '在 `KeyKeyMac` 中，`EngineRust/`、`DataTables/` 與 `Tools/BuildDatabase.py` 均由上游主倉庫 **[keithligh/KeyKeyWin](https://github.com/keithligh/KeyKeyWin)** 透過 `Tools/sync-from-keykeywin.sh` 單向覆寫同步。為了讓你的改動能夠完整落地於 Windows、macOS 與 Linux 三個平台，並確保所有貢獻紀錄與致謝都能妥善保留，歡迎先到 **[keithligh/KeyKeyWin](https://github.com/keithligh/KeyKeyWin/issues/new/choose)** 開設簡短的設計討論 Issue 或提交上游 PR（詳見 [貢獻指南](https://github.com/keithligh/KeyKeyWin/blob/main/CONTRIBUTING.md)）。',
+              '',
+              '---',
+              '',
+              'Thank you for your contribution! This is a friendly automated notice (it does not close your PR or fail CI).',
+              '',
+              'This PR modifies paths owned by KeyKey\'s shared cross-platform core:',
+              `${safePaths}${moreLineEn}`,
+              '',
+              'In `KeyKeyMac`, `EngineRust/`, `DataTables/`, and `Tools/BuildDatabase.py` are synced one-way from upstream **[keithligh/KeyKeyWin](https://github.com/keithligh/KeyKeyWin)** via `Tools/sync-from-keykeywin.sh`, which overwrites those paths on every sync. To help your work land cleanly across Windows, macOS, and Linux with full contributor credit, please open a short design issue or upstream PR in **[keithligh/KeyKeyWin](https://github.com/keithligh/KeyKeyWin/issues/new/choose)** (see the [Contributing Guide](https://github.com/keithligh/KeyKeyWin/blob/main/CONTRIBUTING.en.md)).',
+            ].join('\n');
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: pull_number,
+              body,
+            });
+            core.info(`Posted upstream SSOT notice for ${matched.length} file(s).`);

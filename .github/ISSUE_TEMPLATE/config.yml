@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "共用輸入法引擎、詞庫、打字行為或跨平台功能建議（前往 KeyKeyWin）"
+    url: https://github.com/keithligh/KeyKeyWin/issues/new/choose
+    about: "凡涉及共用 Rust 引擎（EngineRust）、詞庫字碼表（DataTables）、候選排序、聯想詞、英譯或三平台共用新功能，請直接提交至上游倉庫 keithligh/KeyKeyWin。"
+  - name: "私下回報安全漏洞（Security Advisory）"
+    url: https://github.com/keithligh/KeyKeyMac/security/advisories/new
+    about: "如發現安全漏洞或疑似安裝包異常，請透過 GitHub Security Advisories 私下回報。"
