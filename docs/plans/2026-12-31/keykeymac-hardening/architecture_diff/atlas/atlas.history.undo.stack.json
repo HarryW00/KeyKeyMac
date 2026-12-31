@@ -1,0 +1,2087 @@
+[
+  {
+    "base": {
+      "meta": {
+        "title": "Project architecture",
+        "summary": "",
+        "updatedAt": null
+      },
+      "actors": [],
+      "features": [],
+      "edges": []
+    },
+    "overlay": {
+      "meta": null,
+      "actors": null,
+      "edges": null,
+      "featureOrder": null,
+      "features": {},
+      "removed": {
+        "features": [],
+        "submodules": []
+      }
+    }
+  },
+  {
+    "base": {
+      "meta": {
+        "title": "Project architecture",
+        "summary": "",
+        "updatedAt": null
+      },
+      "actors": [],
+      "features": [],
+      "edges": []
+    },
+    "overlay": {
+      "meta": null,
+      "actors": null,
+      "edges": null,
+      "featureOrder": [
+        "privacy-and-upstream"
+      ],
+      "features": {
+        "privacy-and-upstream": {
+          "slug": "privacy-and-upstream",
+          "title": "privacy-and-upstream",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "privacy-license-audit",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "upstream-sync-guard",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "offline-firewall",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "license-artifacts",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        }
+      },
+      "removed": {
+        "features": [],
+        "submodules": []
+      }
+    }
+  },
+  {
+    "base": {
+      "meta": {
+        "title": "Project architecture",
+        "summary": "",
+        "updatedAt": null
+      },
+      "actors": [],
+      "features": [],
+      "edges": []
+    },
+    "overlay": {
+      "meta": null,
+      "actors": null,
+      "edges": null,
+      "featureOrder": [
+        "privacy-and-upstream",
+        "qa-foundation"
+      ],
+      "features": {
+        "privacy-and-upstream": {
+          "slug": "privacy-and-upstream",
+          "title": "privacy-and-upstream",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "privacy-license-audit",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "upstream-sync-guard",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "offline-firewall",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "license-artifacts",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "qa-foundation": {
+          "slug": "qa-foundation",
+          "title": "qa-foundation",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "c-abi-tests",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "sanitizer-ci",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "text-boundary-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "existing-qa-gate",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        }
+      },
+      "removed": {
+        "features": [],
+        "submodules": []
+      }
+    }
+  },
+  {
+    "base": {
+      "meta": {
+        "title": "Project architecture",
+        "summary": "",
+        "updatedAt": null
+      },
+      "actors": [],
+      "features": [],
+      "edges": []
+    },
+    "overlay": {
+      "meta": null,
+      "actors": null,
+      "edges": [
+        {
+          "id": "e-i1qldk",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "qa-foundation"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-0aa0ru",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        }
+      ],
+      "featureOrder": [
+        "privacy-and-upstream",
+        "qa-foundation",
+        "release-trust"
+      ],
+      "features": {
+        "privacy-and-upstream": {
+          "slug": "privacy-and-upstream",
+          "title": "privacy-and-upstream",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "privacy-license-audit",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "upstream-sync-guard",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "offline-firewall",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "license-artifacts",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "qa-foundation": {
+          "slug": "qa-foundation",
+          "title": "qa-foundation",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "c-abi-tests",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "sanitizer-ci",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "text-boundary-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "existing-qa-gate",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "release-trust": {
+          "slug": "release-trust",
+          "title": "release-trust",
+          "story": "",
+          "dependsOn": [
+            "qa-foundation",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "release-build-pipeline",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-ci-workflow",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-docs",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        }
+      },
+      "removed": {
+        "features": [],
+        "submodules": []
+      }
+    }
+  },
+  {
+    "base": {
+      "meta": {
+        "title": "Project architecture",
+        "summary": "",
+        "updatedAt": null
+      },
+      "actors": [],
+      "features": [],
+      "edges": []
+    },
+    "overlay": {
+      "meta": null,
+      "actors": null,
+      "edges": [
+        {
+          "id": "e-i1qldk",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "qa-foundation"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-0aa0ru",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-kl2zj1",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "release-trust"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-3uk7f5",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        }
+      ],
+      "featureOrder": [
+        "privacy-and-upstream",
+        "qa-foundation",
+        "release-trust",
+        "updater-hardening"
+      ],
+      "features": {
+        "privacy-and-upstream": {
+          "slug": "privacy-and-upstream",
+          "title": "privacy-and-upstream",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "privacy-license-audit",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "upstream-sync-guard",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "offline-firewall",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "license-artifacts",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "qa-foundation": {
+          "slug": "qa-foundation",
+          "title": "qa-foundation",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "c-abi-tests",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "sanitizer-ci",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "text-boundary-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "existing-qa-gate",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "release-trust": {
+          "slug": "release-trust",
+          "title": "release-trust",
+          "story": "",
+          "dependsOn": [
+            "qa-foundation",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "release-build-pipeline",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-ci-workflow",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-docs",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "updater-hardening": {
+          "slug": "updater-hardening",
+          "title": "updater-hardening",
+          "story": "",
+          "dependsOn": [
+            "release-trust",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "update-verifier",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-channel-config",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-ui",
+              "kind": "ui",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        }
+      },
+      "removed": {
+        "features": [],
+        "submodules": []
+      }
+    }
+  },
+  {
+    "base": {
+      "meta": {
+        "title": "Project architecture",
+        "summary": "",
+        "updatedAt": null
+      },
+      "actors": [],
+      "features": [],
+      "edges": []
+    },
+    "overlay": {
+      "meta": null,
+      "actors": null,
+      "edges": [
+        {
+          "id": "e-i1qldk",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "qa-foundation"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-0aa0ru",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-kl2zj1",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "release-trust"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-3uk7f5",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        }
+      ],
+      "featureOrder": [
+        "privacy-and-upstream",
+        "qa-foundation",
+        "release-trust",
+        "updater-hardening"
+      ],
+      "features": {
+        "privacy-and-upstream": {
+          "slug": "privacy-and-upstream",
+          "title": "privacy-and-upstream",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "privacy-license-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "upstream-sync-guard",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "offline-firewall",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "license-artifacts",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "qa-foundation": {
+          "slug": "qa-foundation",
+          "title": "qa-foundation",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "c-abi-tests",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "sanitizer-ci",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "text-boundary-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "existing-qa-gate",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "release-trust": {
+          "slug": "release-trust",
+          "title": "release-trust",
+          "story": "",
+          "dependsOn": [
+            "qa-foundation",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "release-build-pipeline",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-ci-workflow",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-docs",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "updater-hardening": {
+          "slug": "updater-hardening",
+          "title": "updater-hardening",
+          "story": "",
+          "dependsOn": [
+            "release-trust",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "update-verifier",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-channel-config",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-ui",
+              "kind": "ui",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        }
+      },
+      "removed": {
+        "features": [],
+        "submodules": []
+      }
+    }
+  },
+  {
+    "base": {
+      "meta": {
+        "title": "Project architecture",
+        "summary": "",
+        "updatedAt": null
+      },
+      "actors": [],
+      "features": [],
+      "edges": []
+    },
+    "overlay": {
+      "meta": null,
+      "actors": null,
+      "edges": [
+        {
+          "id": "e-i1qldk",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "qa-foundation"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-0aa0ru",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-kl2zj1",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "release-trust"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-3uk7f5",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        }
+      ],
+      "featureOrder": [
+        "privacy-and-upstream",
+        "qa-foundation",
+        "release-trust",
+        "updater-hardening"
+      ],
+      "features": {
+        "privacy-and-upstream": {
+          "slug": "privacy-and-upstream",
+          "title": "privacy-and-upstream",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "privacy-license-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "upstream-sync-guard",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "offline-firewall",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "license-artifacts",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "qa-foundation": {
+          "slug": "qa-foundation",
+          "title": "qa-foundation",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "c-abi-tests",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "sanitizer-ci",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "text-boundary-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "existing-qa-gate",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "release-trust": {
+          "slug": "release-trust",
+          "title": "release-trust",
+          "story": "",
+          "dependsOn": [
+            "qa-foundation",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "release-build-pipeline",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-ci-workflow",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-docs",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "updater-hardening": {
+          "slug": "updater-hardening",
+          "title": "updater-hardening",
+          "story": "",
+          "dependsOn": [
+            "release-trust",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "update-verifier",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-channel-config",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-ui",
+              "kind": "ui",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        }
+      },
+      "removed": {
+        "features": [],
+        "submodules": []
+      }
+    }
+  },
+  {
+    "base": {
+      "meta": {
+        "title": "Project architecture",
+        "summary": "",
+        "updatedAt": null
+      },
+      "actors": [],
+      "features": [],
+      "edges": []
+    },
+    "overlay": {
+      "meta": null,
+      "actors": null,
+      "edges": [
+        {
+          "id": "e-i1qldk",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "qa-foundation"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-0aa0ru",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-kl2zj1",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "release-trust"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-3uk7f5",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        }
+      ],
+      "featureOrder": [
+        "privacy-and-upstream",
+        "qa-foundation",
+        "release-trust",
+        "updater-hardening"
+      ],
+      "features": {
+        "privacy-and-upstream": {
+          "slug": "privacy-and-upstream",
+          "title": "privacy-and-upstream",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "privacy-license-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "upstream-sync-guard",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "offline-firewall",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "license-artifacts",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "qa-foundation": {
+          "slug": "qa-foundation",
+          "title": "qa-foundation",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "c-abi-tests",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "sanitizer-ci",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "text-boundary-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "existing-qa-gate",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "release-trust": {
+          "slug": "release-trust",
+          "title": "release-trust",
+          "story": "",
+          "dependsOn": [
+            "qa-foundation",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "release-build-pipeline",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-ci-workflow",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-docs",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "updater-hardening": {
+          "slug": "updater-hardening",
+          "title": "updater-hardening",
+          "story": "",
+          "dependsOn": [
+            "release-trust",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "update-verifier",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-channel-config",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-ui",
+              "kind": "ui",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        }
+      },
+      "removed": {
+        "features": [],
+        "submodules": []
+      }
+    }
+  },
+  {
+    "base": {
+      "meta": {
+        "title": "Project architecture",
+        "summary": "",
+        "updatedAt": null
+      },
+      "actors": [],
+      "features": [],
+      "edges": []
+    },
+    "overlay": {
+      "meta": null,
+      "actors": null,
+      "edges": [
+        {
+          "id": "e-i1qldk",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "qa-foundation"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-0aa0ru",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-kl2zj1",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "release-trust"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-3uk7f5",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        }
+      ],
+      "featureOrder": [
+        "privacy-and-upstream",
+        "qa-foundation",
+        "release-trust",
+        "updater-hardening"
+      ],
+      "features": {
+        "privacy-and-upstream": {
+          "slug": "privacy-and-upstream",
+          "title": "privacy-and-upstream",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "privacy-license-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "upstream-sync-guard",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "offline-firewall",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "license-artifacts",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "qa-foundation": {
+          "slug": "qa-foundation",
+          "title": "qa-foundation",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "c-abi-tests",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "sanitizer-ci",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "text-boundary-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "existing-qa-gate",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "release-trust": {
+          "slug": "release-trust",
+          "title": "release-trust",
+          "story": "",
+          "dependsOn": [
+            "qa-foundation",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "release-build-pipeline",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-ci-workflow",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-docs",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "updater-hardening": {
+          "slug": "updater-hardening",
+          "title": "updater-hardening",
+          "story": "",
+          "dependsOn": [
+            "release-trust",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "update-verifier",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-channel-config",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-ui",
+              "kind": "ui",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        }
+      },
+      "removed": {
+        "features": [],
+        "submodules": []
+      }
+    }
+  },
+  {
+    "base": {
+      "meta": {
+        "title": "Project architecture",
+        "summary": "",
+        "updatedAt": null
+      },
+      "actors": [],
+      "features": [],
+      "edges": []
+    },
+    "overlay": {
+      "meta": null,
+      "actors": null,
+      "edges": [
+        {
+          "id": "e-i1qldk",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "qa-foundation"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-0aa0ru",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-kl2zj1",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "release-trust"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-3uk7f5",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        }
+      ],
+      "featureOrder": [
+        "privacy-and-upstream",
+        "qa-foundation",
+        "release-trust",
+        "updater-hardening"
+      ],
+      "features": {
+        "privacy-and-upstream": {
+          "slug": "privacy-and-upstream",
+          "title": "privacy-and-upstream",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "privacy-license-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "upstream-sync-guard",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "offline-firewall",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "license-artifacts",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "qa-foundation": {
+          "slug": "qa-foundation",
+          "title": "qa-foundation",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "c-abi-tests",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "sanitizer-ci",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "text-boundary-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "existing-qa-gate",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "release-trust": {
+          "slug": "release-trust",
+          "title": "release-trust",
+          "story": "",
+          "dependsOn": [
+            "qa-foundation",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "release-build-pipeline",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-ci-workflow",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-docs",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "updater-hardening": {
+          "slug": "updater-hardening",
+          "title": "updater-hardening",
+          "story": "",
+          "dependsOn": [
+            "release-trust",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "update-verifier",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-channel-config",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-ui",
+              "kind": "ui",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        }
+      },
+      "removed": {
+        "features": [],
+        "submodules": []
+      }
+    }
+  },
+  {
+    "base": {
+      "meta": {
+        "title": "Project architecture",
+        "summary": "",
+        "updatedAt": null
+      },
+      "actors": [],
+      "features": [],
+      "edges": []
+    },
+    "overlay": {
+      "meta": null,
+      "actors": null,
+      "edges": [
+        {
+          "id": "e-i1qldk",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "qa-foundation"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-0aa0ru",
+          "from": {
+            "feature": "release-trust"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-kl2zj1",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "release-trust"
+          },
+          "kind": "dependency",
+          "label": ""
+        },
+        {
+          "id": "e-3uk7f5",
+          "from": {
+            "feature": "updater-hardening"
+          },
+          "to": {
+            "feature": "privacy-and-upstream"
+          },
+          "kind": "dependency",
+          "label": ""
+        }
+      ],
+      "featureOrder": [
+        "privacy-and-upstream",
+        "qa-foundation",
+        "release-trust",
+        "updater-hardening"
+      ],
+      "features": {
+        "privacy-and-upstream": {
+          "slug": "privacy-and-upstream",
+          "title": "privacy-and-upstream",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "privacy-license-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "upstream-sync-guard",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "offline-firewall",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "license-artifacts",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "qa-foundation": {
+          "slug": "qa-foundation",
+          "title": "qa-foundation",
+          "story": "",
+          "dependsOn": [],
+          "submodules": [
+            {
+              "slug": "c-abi-tests",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "sanitizer-ci",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "text-boundary-audit",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "existing-qa-gate",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "release-trust": {
+          "slug": "release-trust",
+          "title": "release-trust",
+          "story": "",
+          "dependsOn": [
+            "qa-foundation",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "release-build-pipeline",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-ci-workflow",
+              "kind": "worker",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "release-docs",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        },
+        "updater-hardening": {
+          "slug": "updater-hardening",
+          "title": "updater-hardening",
+          "story": "",
+          "dependsOn": [
+            "release-trust",
+            "privacy-and-upstream"
+          ],
+          "submodules": [
+            {
+              "slug": "update-verifier",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-channel-config",
+              "kind": "service",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            },
+            {
+              "slug": "update-ui",
+              "kind": "ui",
+              "role": "",
+              "functions": [],
+              "variables": [],
+              "dataflow": [],
+              "errors": []
+            }
+          ],
+          "edges": []
+        }
+      },
+      "removed": {
+        "features": [],
+        "submodules": []
+      }
+    }
+  }
+]

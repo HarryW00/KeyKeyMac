@@ -1,0 +1,34 @@
+edges:
+  - id: e-i1qldk
+    from:
+      feature: release-trust
+    to:
+      feature: qa-foundation
+    kind: dependency
+    label: ''
+  - id: e-0aa0ru
+    from:
+      feature: release-trust
+    to:
+      feature: privacy-and-upstream
+    kind: dependency
+    label: ''
+  - id: e-kl2zj1
+    from:
+      feature: updater-hardening
+    to:
+      feature: release-trust
+    kind: dependency
+    label: ''
+  - id: e-3uk7f5
+    from:
+      feature: updater-hardening
+    to:
+      feature: privacy-and-upstream
+    kind: dependency
+    label: ''
+features:
+  - privacy-and-upstream
+  - qa-foundation
+  - release-trust
+  - updater-hardening

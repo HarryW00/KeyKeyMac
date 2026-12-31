@@ -1,0 +1,34 @@
+slug: privacy-and-upstream
+title: privacy-and-upstream
+story: ''
+dependsOn: []
+submodules:
+  - slug: privacy-license-audit
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: upstream-sync-guard
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: offline-firewall
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: license-artifacts
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+edges: []
