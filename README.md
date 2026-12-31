@@ -3,8 +3,7 @@
   <h1>KeyKey for macOS</h1>
   <p>
     <strong>經典 KeyKey 打字靈魂，為 macOS 原生重鑄。</strong><br />
-    以<strong>粵語輸入優先</strong>的全套<strong>繁體中文輸入法</strong>：內建連續整句<strong>智慧粵語</strong>，同時齊備<strong>速成／倉頡（3代與5代）</strong>、<strong>五筆畫</strong>、<strong>正統漢語拼音（香港繁體）</strong>、<strong>好打／傳統注音</strong>、一鍵匯入 <strong><code>.cin</code> 自訂碼表</strong>，以及零外部依賴、完全離線的<strong>純 Rust 引擎</strong>。<br />
-    <sub>The classic KeyKey typing soul, reborn natively for macOS. Cantonese-first, full Traditional Chinese IME suite.</sub>
+    以<strong>粵語輸入為核心</strong>，同時內建<strong>完整 12 種繁體中文輸入法套件</strong>：連續整句<strong>智慧粵語</strong>、免切換<strong>混合輸入（倉頡＋粵語＋英譯）</strong>、<strong>鬆馳耶魯</strong>、<strong>新耶魯</strong>、<strong>速成與倉頡（三代與香港五代）</strong>、<strong>五筆畫</strong>、<strong>正統漢語拼音（香港繁體）</strong>、<strong>好打與傳統注音</strong>，以及一鍵匯入 <strong><code>.cin</code> 自訂碼表</strong>，全由零外部依賴、100% 離線的<strong>純 Rust 引擎</strong>驅動。
   </p>
 
   <table>
@@ -36,6 +35,7 @@
   </p>
 
   <p>
+    <a href="#熱門功能一覽現已內建"><strong>熱門功能一覽</strong></a> &nbsp;·&nbsp;
     <a href="#下載及安裝"><strong>下載及安裝</strong></a> &nbsp;·&nbsp;
     <a href="#支援香港教育標準的正統漢語拼音輸入法"><strong>漢語拼音（香港教育標準）</strong></a> &nbsp;·&nbsp;
     <a href="#windowsubuntu-版本與新耶魯生態"><strong>跨平台與新耶魯</strong></a> &nbsp;·&nbsp;
@@ -55,6 +55,19 @@
 </div>
 
 <br />
+
+## 熱門功能一覽（現已內建）
+
+KeyKeyMac 以粵語輸入為核心，同時是一套完整的 **12 模式繁體中文輸入法套件**。許多用家經常詢問的進階功能，早已全面內建於 macOS、Windows 11 與 Ubuntu Linux 共用的純 Rust 核心之中，安裝即用：
+
+1. **完整 12 種繁體中文輸入法＋自訂 `.cin` 碼表：** 除了**智慧粵語**、**混合輸入**、**鬆馳耶魯**與**新耶魯**外，習慣**速成（三代及香港五代）**、**倉頡（三代及香港五代）**、**五筆畫**、**正統漢語拼音（香港繁體）**、**好打注音**、**傳統注音**以及**自訂 `.cin` 碼表**的用家均可直接原生使用，無須在粵語與傳統形碼或音碼之間取捨。
+2. **入英出中／粵（打英文單字直出粵語或繁體候選）：** 前往 `KeyKeyPreferences` 的 **偏好設定 → 一般**（或 **倉頡／速成**），勾選 **「打英文單字直出粵語／繁體翻譯候選（如 `but → 但係`、`forget → 唔記得`、`lift → 𨋢`）」** 即可啟用，全面支援**速成、倉頡、智慧粵語、漢語拼音及五筆畫**（例如 `apple → 蘋果`、`forget → 唔記得`、`but → 但係`、`lift → 𨋢`，候選窗附 `· 英譯` 標記，按 `Enter` 直出英文原文）。內建超過 2,000 筆常用詞條，並支援**匯入自訂英譯詞表**（`CustomEnglishTranslation.txt`）。
+3. **混合輸入（`BlendedMixed`，徽章 `混`）：** 免切換輸入法，同一組字框同時支援**三代＋香港五代雙碼倉頡**（含已有精確字碼後的 3 至 4 碼字首延伸候選與動態餘碼提示，如 `喿 (+木)`）、**日常粵語拼音**、**英譯中／粵候選**，以及無縫直打**網址、電郵與英數符號**（如 `www.gov.hk`、`gpt4`、`12:30`；按 `Enter` 直接送出原文）。
+4. **聯想詞與可選空白鍵循環翻頁（`v1.1.4`）：** 於 **偏好設定 → 一般**（或 **倉頡／速成**）勾選 **「啟用聯想詞」**，內建 **「廣東話口語優先（預設）」** 與 **「傳統書面語」** 雙詞庫模式及**自訂聯想詞表匯入**（`CustomAssociatedPhrases.txt`），並提供選用項目 **「按空白鍵翻頁聯想詞（多頁時翻至下一頁）」**（`AssociatedPhraseSpacePages`：多頁時按 `Space` 循環翻頁並於尾頁回到第 1 頁；單頁時仍自動關閉聯想詞並正常送出空白）。
+5. **候選字詞旁即時顯示粵拼與聲調（`v1.1.4`）：** 於 **偏好設定 → 粵語** 勾選 **「候選字詞旁顯示粵拼與聲調（如 `hoeng1 gong2`）」**（`ShowCantonesePronunciation`），全面適用於**全部 5 種智慧粵語拼音方案**（新耶魯、耶魯、劉錫祥、教院及香港粵拼，直式與橫式候選窗均完整顯示），並依語境**區分多音字讀音**（如 `行` 區分 `haang4` 與 `hong4`）及**複合詞口語變音標註**（如 `阿爸阿媽` 顯示 `aa3 baa4 aa3 maa1`）。
+6. **零衝突快捷鍵與 macOS 多桌面（Spaces）原生支援：** 所有容易與開發工具衝突的快捷鍵（單擊 `Shift` 或 `Caps Lock` 切換中英、組字時按 `Shift` 送出已輸入英文字母、`` ` `` 一點通、`Ctrl + Option + S` 繁簡切換、`Ctrl + Option + G` 重複輸出）均為**選用且預設停用**，不干擾 IDE 雙擊 `Shift` 或終端機寫作；浮動狀態列與所有候選及輔助視窗亦原生支援 macOS 多桌面（Spaces）自動跟隨。
+
+---
 
 ## 初心與理念
 
@@ -178,16 +191,18 @@ KeyKeyMac 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作為預設
 
 | 輸入法 | 徽章 | 特色與核心能力 |
 | :--- | :---: | :--- |
-| **智慧粵語（`SmartCantonese`）** | `粵` | 連續多音節 Viterbi 引擎，支援**新耶魯（預設）**、**耶魯**、**劉錫祥**、**教院**及**香港粵拼（永遠排最後）**；預設新耶魯內建單步口語懶音容錯、每鍵即時 `1–9, 0` 選字、漸進選詞與 10 秒反查提示。 |
+| **智慧粵語（`SmartCantonese`）** | `粵` | 連續多音節 Viterbi 引擎，支援**新耶魯（預設）**、**耶魯**、**劉錫祥**、**教院**及**香港粵拼（永遠排最後）**；預設新耶魯內建單步口語懶音容錯、每鍵即時 `1–9, 0` 選字、漸進選詞、可選候選字旁即時粵拼與聲調標註（`v1.1.4`，含多音字與口語變音）及 10 秒反查提示。 |
 | **鬆馳耶魯（`RelaxHK`）** | `鬆` | 作者 Keith Li 基於耶魯個人修訂的 `.cin` 碼表（`DataTables/Relaxhk.cin`，`11,671` 筆，原封隨附），支援寬鬆懶音拼法與常用字置頂（MRU）。 |
 | **新耶魯（`NewYale`）** | `耶` | 隨附跨習慣香港粵語單字 `.cin`（`DataTables/NewYale.cin`，源自 [`keithligh/NewYale`](https://github.com/keithligh/NewYale)，`179,651` 筆），保留高達 `4,096` 筆精確同音字候選。 |
-| **速成三代／倉頡三代** | `速`／`倉` | 經典 KeyKey 三代速成與倉頡（預設 `BIG5-HKSCS` 字集），經 NFC 去重與零 PUA 豆腐字處理，具獨立三代偏好設定。 |
+| **速成三代** | `速` | 經典 KeyKey 三代速成（預設 `BIG5-HKSCS` 字集），經 NFC 去重與零 PUA 豆腐字處理，具獨立三代偏好設定，並可開啟全域英譯候選與聯想詞。 |
+| **倉頡三代** | `倉` | 經典 KeyKey 三代倉頡（預設 `BIG5-HKSCS` 字集），保留經典首選排序與零 PUA 豆腐字處理，具獨立三代偏好設定。 |
 | **速成五代（香港）** | `速` | 正宗香港五代速成，支援動態常用字置頂、經典 `z*` 標點優先、香港標準字形與 HKSCS。 |
 | **倉頡五代（香港）** | `倉` | 香港倉頡五代，保留香港字形寫法（`裏`、`着`、`羣`、`啓`、`邨`、`滙`、`恒`、`麪`）與 `<首碼>*<尾碼>` 萬用字元。 |
-| **混合輸入（倉頡＋粵語＋英譯）（`BlendedMixed`）** | `混` | 免切換同時輸入三代＋香港五代雙碼倉頡（可選優先世代並附 `(+字根)` 餘碼提示）、粵語連續拼音（沿用智慧粵語方案）、英文直譯粵語／繁體（如 `igp`/`iogp → 應`、`tlw → 苖／銅鑼灣`、`but → 但係`、`forget → 唔記得`、`lift → 𨋢`）及網址／電郵／數字直打，候選窗清楚標註來源標籤（`倉`／`粵`／`英譯`／`EN`），按 `Enter` 直出英文原文；亦支援於「偏好設定 → 一般」將英譯候選及自訂 `CustomEnglishTranslation.txt` 啟用至所有拉丁鍵輸入法。 |
+| **混合輸入（倉頡＋粵語＋英譯）（`BlendedMixed`）** | `混` | 免切換同時輸入三代＋香港五代雙碼倉頡（可選優先世代，支援精確字碼後的 3 至 4 碼字首延伸與 `喿 (+木)` 動態餘碼提示）、粵語連續拼音（沿用智慧粵語方案）、英文直譯粵語／繁體（如 `apple → 蘋果`、`but → 但係`、`forget → 唔記得`、`lift → 𨋢`）及網址／電郵／英數直打（如 `www.gov.hk`、`gpt4`、`12:30`），候選窗標註來源標籤（`倉`、`粵`、`英譯`、`EN`），按 `Enter` 直出英文原文。 |
 | **五筆畫** | `筆` | 同時支援標準 `hspnz`、香港粵語 `wsadz` 及 macOS／六碼 `jklui`（`o` 為 `*` 萬用字元），並可於 **偏好設定 → 通用 → 五筆畫** 啟用六碼／T5 **`uiojkl`**（`l` 為 `*`）與 **G6 數字小鍵盤單手模式**（`78945 = 一丨丿丶乛`、`6 = *`、`.` 刪筆／返回、`0` 鎖定 `1–9` 選字、`+ / -` 翻頁）。 |
 | **漢語拼音（`HanyuPinyin`）** | `拼` | 支援香港教育標準的正統普通話繁體漢語拼音（全拼單字及 2–4 字標準詞語），嚴格 `ü → v`（`nv`/`lv`/`nve`/`lve`）與 `'` 隔音符號，以《通用規範漢字字典》與香港《常用字字形表》為讀音及字形基準，支援 `Tab` 切換聲調、可選 `1–5` 數字聲調練習模式、反查漢語拼音及詞庫自訂詞管理。 |
-| **好打注音／傳統注音** | `注` | 採用 2026 McBopomofo + OpenFormosa 語料，支援 5 種鍵盤排列、`BopomofoCorrection` 簡拼糾錯與可選 Big5 篩選。 |
+| **好打注音** | `注` | 採用 2026 McBopomofo + OpenFormosa 語料的連續整句注音 Viterbi 引擎，支援 5 種鍵盤排列與 `BopomofoCorrection` 簡拼糾錯。 |
+| **傳統注音** | `注` | 經典逐字注音模式，支援 5 種鍵盤排列與可選 Big5 字集篩選。 |
 | **自訂 `.cin` 碼表** | `泛` | 支援匯入 UTF-8、UTF-16 與 Big5/CP950 `.cin` 表格、HKSCS 第二平面字元（`𨋢`）及動態詞頻學習。 |
 
 ### macOS 日常快捷鍵
@@ -198,7 +213,7 @@ KeyKeyMac 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作為預設
 | `Shift` *（單擊，選用）* 或 `Caps Lock` *（選用）* | 切換中文／英文模式 *（預設停用，絕不干擾 PyCharm／IntelliJ 雙擊 `Shift` 等 IDE 快捷鍵；可於「偏好設定 → 一般」啟用）* |
 | `Ctrl + \` | 循環切換已啟用的 KeyKey 輸入法模組 |
 | `1–9, 0` | 每鍵即時 10 鍵選取候選字詞 |
-| `Space` | 送出首選／反白候選字 *（預設）* 或翻頁 *（可於「偏好設定 → 粵語」自訂）* |
+| `Space` | 送出首選／反白候選字 *（預設）* 或翻頁 *（可於「偏好設定 → 粵語」自訂；另可於「偏好設定 → 一般」或「倉頡／速成」開啟聯想詞多頁空白鍵循環翻頁）* |
 | `Ctrl + 2..6` 或 `Shift + ←/→` + `Enter` | 打字途中即時儲存個人粵語詞彙 |
 | `Tab` | 粵語組字時手動斷詞分節 |
 | `Ctrl + Option + .` | 開啟 18 分類 **符號與常用文字選擇器** |
@@ -251,7 +266,7 @@ KeyKeyMac 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作為預設
 # 0. 安裝 Apple Silicon 與 Intel Rust 目標
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
-# 1. 完整通用編譯 + Rust 單元測試 (107) + 離線與路徑稽核 + KeyKeyMacTests + .pkg/.dmg 打包
+# 1. 完整通用編譯 + Rust 單元測試 (117) + 離線與路徑稽核 + KeyKeyMacTests + .pkg/.dmg 打包
 ./Tools/build-macos.sh --package
 
 # 2. 選用：同時安裝並註冊至 ~/Library/Input Methods/KeyKey.app 供本機測試
@@ -289,8 +304,7 @@ APPLE_NOTARY_PROFILE="keykey-notary-profile" \
 
 ## 作者
 
-KeyKeyMac 由 **Keith Li** 創作，歡迎於 [LinkedIn](https://www.linkedin.com/in/keithlihk/) 或 [keithli.com](https://keithli.com) 追蹤我。  
-<sub>KeyKeyMac created by Keith Li, follow me on <a href="https://www.linkedin.com/in/keithlihk/">LinkedIn</a> or <a href="https://keithli.com">keithli.com</a>.</sub>
+KeyKeyMac 由 **Keith Li** 創作，歡迎於 [LinkedIn](https://www.linkedin.com/in/keithlihk/) 或 [keithli.com](https://keithli.com) 追蹤我。
 
 KeyKeyMac 以 MIT 開源授權釋出，衷心期望它能陪伴用家與開發者走過未來二十年甚至更長的日子。誠摯歡迎各位研究、改編或 Fork 本專案；若您以此建立衍生作品，除了依 MIT 條款保留 [`LICENSE.txt`](LICENSE.txt) 外，如能一併保留上述原作者署名，將非常感激。
 
