@@ -20,6 +20,7 @@
     <li><strong>Full Traditional Chinese Suite:</strong> Quick 3 &amp; 5, Cangjie 3 &amp; 5, Mixed (Cangjie + Cantonese + EN), 5-Stroke (<code>hspnz</code> + <code>wsadz</code> + <code>jkluio</code> + opt-in G6 Numpad), Orthodox Hanyu Pinyin (HK Traditional), Smart &amp; Traditional Phonetic, opt-in English-to-Cantonese/Traditional translation, and custom <code>.cin</code> tables.</li>
     <li><strong>100% Offline IME Engine:</strong> Zero-crate pure-Rust core with zero telemetry and zero network calls during typing.</li>
   </ul>
+  <p class="note"><strong>Unsigned and not notarized (ad-hoc signed):</strong> this release carries no Apple Developer ID signature and has not been notarized by Apple, so macOS Gatekeeper may show a warning. After downloading, independently verify its SHA-256 checksum against <code>SHA256SUMS.txt</code> (<code>shasum -a 256 -c SHA256SUMS.txt</code>) before installing, and see the README for Gatekeeper guidance and the trust model. Do not disable Gatekeeper globally.</p>
   <p class="note">Upgrading over an existing installation preserves 100% of your preferences, user phrases, and custom <code>.cin</code> tables in <code>~/Library/Application Support/KeyKey</code>.</p>
 </body>
 </html>

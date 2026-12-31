@@ -1971,6 +1971,24 @@ mod tests {
         assert!(decoded.starts_with('a'));
         assert!(decoded.len() <= u16::MAX as usize);
         assert!(decoded.len() >= (u16::MAX as usize) - 2);
+
+        // 4-byte Plane-2 HKSCS char `𨋢`: 16,384 chars = 65,536 bytes; byte index 65,535
+        // lands inside the final 4-byte scalar and must back off to 65,532.
+        let mut plane2 = String::new();
+        for _ in 0..16_384 {
+            plane2.push('𨋢');
+        }
+        assert_eq!(plane2.len(), 65_536);
+        let (off2, len2) = arena.intern(&plane2);
+        let slice2 = &arena.buf[off2 as usize..(off2 as usize + len2 as usize)];
+        let decoded2 = std::str::from_utf8(slice2).expect("4-byte truncation must stay valid UTF-8");
+        assert_eq!(decoded2.len(), 65_532);
+        assert_eq!(len2, 65_532);
+        assert!(decoded2.chars().all(|c| c == '𨋢'));
+        // Empty string intern is safe and dedupes.
+        let (off_empty, len_empty) = arena.intern("");
+        assert_eq!(len_empty, 0);
+        assert_eq!(off_empty as usize, arena.buf.len());
     }
 
     #[test]

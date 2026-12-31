@@ -554,7 +554,9 @@ pub fn parse_custom_associated_phrases_str(content: &str) -> BTreeMap<String, Ve
         if head_ch.is_control() || is_trim_ws(head_ch) {
             continue;
         }
-        let after_head = &trimmed[head_ch.len_utf8()..];
+        let Some(after_head) = trimmed.strip_prefix(head_ch) else {
+            continue;
+        };
         if after_head.is_empty() {
             continue;
         }
@@ -632,14 +634,17 @@ pub fn parse_custom_english_translation_str(content: &str) -> BTreeMap<String, V
         let Some(delim_pos) = trimmed.find(is_key_delim) else {
             continue;
         };
-        let key_en = trimmed[..delim_pos].trim().to_ascii_lowercase();
+        // `find(char predicate)` always returns a UTF-8 char boundary; split_at keeps the
+        // multibyte-safe split explicit and avoids raw byte-index syntax.
+        let (key_part, rest_part) = trimmed.split_at(delim_pos);
+        let key_en = key_part.trim().to_ascii_lowercase();
         if key_en.is_empty()
             || key_en.len() > BLENDED_MAX_KEY_LEN
             || !key_en.bytes().all(|b| b.is_ascii_lowercase())
         {
             continue;
         }
-        let rest = trimmed[delim_pos..].trim_start_matches(is_key_delim);
+        let rest = rest_part.trim_start_matches(is_key_delim);
         if rest.is_empty() {
             continue;
         }
@@ -4869,8 +4874,11 @@ impl EngineSession {
                     }
                 }
             }
-        } else if (q.starts_with('u') || q.starts_with('U')) && q.len() >= 2 {
-            let hex_raw = &q[1..];
+        } else if let Some(hex_raw) = q
+            .strip_prefix('u')
+            .or_else(|| q.strip_prefix('U'))
+            .filter(|rest| !rest.is_empty())
+        {
             let hex = hex_raw.strip_prefix('+').unwrap_or(hex_raw);
             if !hex.is_empty() && hex.len() <= 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
                 if let Ok(cp) = u32::from_str_radix(hex, 16) {
@@ -4882,8 +4890,11 @@ impl EngineSession {
                     }
                 }
             }
-        } else if (q.starts_with('y') || q.starts_with('Y')) && q.len() >= 2 {
-            let canto_q = &q[1..];
+        } else if let Some(canto_q) = q
+            .strip_prefix('y')
+            .or_else(|| q.strip_prefix('Y'))
+            .filter(|rest| !rest.is_empty())
+        {
             let cfg = rt.smart_cantonese_config();
             let mut probe_schemes = vec![cfg.scheme];
             for alt_sc in [
@@ -4989,8 +5000,12 @@ impl EngineSession {
                 };
                 items.push((label, cand_text));
             }
-        } else if (q.starts_with('p') || q.starts_with('P')) && q.len() >= 2 {
-            let raw_py = q[1..].to_ascii_lowercase();
+        } else if let Some(raw_py_lower) = q
+            .strip_prefix('p')
+            .or_else(|| q.strip_prefix('P'))
+            .filter(|rest| !rest.is_empty())
+        {
+            let raw_py = raw_py_lower.to_ascii_lowercase();
             let mut probe = HanyuPinyinComposer::new();
             let mut ok = true;
             for ch in raw_py.chars() {
@@ -5069,8 +5084,11 @@ impl EngineSession {
                     items.push((label, cand.text));
                 }
             }
-        } else if (q.starts_with('b') || q.starts_with('B')) && q.len() >= 2 {
-            let keys = &q[1..];
+        } else if let Some(keys) = q
+            .strip_prefix('b')
+            .or_else(|| q.strip_prefix('B'))
+            .filter(|rest| !rest.is_empty())
+        {
             let layout = rt.smart_mandarin_config().layout;
             let mut syl = layout.syllable_from_key_sequence(keys);
             if syl.is_empty() && layout != KeyboardLayout::Standard {
@@ -5117,8 +5135,11 @@ impl EngineSession {
                     items.push((format!("{ch}  [{}]", meta.join(" · ")), ch));
                 }
             }
-        } else if (q.starts_with('c') || q.starts_with('C')) && q.len() >= 2 {
-            let raw_rad_keys = &q[1..];
+        } else if let Some(raw_rad_keys) = q
+            .strip_prefix('c')
+            .or_else(|| q.strip_prefix('C'))
+            .filter(|rest| !rest.is_empty())
+        {
             let mut found_chars: Vec<String> = Vec::new();
             let lookup_cin = |cin: &CinTable, key: &str| -> Vec<String> {
                 if key.contains('?') || key.contains('*') {
@@ -9709,9 +9730,9 @@ impl EngineSession {
             let mut seen_len4: HashSet<String> = HashSet::new();
             let mut seen_len5: HashSet<String> = HashSet::new();
             for (k, vals) in cin.entries.range(pat.to_string()..) {
-                if !k.starts_with(pat) {
+                let Some(rem_key) = k.strip_prefix(pat) else {
                     break;
-                }
+                };
                 if k.len() <= pat.len()
                     || k.len() > 5
                     || !k.bytes().all(|b| (b'a'..=b'y').contains(&b))
@@ -9730,7 +9751,7 @@ impl EngineSession {
                     }
                     continue;
                 }
-                let rem_rads: String = k[pat.len()..]
+                let rem_rads: String = rem_key
                     .chars()
                     .map(|rc| {
                         let s = rc.to_string();
@@ -20307,4 +20328,135 @@ abc 乙
         drop(rt);
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn test_unicode_boundary_onekey_prefixes_and_custom_lines() {
+        // Pure custom-line parsers first (multibyte head char, HKSCS, emoji, combining marks).
+        let assoc = parse_custom_associated_phrases_str(
+            "香\t𨋢,😀,e\u{0301}\n😀\t香ABC港\n港\t測試\n",
+        );
+        assert_eq!(assoc.get("香"), Some(&vec!["𨋢".to_string(), "😀".to_string(), "e\u{0301}".to_string()]));
+        assert_eq!(assoc.get("😀"), Some(&vec!["香ABC港".to_string()]));
+        assert_eq!(assoc.get("港"), Some(&vec!["測試".to_string()]));
+        for bad in [
+            "",
+            "香",
+            "香\t",
+            "香\t𨋢\u{0001}",
+            "😀",
+            "香\t香香香香香香香香香香香香香香香香香",
+        ] {
+            let _ = parse_custom_associated_phrases_str(bad);
+        }
+        let assoc_err = parse_custom_associated_phrases_bytes(&[0xEF, 0xBB, 0xBF, 0xE9]);
+        assert!(assoc_err.is_err());
+        let assoc_ok = parse_custom_associated_phrases_bytes(
+            "\u{FEFF}香\t𨋢,😀\n".as_bytes(),
+        )
+        .expect("utf8 BOM unicode assoc parses");
+        assert_eq!(assoc_ok.get("香").map(Vec::len), Some(2));
+
+        let en = parse_custom_english_translation_str(
+            "lift = 𨋢, 😀, e\u{0301}\n香 = 測試\n",
+        );
+        assert_eq!(en.get("lift"), Some(&vec!["𨋢".to_string(), "😀".to_string(), "e\u{0301}".to_string()]));
+        // Non-ASCII keys are rejected by the ASCII lower-letter key rule.
+        assert!(en.get("香").is_none());
+        for bad in [
+            "",
+            "lift",
+            "lift =",
+            "𨋢 = 香",
+            "lift = 𨋢\u{0001}",
+            "lift = 香香香香香香香香香香香香香香香香香香香香香香香香香香",
+        ] {
+            let _ = parse_custom_english_translation_str(bad);
+        }
+        assert!(parse_custom_english_translation_bytes(&[0xFF, 0xFE, 0x41]).is_err());
+
+        // OneKey query prefixes with CJK/HKSCS/emoji/combining/malformed suffixes never panic.
+        let root = std::env::temp_dir().join(format!(
+            "kk_unicode_onekey_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let data_dir = make_test_data_dir(&root);
+        let user_dir = root.join("user");
+        fs::create_dir_all(&user_dir).unwrap();
+        let mut rt = EngineRuntime::initialize(data_dir, user_dir, "zh_HK".to_string())
+            .expect("init test runtime");
+        let mut sess = EngineSession::new();
+        sess.activate(&mut rt);
+
+        let queries = [
+            "u",
+            "U",
+            "u282E2",
+            "U+3007",
+            "u香",
+            "u𨋢",
+            "u😀",
+            "u👨‍👩‍👧‍👦",
+            "ue\u{0301}",
+            "u香ABC港",
+            "uFFFFFFF",
+            "u+",
+            "y",
+            "Y",
+            "yheoi",
+            "Yheoi",
+            "y香",
+            "y𨋢",
+            "y😀",
+            "ye\u{0301}",
+            "p",
+            "P",
+            "pnei",
+            "Pnei",
+            "p香",
+            "p𨋢",
+            "p😀",
+            "pe\u{0301}",
+            "p''",
+            "b",
+            "B",
+            "bsu3",
+            "Bsu3",
+            "b香",
+            "b𨋢",
+            "b😀",
+            "be\u{0301}",
+            "c",
+            "C",
+            "cmg*",
+            "Cmg*",
+            "c香",
+            "c𨋢",
+            "c😀",
+            "ce\u{0301}",
+            "c?*",
+            "u=1+2",
+        ];
+        for q in queries {
+            sess.one_key_input = q.to_string();
+            sess.refresh_one_key_candidates(&rt);
+            let snap = sess.snapshot(&rt, true);
+            let _ = snap.all_candidates.len();
+        }
+        // Existing valid Unicode behavior preserved.
+        sess.one_key_input = "u282E2".to_string();
+        sess.refresh_one_key_candidates(&rt);
+        let lift_snap = sess.snapshot(&rt, true);
+        assert!(lift_snap
+            .all_candidates
+            .iter()
+            .any(|c| c.contains("𨋢") || c == "𨋢"));
+        sess.one_key_input = "U+3007".to_string();
+        sess.refresh_one_key_candidates(&rt);
+        let ideo_snap = sess.snapshot(&rt, true);
+        assert!(ideo_snap.all_candidates.iter().any(|c| c.contains("〇") || c == "〇"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
 }

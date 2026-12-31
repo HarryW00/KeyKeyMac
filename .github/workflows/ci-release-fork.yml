@@ -1,0 +1,199 @@
+name: Fork Signed Release
+
+# Fork-only workflow: owns Developer ID signing, notarization and fork publish.
+# Never triggered by pull requests; test jobs never access signing secrets.
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to build and publish (e.g. v1.2.3)'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  fork-release:
+    runs-on: macos-15
+    permissions:
+      contents: write
+    env:
+      APPLE_DEV_ID_APP_CERT_P12_BASE64: ${{ secrets.APPLE_DEV_ID_APP_CERT_P12_BASE64 }}
+      APPLE_DEV_ID_APP_CERT_PASSWORD: ${{ secrets.APPLE_DEV_ID_APP_CERT_PASSWORD }}
+      APPLE_DEV_ID_INSTALLER_CERT_P12_BASE64: ${{ secrets.APPLE_DEV_ID_INSTALLER_CERT_P12_BASE64 }}
+      APPLE_DEV_ID_INSTALLER_CERT_PASSWORD: ${{ secrets.APPLE_DEV_ID_INSTALLER_CERT_PASSWORD }}
+      APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+      APPLE_NOTARY_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
+      APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchains (arm64 & x86_64 Darwin)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Prepare ephemeral signing keychain
+        id: signing
+        run: |
+          set -euo pipefail
+          set +x
+          app_cert="${APPLE_DEV_ID_APP_CERT_P12_BASE64:-}"
+          app_pass="${APPLE_DEV_ID_APP_CERT_PASSWORD:-}"
+          inst_cert="${APPLE_DEV_ID_INSTALLER_CERT_P12_BASE64:-}"
+          inst_pass="${APPLE_DEV_ID_INSTALLER_CERT_PASSWORD:-}"
+          notary_id="${APPLE_NOTARY_APPLE_ID:-}"
+          notary_team="${APPLE_NOTARY_TEAM_ID:-}"
+          notary_pass="${APPLE_NOTARY_PASSWORD:-}"
+
+          has_any=false
+          has_all=true
+          for value in "$app_cert" "$app_pass" "$inst_cert" "$inst_pass" "$notary_id" "$notary_team" "$notary_pass"; do
+            if [[ -n "$value" ]]; then
+              has_any=true
+            else
+              has_all=false
+            fi
+          done
+
+          if [[ "$has_any" == "true" && "$has_all" != "true" ]]; then
+            echo "[ERROR] Partial signing secrets; configure all 7 fork signing secrets or none" >&2
+            exit 1
+          fi
+          if [[ "$has_all" != "true" ]]; then
+            echo "[UNSIGNED] No fork signing secrets configured; building unsigned/unnotarized artifacts"
+            echo "unsigned_mode=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          KEYCHAIN="$RUNNER_TEMP/keykey-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 32)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          APP_P12="$RUNNER_TEMP/app.p12"
+          INSTALLER_P12="$RUNNER_TEMP/installer.p12"
+          umask 077
+          printf '%s' "$app_cert" | base64 --decode > "$APP_P12"
+          printf '%s' "$inst_cert" | base64 --decode > "$INSTALLER_P12"
+          chmod 600 "$APP_P12" "$INSTALLER_P12"
+
+          security import "$APP_P12" -k "$KEYCHAIN" -P "$app_pass" -T /usr/bin/codesign
+          security import "$INSTALLER_P12" -k "$KEYCHAIN" -P "$inst_pass" -T /usr/bin/productsign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+
+          APP_ID="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -o '"Developer ID Application:[^"]*"' | head -n1 | tr -d '"' || true)"
+          if [[ -z "$APP_ID" ]]; then
+            echo "[ERROR] Developer ID Application identity not found in ephemeral keychain" >&2
+            exit 1
+          fi
+          INSTALLER_ID="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -o '"Developer ID Installer:[^"]*"' | head -n1 | tr -d '"' || true)"
+          if [[ -z "$INSTALLER_ID" ]]; then
+            echo "[ERROR] Developer ID Installer identity not found in ephemeral keychain" >&2
+            exit 1
+          fi
+
+          xcrun notarytool store-credentials "keykey-notary-profile" \
+            --apple-id "$notary_id" \
+            --team-id "$notary_team" \
+            --password "$notary_pass" \
+            --keychain "$KEYCHAIN" >/dev/null
+
+          echo "unsigned_mode=false" >> "$GITHUB_OUTPUT"
+          echo "apple_dev_id_app=$APP_ID" >> "$GITHUB_OUTPUT"
+          echo "apple_dev_id_installer=$INSTALLER_ID" >> "$GITHUB_OUTPUT"
+          echo "keychain=$KEYCHAIN" >> "$GITHUB_OUTPUT"
+
+      - name: Build package (all audits, C ABI, Golden tests, artifact verification)
+        env:
+          UNSIGNED_MODE: ${{ steps.signing.outputs.unsigned_mode }}
+          APPLE_DEV_ID_APP: ${{ steps.signing.outputs.apple_dev_id_app }}
+          APPLE_DEV_ID_INSTALLER: ${{ steps.signing.outputs.apple_dev_id_installer }}
+          NOTARY_KEYCHAIN: ${{ steps.signing.outputs.keychain }}
+        run: |
+          set -euo pipefail
+          if [[ "$UNSIGNED_MODE" != "true" ]]; then
+            export APPLE_NOTARY_PROFILE="keykey-notary-profile"
+            export APPLE_NOTARY_KEYCHAIN="$NOTARY_KEYCHAIN"
+          fi
+          CARGO_BIN="$(which cargo)" ./Tools/build-macos.sh --package
+
+      - name: Render curated release notes and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          MODE="$(tr -d '[:space:]' < dist/SIGNING_MODE)"
+          case "$MODE" in
+            unsigned-unnotarized|signed-notarized) ;;
+            *)
+              echo "[ERROR] Invalid build signing mode: $MODE" >&2
+              exit 1
+              ;;
+          esac
+
+          git fetch --tags --force >/dev/null 2>&1 || true
+          if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "[ERROR] Tag $TAG does not exist in repository" >&2
+            exit 1
+          fi
+          PREV_TAG="$(git tag --sort=-v:refname | grep '^v' | grep -vx "$TAG" | head -n 1 || true)"
+
+          note_args=(
+            --release-notes ReleaseNotes.md
+            --version "$VERSION"
+            --tag "$TAG"
+            --signing-mode "$MODE"
+            --owner "${GITHUB_REPOSITORY_OWNER}"
+            --repo "${GITHUB_REPOSITORY#*/}"
+            --output release-notes.md
+          )
+          if [[ -n "$PREV_TAG" ]]; then
+            note_args+=(--previous-tag "$PREV_TAG")
+          fi
+          python3 Tools/release/render-release-notes.py "${note_args[@]}"
+
+          if [[ ! -s release-notes.md ]]; then
+            echo "[ERROR] Rendered release notes are empty" >&2
+            exit 1
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              dist/KeyKeyMac-*.pkg \
+              dist/KeyKeyMac-*-Universal.dmg \
+              dist/SHA256SUMS.txt \
+              --clobber
+            gh release edit "$TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" \
+              dist/KeyKeyMac-*.pkg \
+              dist/KeyKeyMac-*-Universal.dmg \
+              dist/SHA256SUMS.txt \
+              --title "KeyKey for macOS ${TAG}" \
+              --notes-file release-notes.md \
+              --verify-tag
+          fi
+
+      - name: Cleanup signing keychain
+        if: always()
+        env:
+          KEYCHAIN: ${{ steps.signing.outputs.keychain }}
+        run: |
+          set -euo pipefail
+          set +x
+          if [[ -n "${KEYCHAIN:-}" ]]; then
+            security delete-keychain "$KEYCHAIN" || true
+          fi
+          rm -f "$RUNNER_TEMP/app.p12" "$RUNNER_TEMP/installer.p12" "$RUNNER_TEMP/keykey-signing.keychain-db" || true

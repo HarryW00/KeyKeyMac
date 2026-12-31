@@ -137,8 +137,11 @@ fn prefix_set() -> &'static HashSet<&'static str> {
                 // onset and `h` + `m` never enables `簡拼` (`hm` -> 好嗎).
                 continue;
             }
+            // Constant table entries are ASCII; `is_char_boundary` keeps the invariant explicit.
             for end in 1..=s.len() {
-                set.insert(&s[..end]);
+                if s.is_char_boundary(end) {
+                    set.insert(&s[..end]);
+                }
             }
         }
         set
@@ -741,6 +744,11 @@ fn segment_alpha_run(
     if n == 0 {
         return vec![(Vec::new(), None)];
     }
+    // Defensive fail-closed guard: this segmenter indexes bytes `0..=n` directly and
+    // only valid lowercase ASCII pinyin syllables can match the canonical table.
+    if !run.is_ascii() {
+        return Vec::new();
+    }
     if allow_standalone_interjection && is_standalone_interjection(run) {
         return vec![(vec![run], None)];
     }
@@ -848,7 +856,7 @@ fn segment_alpha_run(
 /// Parses a full raw Hanyu Pinyin input stream containing `a..z`, explicit `'` separators,
 /// and optional syllable-terminating tone digits `1..5` into candidate segmentations of `PinyinToken`.
 pub fn parse_pinyin_stream(raw: &str) -> Vec<Vec<PinyinToken>> {
-    if raw.is_empty() || raw.len() > MAX_PINYIN_RAW_BYTES {
+    if raw.is_empty() || raw.len() > MAX_PINYIN_RAW_BYTES || !raw.is_ascii() {
         return Vec::new();
     }
     let bytes = raw.as_bytes();
@@ -1081,6 +1089,14 @@ impl HanyuPinyinComposer {
     /// Consumes the prefix of `raw_input` corresponding to a selected candidate (progressive commit).
     pub fn consume_prefix_bytes(&mut self, consume_bytes: usize) {
         if consume_bytes >= self.raw_input.len() {
+            self.raw_input.clear();
+            self.tab_tone_override = None;
+            return;
+        }
+        // Fail safe on a malformed caller offset: never slice inside a multibyte UTF-8
+        // scalar (or split a combining sequence). Clearing preserves the invariant that
+        // `raw_input` always remains valid UTF-8 and cannot panic.
+        if !self.raw_input.is_char_boundary(consume_bytes) {
             self.raw_input.clear();
             self.tab_tone_override = None;
             return;
@@ -1491,5 +1507,94 @@ mod tests {
         assert_eq!(bopomofo_syllable_to_canonical_pinyin(xiang1), Some(("xiang", 1)));
         let zhe5 = BopomofoSyllable::from_composed_string("ㄓㄜ˙");
         assert_eq!(bopomofo_syllable_to_canonical_pinyin(zhe5), Some(("zhe", 5)));
+    }
+
+    #[test]
+    fn test_unicode_boundary_segment_alpha_run_never_panics() {
+        // Non-ASCII runs must be rejected defensively before any byte-index slicing.
+        for run in [
+            "香",
+            "香港測試",
+            "𨋢",
+            "👨‍👩‍👧‍👦😀",
+            "e\u{0301}",
+            "香ABC港",
+        ] {
+            assert!(
+                segment_alpha_run(run, true, true).is_empty(),
+                "non-ASCII run {run:?} must fail closed"
+            );
+            assert!(
+                segment_alpha_run(run, false, false).is_empty(),
+                "non-ASCII run {run:?} must fail closed without trailing prefix"
+            );
+        }
+        assert_eq!(segment_alpha_run("", true, true), vec![(Vec::<&str>::new(), None)]);
+        assert_eq!(segment_alpha_run("a", false, false)[0].0, vec!["a"]);
+        assert_eq!(segment_alpha_run("xiang", false, false)[0].0, vec!["xiang"]);
+    }
+
+    #[test]
+    fn test_unicode_boundary_parse_pinyin_stream_corpus() {
+        let non_ascii = [
+            "香港測試",
+            "𨋢",
+            "👨‍👩‍👧‍👦😀",
+            "e\u{0301}",
+            "香ABC港",
+            "Ｕ𨋢",
+            "a香",
+            "a𨋢",
+            "xiang港",
+            "'香",
+        ];
+        for raw in non_ascii {
+            assert!(parse_pinyin_stream(raw).is_empty(), "{raw:?} must be rejected");
+        }
+        assert!(parse_pinyin_stream("").is_empty());
+        assert!(parse_pinyin_stream("'").is_empty());
+        assert_eq!(parse_pinyin_stream("a")[0][0].text, "a");
+        assert_eq!(parse_pinyin_stream("xianggang")[0].len(), 2);
+        // Max-length ASCII input is bounded by MAX_PINYIN_RAW_BYTES and never panics.
+        let max_len = "a".repeat(MAX_PINYIN_RAW_BYTES);
+        let _ = parse_pinyin_stream(&max_len);
+        let over = "a".repeat(1024);
+        assert!(parse_pinyin_stream(&over).is_empty());
+        // Every malformed ASCII byte position/prefix never panics.
+        for s in ["a'", "''a", "a1'", "a0", "a6", "z9", "ng", "hm"] {
+            let _ = parse_pinyin_stream(s);
+        }
+    }
+
+    #[test]
+    fn test_unicode_boundary_consume_prefix_bytes() {
+        // Non-boundary consume offset on Unicode raw input must fail safe (clear), not panic.
+        let mut composer = HanyuPinyinComposer::new();
+        composer.raw_input = "𨋢".to_string();
+        composer.consume_prefix_bytes(1);
+        assert!(composer.raw_input.is_empty());
+
+        let mut composer2 = HanyuPinyinComposer::new();
+        composer2.raw_input = "香a".to_string();
+        // Byte 3 is a valid char boundary after the 3-byte CJK scalar.
+        composer2.consume_prefix_bytes(3);
+        assert_eq!(composer2.raw_input, "a");
+
+        let mut composer3 = HanyuPinyinComposer::new();
+        composer3.raw_input = "香a".to_string();
+        composer3.consume_prefix_bytes(1);
+        assert!(composer3.raw_input.is_empty());
+
+        let mut composer4 = HanyuPinyinComposer::new();
+        composer4.raw_input = "xiang".to_string();
+        composer4.consume_prefix_bytes(2);
+        assert_eq!(composer4.raw_input, "ang");
+        composer4.consume_prefix_bytes(99);
+        assert!(composer4.raw_input.is_empty());
+
+        let mut composer5 = HanyuPinyinComposer::new();
+        composer5.raw_input = "e\u{0301}a".to_string();
+        composer5.consume_prefix_bytes(2); // inside combining mark
+        assert!(composer5.raw_input.is_empty());
     }
 }

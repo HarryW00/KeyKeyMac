@@ -1022,6 +1022,23 @@ mod tests {
         assert!(SqliteDb::open_readonly_immutable(Path::new("/\\?\\測試/nonexistent.db")).is_err());
         assert!(SqliteDb::open_readonly_immutable(Path::new(r"\\?\測試\nonexistent.db")).is_err());
         assert!(SqliteDb::open_readonly_immutable(Path::new(r"C:\測試\SmartMandarinUserData.db")).is_err());
+        // Additional verbatim / UNC-like and mixed Unicode/space/percent/backslash paths.
+        assert!(SqliteDb::open_readonly_immutable(Path::new(r"\\?\UNC\測試\nonexistent.db")).is_err());
+        assert!(SqliteDb::open_readonly_immutable(Path::new(r"\\?\UNC\𨋢\nonexistent.db")).is_err());
+        assert!(SqliteDb::open_readonly_immutable(Path::new(r"\\?\𨋢")).is_err());
+        assert!(SqliteDb::open_readonly_immutable(Path::new(r"\\?\測試")).is_err());
+        assert!(SqliteDb::open_readonly_immutable(Path::new(
+            "/tmp/kk 測試 #1 %25/Key\\Key/nonexistent.db"
+        ))
+        .is_err());
+        assert!(SqliteDb::open_readonly_immutable(Path::new(
+            "/tmp/kk 測試 #1 %25/Key\\Key/👨‍👩‍👧‍👦😀 e\u{0301}/nonexistent.db"
+        ))
+        .is_err());
+        // Short / empty / exactly-at-8-byte paths must fall back safely too.
+        assert!(SqliteDb::open_readonly_immutable(Path::new("")).is_err());
+        assert!(SqliteDb::open_readonly_immutable(Path::new("/")).is_err());
+        assert!(SqliteDb::open_readonly_immutable(Path::new(r"\\?\1234")).is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }

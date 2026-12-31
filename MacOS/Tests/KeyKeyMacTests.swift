@@ -101,10 +101,10 @@ private func makeKeyDownEvent(
 
 // MARK: - KeyKeyMac Golden Verification Suite (Ported from KeyKeyCoreTests.cpp Sections 1–34 + macOS Contracts)
 
-private var gPassed = 0
-private var gFailed = 0
+var gPassed = 0
+var gFailed = 0
 
-private func expect(_ cond: Bool, _ label: String) {
+func expect(_ cond: Bool, _ label: String) {
     if cond {
         gPassed += 1
         print("[PASS] \(label)")
@@ -135,6 +135,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
     try? fm.removeItem(atPath: tempUser)
     try? fm.createDirectory(atPath: tempUser, withIntermediateDirectories: true)
     defer { try? fm.removeItem(atPath: tempUser) }
+
+    MainActor.assumeIsolated { runUpdaterTests() }
 
     // 1. Bopomofo Standard layout & Shifted ASCII punctuation contract (SYSTEM_KNOWLEDGE.md §1)
     do {
@@ -1798,7 +1800,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 expect((plistObj["CFBundleShortVersionString"] as? String) == "1.1.3", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.1.3")
                 expect((plistObj["CFBundleSignature"] as? String) == "KEYK", "S12: KeyKey.app Info.plist sets CFBundleSignature = KEYK")
                 expect((plistObj["CFBundleVersion"] as? String) == "1.1.3", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.1.3")
-                expect(KeyKeyLocalization.appVersion == "1.1.3" && KeyKeyUpdateChecker.compareSemVer("1.1.2", "1.1.3") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == 1.1.3 and 3-part SemVer compares 1.1.2 < 1.1.3")
+                expect(KeyKeyLocalization.appVersion == "1.1.3" && KeyKeyBuildConfig.appVersion == KeyKeyLocalization.appVersion && KeyKeyUpdateChecker.compareSemVer("1.1.2", "1.1.3") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == KeyKeyBuildConfig.appVersion == 1.1.3 and 3-part SemVer compares 1.1.2 < 1.1.3")
                 expect((plistObj["InputMethodConnectionName"] as? String) == "KeyKey_1_Connection", "S12: KeyKey.app Info.plist keeps InputMethodConnectionName for macOS 13-15 legacy IMKServer compatibility")
                 expect((plistObj["LSApplicationCategoryType"] as? String) == "public.app-category.utilities", "S12: KeyKey.app Info.plist sets LSApplicationCategoryType")
                 expect((plistObj["LSHasLocalizedDisplayName"] as? Bool) == true, "S12: KeyKey.app Info.plist sets LSHasLocalizedDisplayName = true")
@@ -4998,12 +5000,15 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     .deletingLastPathComponent()
                     .deletingLastPathComponent()
                     .deletingLastPathComponent()
-                let swiftWriterFiles = [
-                    "MacOS/Shared/PlistStore.swift",
-                    "MacOS/Shared/CinHelper.swift",
-                    "MacOS/Preferences/PreferencesStore.swift",
-                    "MacOS/Preferences/UpdateChecker.swift"
-                ]
+                var swiftWriterFiles: [String] = []
+                for relDir in ["MacOS/Shared", "MacOS/Preferences"] {
+                    let dirPath = repoRootS13s.appendingPathComponent(relDir).path
+                    guard let names = try? fm.contentsOfDirectory(atPath: dirPath) else { continue }
+                    for name in names where name.hasSuffix(".swift") {
+                        swiftWriterFiles.append("\(relDir)/\(name)")
+                    }
+                }
+                swiftWriterFiles.sort()
                 var badSwiftWrites: [String] = []
                 var unreadableSwiftFiles: [String] = []
                 for rel in swiftWriterFiles {

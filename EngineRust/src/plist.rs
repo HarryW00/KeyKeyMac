@@ -298,7 +298,9 @@ impl<'a> XmlPlistParser<'a> {
     }
 
     fn rest(&self) -> &'a str {
-        &self.src[self.pos..]
+        // `pos` is always advanced on UTF-8 char boundaries (or to `src.len()`); the
+        // checked get is an additional fail-safe against malformed internal offsets.
+        self.src.get(self.pos..).unwrap_or("")
     }
 
     fn skip_ws_and_misc(&mut self) {
@@ -368,15 +370,13 @@ impl<'a> XmlPlistParser<'a> {
         let Some(gt) = self.rest().find('>') else {
             return Err("unterminated tag".to_string());
         };
-        let inside = &self.rest()[..gt];
+        let inside = self.rest().get(..gt).unwrap_or("");
         self.pos += gt + 1;
 
         let trimmed = inside.trim();
-        let self_closing = trimmed.ends_with('/');
-        let body = if self_closing {
-            trimmed[..trimmed.len() - 1].trim()
-        } else {
-            trimmed
+        let (body, self_closing) = match trimmed.strip_suffix('/') {
+            Some(stripped) => (stripped.trim(), true),
+            None => (trimmed, false),
         };
         let name = body
             .split(|c: char| c.is_whitespace())
@@ -395,7 +395,7 @@ impl<'a> XmlPlistParser<'a> {
         let Some(gt) = self.rest().find('>') else {
             return Err("unterminated close tag".to_string());
         };
-        let name = self.rest()[..gt].trim();
+        let name = self.rest().get(..gt).unwrap_or("").trim();
         self.pos += gt + 1;
         if name != expected {
             return Err(format!("mismatched close tag </{name}> (expected </{expected}>)"));
@@ -414,7 +414,7 @@ impl<'a> XmlPlistParser<'a> {
             if self.rest().starts_with("<![CDATA[") {
                 self.pos += 9;
                 if let Some(end) = self.rest().find("]]>") {
-                    raw.push_str(&self.rest()[..end]);
+                    raw.push_str(self.rest().get(..end).unwrap_or(""));
                     self.pos += end + 3;
                     continue;
                 } else {
@@ -431,7 +431,7 @@ impl<'a> XmlPlistParser<'a> {
             }
             if let Some(lt) = self.rest().find('<') {
                 if lt > 0 {
-                    raw.push_str(&unescape_xml(&self.rest()[..lt]));
+                    raw.push_str(&unescape_xml(self.rest().get(..lt).unwrap_or("")));
                     self.pos += lt;
                 } else {
                     return Err(format!("unexpected nested '<' inside <{tag}>"));
@@ -524,32 +524,39 @@ fn unescape_xml(s: &str) -> String {
         return s.to_string();
     }
     let mut out = String::with_capacity(s.len());
-    let mut i = 0;
-    let bytes = s.as_bytes();
-    while i < bytes.len() {
-        if bytes[i] == b'&' {
-            if let Some(semi) = s[i..].find(';') {
-                let entity = &s[i + 1..i + semi];
-                let decoded = match entity {
-                    "amp" => Some('&'),
-                    "lt" => Some('<'),
-                    "gt" => Some('>'),
-                    "quot" => Some('"'),
-                    "apos" => Some('\''),
-                    e if e.starts_with("#x") || e.starts_with("#X") => {
-                        u32::from_str_radix(&e[2..], 16).ok().and_then(char::from_u32)
+    let mut i = 0usize;
+    while let Some(ch) = s.get(i..).and_then(|rest| rest.chars().next()) {
+        if ch == '&' {
+            if let Some(rel_semi) = s.get(i..).and_then(|rest| rest.find(';')) {
+                let semi = i + rel_semi;
+                // `&` is 1 ASCII byte and `;` is a char boundary, so the checked get can
+                // only fail if the slice would be invalid; malformed entities fall through
+                // to literal text byte-for-byte as before.
+                if let Some(entity) = s.get(i + 1..semi) {
+                    let decoded = match entity {
+                        "amp" => Some('&'),
+                        "lt" => Some('<'),
+                        "gt" => Some('>'),
+                        "quot" => Some('"'),
+                        "apos" => Some('\''),
+                        e if e.starts_with("#x") || e.starts_with("#X") => e
+                            .get(2..)
+                            .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+                            .and_then(char::from_u32),
+                        e if e.starts_with('#') => e
+                            .get(1..)
+                            .and_then(|dec| dec.parse::<u32>().ok())
+                            .and_then(char::from_u32),
+                        _ => None,
+                    };
+                    if let Some(decoded_ch) = decoded {
+                        out.push(decoded_ch);
+                        i = semi + 1;
+                        continue;
                     }
-                    e if e.starts_with('#') => e[1..].parse::<u32>().ok().and_then(char::from_u32),
-                    _ => None,
-                };
-                if let Some(ch) = decoded {
-                    out.push(ch);
-                    i += semi + 1;
-                    continue;
                 }
             }
         }
-        let ch = s[i..].chars().next().unwrap();
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -620,4 +627,84 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn test_unicode_boundary_plist_entities_and_multibyte_tags() {
+        assert_eq!(unescape_xml("&amp;&lt;&gt;&quot;&apos;"), "&<>\"'");
+        assert_eq!(unescape_xml("&#x282E2;&#39321;&#x0301;"), "𨋢香\u{0301}");
+        assert_eq!(unescape_xml("&香;&😀;&#x;&#xD800;&#x110000;&"), "&香;&😀;&#x;&#xD800;&#x110000;&");
+        assert_eq!(unescape_xml("香&𨋢;港&amp;😀"), "香&𨋢;港&😀");
+        assert_eq!(unescape_xml(""), "");
+        assert_eq!(unescape_xml("&"), "&");
+
+        let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<plist version=\"1.0\">\n\
+<dict>\n\
+  <key>香😀𨋢</key><string>A &amp; B &#x282E2; e&#x0301; 香&lt;港&gt;😀</string>\n\
+  <key>Mixed</key><string>香ABC港</string>\n\
+  <key>CDATA</key><string><![CDATA[香<&𨋢>😀]]></string>\n\
+  <key>Comment</key><string>前<!-- 香😀 -->後</string>\n\
+  <key>Empty</key><string/>\n\
+  <key>Max</key><string>香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香香</string>\n\
+</dict></plist>";
+        let parsed = parse_plist_str(xml).expect("multibyte plist parses");
+        assert_eq!(
+            parsed.get_str("香😀𨋢"),
+            Some("A & B 𨋢 e\u{0301} 香<港>😀")
+        );
+        assert_eq!(parsed.get_str("Mixed"), Some("香ABC港"));
+        assert_eq!(parsed.get_str("CDATA"), Some("香<&𨋢>😀"));
+        assert_eq!(parsed.get_str("Comment"), Some("前後"));
+        assert_eq!(parsed.get_str("Empty"), Some(""));
+        assert!(parsed.get_str("Max").map_or(false, |v| v.chars().count() == 1024));
+
+        let bom_xml = "\u{FEFF}<plist version=\"1.0\"><dict><key>𨋢</key><string>😀</string></dict></plist>";
+        assert_eq!(
+            parse_plist_str(bom_xml).ok().and_then(|p| p.get_str("𨋢").map(str::to_string)),
+            Some("😀".to_string())
+        );
+    }
+
+    #[test]
+    fn test_unicode_boundary_plist_malformed_and_truncated_never_panic() {
+        let cases = [
+            "",
+            "&",
+            "<",
+            "<plist",
+            "<plist><dict><key>香",
+            "<string>&#x;</string>",
+            "<string>&#xD800;</string>",
+            "<string>&#x110000;</string>",
+            "<string>&#999999999999999999999;</string>",
+            "<string>&𨋢;</string>",
+            "<string>&😀",
+            "<string>香😀𨋢",
+            "<string><!-- 香😀",
+            "<string><![CDATA[香𨋢😀",
+            "<string><",
+            "<string><香😀></string>",
+            "<plist><dict><key>😀</key></dict></plist>",
+            "<plist><dict><key>香😀𨋢</key><string>e\u{0301}&amp;香</string>",
+            "<plist><dict><key>",
+            "</plist>",
+            "<plist/>",
+            "<dict/>",
+            "<array><string>😀</string></array>",
+            "<string/></plist>",
+            "<?xml",
+            "<!-- 香😀",
+            "<!DOCTYPE 香😀",
+            "<string>&#x282E2;",
+            "<string>香&#x282E2;😀</string><!--",
+        ];
+        for case in cases {
+            let _ = parse_plist_str(case);
+        }
+        // A truncated input must return an error, not panic or hang.
+        assert!(parse_plist_str("<plist><dict><key>香😀").is_err());
+        assert!(parse_plist_str("<string><![CDATA[香😀").is_err());
+        assert!(parse_plist_str("<string><!-- 香😀").is_err());
+    }
+
 }

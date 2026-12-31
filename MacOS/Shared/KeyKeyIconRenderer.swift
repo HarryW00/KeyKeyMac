@@ -294,10 +294,20 @@ public enum KeyKeyIconRenderer {
               let tiffData = NSBitmapImageRep.tiffRepresentationOfImageReps(in: [rep1x, rep2x], using: .lzw, factor: 0) else {
             return false
         }
+        let tmpURL = outputURL.deletingLastPathComponent()
+            .appendingPathComponent(".\(outputURL.lastPathComponent).\(UUID().uuidString).tmp")
+        guard FileManager.default.createFile(atPath: tmpURL.path, contents: tiffData) else {
+            return false
+        }
         do {
-            try tiffData.write(to: outputURL, options: .atomic)
+            if FileManager.default.fileExists(atPath: outputURL.path) {
+                _ = try FileManager.default.replaceItemAt(outputURL, withItemAt: tmpURL)
+            } else {
+                try FileManager.default.moveItem(at: tmpURL, to: outputURL)
+            }
             return true
         } catch {
+            try? FileManager.default.removeItem(at: tmpURL)
             return false
         }
     }

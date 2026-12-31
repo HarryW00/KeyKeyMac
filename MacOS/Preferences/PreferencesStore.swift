@@ -196,7 +196,7 @@ public final class PreferencesStore: ObservableObject {
     private var suppressDirty = false
     private var pendingViewActions: [@MainActor (PreferencesStore) -> Void] = []
     private var isViewActionFlushScheduled = false
-    private var updateTask: Task<Void, Never>?
+    private let updateCoordinator = KeyKeyUpdateCoordinator()
 
     public init(userDir: String? = nil, dataDir: String? = nil) {
         self.userDir = KeyKeyPlistStore.resolveUserConfigDir(overrideDir: userDir)
@@ -1245,37 +1245,29 @@ public final class PreferencesStore: ObservableObject {
     }
 
     public func triggerManualUpdateCheck() {
-        updateTask?.cancel()
-        updateStatus = .checking
-        updateTask = Task {
-            let res = await KeyKeyUpdateChecker.checkLatestRelease()
-            if !Task.isCancelled {
-                self.updateStatus = res
-            }
+        updateCoordinator.startCheck { [weak self] status in
+            self?.updateStatus = status
         }
     }
 
     public func cancelUpdateOperation() {
-        updateTask?.cancel()
-        updateTask = nil
-        updateStatus = .idle
+        updateStatus = updateCoordinator.cancel()
     }
 
-    public func downloadAndInstallVerifiedUpdate(pkgURL: String, sumsURL: String, assetName: String) {
-        updateTask?.cancel()
-        updateStatus = .downloading(progress: 0.3)
-        updateTask = Task {
-            let res = await KeyKeyUpdateChecker.downloadAndVerifyInstaller(
-                pkgURLString: pkgURL,
-                sumsURLString: sumsURL,
-                assetName: assetName
-            )
-            if !Task.isCancelled {
-                self.updateStatus = res
-                if case .verifiedReady(let installerURL, _) = res {
-                    NSWorkspace.shared.open(installerURL)
-                }
-            }
+    public func downloadAndVerifyUpdate(_ candidate: KeyKeyReleaseCandidate) {
+        updateCoordinator.startDownload(candidate: candidate) { [weak self] status in
+            self?.updateStatus = status
         }
+    }
+
+    /// Explicit user action only. Never called automatically after verification.
+    public func openVerifiedInstaller() {
+        if let failureStatus = updateCoordinator.openVerifiedInstaller() {
+            updateStatus = failureStatus
+        }
+    }
+
+    public func discardVerifiedInstaller() {
+        updateStatus = updateCoordinator.cancel()
     }
 }

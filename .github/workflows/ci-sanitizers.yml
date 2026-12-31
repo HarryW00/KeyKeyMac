@@ -1,0 +1,38 @@
+name: Scheduled Sanitizers
+
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tsan:
+    name: ThreadSanitizer (Rust engine, scheduled)
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run ThreadSanitizer gate with pinned nightly
+        run: |
+          chmod +x Tools/run-sanitizer-tests.sh Tools/run-c-abi-tests.sh
+          ./Tools/run-sanitizer-tests.sh tsan
+
+  swift-clang-sanitizers:
+    name: Swift/Clang ASan/UBSan smoke (scheduled triage)
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run bounded Swift sanitizer smoke
+        run: |
+          chmod +x Tools/run-sanitizer-tests.sh
+          ./Tools/run-sanitizer-tests.sh swift

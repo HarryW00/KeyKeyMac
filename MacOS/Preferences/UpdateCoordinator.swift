@@ -1,0 +1,117 @@
+import Foundation
+import AppKit
+
+// MARK: - Explicit User-Initiated Update Coordinator (Preferences App ONLY)
+
+/// Owns the single in-flight updater task, generation tracking, and the last verified
+/// staged installer. Staging cleanup is fail-closed: cancelling, starting a new check
+/// or download, or a failed explicit open removes app-owned staged artifacts.
+@MainActor
+public final class KeyKeyUpdateCoordinator {
+    private let transport: KeyKeyHTTPTransport
+    private let opener: (URL) -> Bool
+
+    private var task: Task<Void, Never>?
+    private var generation: UInt64 = 0
+    private var lastVerified: (url: URL, assetName: String, sha256: String)?
+
+    public init(
+        transport: KeyKeyHTTPTransport = KeyKeyURLSessionTransport(),
+        opener: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    ) {
+        self.transport = transport
+        self.opener = opener
+    }
+
+    public func startCheck(onUpdate: @escaping (KeyKeyUpdateStatus) -> Void) {
+        task?.cancel()
+        task = nil
+        generation &+= 1
+        let gen = generation
+        clearLastVerified()
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories()
+        onUpdate(.checking)
+
+        let transport = self.transport
+        task = Task { [weak self] in
+            let result = await KeyKeyUpdateChecker.checkLatestRelease(transport: transport)
+            guard let self = self else { return }
+            guard !Task.isCancelled, self.generation == gen else { return }
+            self.clearLastVerified()
+            self.task = nil
+            onUpdate(result)
+        }
+    }
+
+    public func startDownload(
+        candidate: KeyKeyReleaseCandidate,
+        onUpdate: @escaping (KeyKeyUpdateStatus) -> Void
+    ) {
+        task?.cancel()
+        task = nil
+        generation &+= 1
+        let gen = generation
+        clearLastVerified()
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories()
+        onUpdate(.downloading(progress: 0.3))
+
+        let transport = self.transport
+        task = Task { [weak self] in
+            let result = await KeyKeyUpdateChecker.downloadAndVerifyInstaller(
+                candidate: candidate,
+                transport: transport
+            )
+            guard let self = self else { return }
+            guard !Task.isCancelled, self.generation == gen else { return }
+            self.task = nil
+            switch result {
+            case .verifiedReady(let url, let assetName, let sha256):
+                self.lastVerified = (url, assetName, sha256)
+            default:
+                self.clearLastVerified()
+            }
+            onUpdate(result)
+        }
+    }
+
+    /// Cancels any in-flight work, removes staged artifacts, and returns `.idle`.
+    public func cancel() -> KeyKeyUpdateStatus {
+        task?.cancel()
+        task = nil
+        generation &+= 1
+        clearLastVerified()
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories()
+        return .idle
+    }
+
+    /// Explicit "Open Installer" action. Calls the opener at most once per invocation.
+    /// Returns `nil` on success (the verified status remains unchanged) or a
+    /// `.failed(.launchFailed(...))` status after cleaning up the staged installer.
+    public func openVerifiedInstaller() -> KeyKeyUpdateStatus? {
+        guard let verified = lastVerified else { return nil }
+        if opener(verified.url) {
+            return nil
+        }
+        clearLastVerified()
+        return .failed(.launchFailed("Could not open the verified installer."))
+    }
+
+    public func discardVerifiedInstaller() {
+        clearLastVerified()
+    }
+
+    public func cleanupStaging() {
+        task?.cancel()
+        task = nil
+        generation &+= 1
+        clearLastVerified()
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories()
+    }
+
+    private func clearLastVerified() {
+        if let verified = lastVerified {
+            KeyKeyUpdateChecker.cleanupStagingDirectory(containing: verified.url)
+            lastVerified = nil
+        }
+    }
+}

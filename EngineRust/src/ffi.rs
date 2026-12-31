@@ -5,9 +5,11 @@
 //! never unwinds across the C/TSF boundary. Variable-length results are passed as
 //! deterministic little-endian byte buffers (`KkBytes`) freed via `kk_bytes_free`.
 
+use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::slice;
+use std::sync::{Mutex, OnceLock};
 
 use crate::engine::{AppearanceSettings, EngineRuntime, EngineSession, StepSnapshot};
 use crate::mandarin::{BopomofoReadingBuffer, KeyboardLayout};
@@ -22,6 +24,41 @@ pub struct KkBytes {
     pub cap: usize,
 }
 
+/// Process-wide registry of live `KkBytes` heap allocations handed out by
+/// [`KkBytes::from_vec`], keyed by `(ptr, len, cap)`.
+///
+/// `kk_bytes_free` only reconstructs and drops a `Vec` when the exact triple is
+/// present in this registry, so null/zero/len>cap/caller-owned/already-freed
+/// structs become safe no-ops without changing the `KkBytes` C ABI layout.
+///
+/// ABA caveat: records are raw `(ptr, len, cap)` triples with no allocation
+/// generation. If a freed allocation's address range is reused by a later
+/// allocation with an identical `(ptr, len, cap)`, a stale duplicate struct
+/// could match the new record. Callers must therefore still honor single-free
+/// ownership semantics; the registry only prevents structural and immediate
+/// repeated frees from touching memory.
+fn live_buffer_registry() -> &'static Mutex<HashSet<(usize, usize, usize)>> {
+    static LIVE: OnceLock<Mutex<HashSet<(usize, usize, usize)>>> = OnceLock::new();
+    LIVE.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn register_live_allocation(ptr: *mut u8, len: usize, cap: usize) {
+    if ptr.is_null() || cap == 0 || len > cap {
+        return;
+    }
+    let mut live = live_buffer_registry()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    live.insert((ptr as usize, len, cap));
+}
+
+fn take_live_allocation(ptr: usize, len: usize, cap: usize) -> bool {
+    let mut live = live_buffer_registry()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    live.remove(&(ptr, len, cap))
+}
+
 impl KkBytes {
     fn empty() -> Self {
         Self {
@@ -32,11 +69,11 @@ impl KkBytes {
     }
 
     fn from_vec(mut v: Vec<u8>) -> Self {
-        let out = Self {
-            ptr: v.as_mut_ptr(),
-            len: v.len(),
-            cap: v.capacity(),
-        };
+        let ptr = v.as_mut_ptr();
+        let len = v.len();
+        let cap = v.capacity();
+        register_live_allocation(ptr, len, cap);
+        let out = Self { ptr, len, cap };
         std::mem::forget(v);
         out
     }
@@ -157,11 +194,16 @@ fn encode_snapshot(s: &StepSnapshot) -> Vec<u8> {
 #[no_mangle]
 pub extern "C" fn kk_bytes_free(buf: KkBytes) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        if !buf.ptr.is_null()
-            && buf.cap > 0
-            && buf.len <= buf.cap
-            && buf.cap <= (isize::MAX as usize)
+        if buf.ptr.is_null()
+            || buf.cap == 0
+            || buf.len > buf.cap
+            || buf.cap > (isize::MAX as usize)
         {
+            return;
+        }
+        // Remove the exact live record under the registry lock, then drop the
+        // reconstructed Vec only after the lock guard has been released.
+        if take_live_allocation(buf.ptr as usize, buf.len, buf.cap) {
             unsafe {
                 drop(Vec::from_raw_parts(buf.ptr, buf.len, buf.cap));
             }

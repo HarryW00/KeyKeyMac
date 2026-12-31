@@ -3,6 +3,22 @@
 本版本以繁體中文與英文雙語發佈版本說明。
 KeyKey for macOS publishes bilingual Traditional Chinese and English release notes.
 
+### 簽署狀態與信任模型 / Signing Status & Trust Model
+
+> **本版本為未簽署／未公證（ad-hoc 簽署）。** 本次發佈的 `.pkg` 與 `.dmg` 沒有 Apple Developer ID 簽署，亦未經 Apple 公證；Apple 並未驗證此版本，macOS Gatekeeper 會顯示警告，屬預期行為。信任錨點是官方原始碼儲存庫加上您獨立核對的 SHA-256。
+>
+> **This release is UNSIGNED and NOT NOTARIZED (ad-hoc signed).** These published `.pkg` and `.dmg` artifacts carry no Apple Developer ID signature and have not been notarized by Apple; Apple has not validated this build, and a macOS Gatekeeper warning is expected. The trust anchor is the official source repository plus a SHA-256 you verify independently.
+
+- **安裝前請先獨立核對 / Verify independently before installing：**
+  ```bash
+  cd ~/Downloads
+  curl -fsSLO "https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/SHA256SUMS.txt"
+  shasum -a 256 -c SHA256SUMS.txt
+  ```
+  摘要相符才可安裝；**摘要不符即不要安裝**，請重新由官方儲存庫下載並重新核對。**只在核對 `SHA256SUMS.txt` 之後**，才可按右鍵「打開」或在「系統設定 → 隱私權與安全性」點按「強制打開」；請勿全域停用 Gatekeeper。完整的信任模型、更新程式驗證界線與 Gatekeeper 指引見 [`README.md`](README.md)（English: [`README.en.md`](README.en.md)）。
+- **繁體中文摘要 / English summary：** A matching SHA-256 digest means the download is verified. **Do not install on mismatch** — delete the file, re-download from the official repository, and verify again. Only after verifying `SHA256SUMS.txt` should you right-click → Open or use System Settings → Privacy & Security → Open Anyway; do not disable Gatekeeper globally. See [`README.en.md`](README.en.md) for the full trust model, updater verification limits, and Gatekeeper guidance.
+- **發佈提示由實際建置模式產生 / Generated status notice：** 公開發佈的版本說明以本檔案（人工整理的 `ReleaseNotes.md`）為唯一來源，發佈工作流程會依 `dist/SIGNING_MODE` 記錄的實際建置模式在最前面加上雙語簽署狀態提示（未簽署為 `UNSIGNED`；未來簽署版本為 `SIGNED`／已使用 Apple Developer ID 簽署並公證），並可附加自動產生的版本比較頁尾；因此未來簽署版本不會沿用過時的未簽署警告。
+
 ### 繁體中文
 
 - **修正 `混合輸入（倉頡＋粵語＋英譯）` 精確字碼後之倉頡字首延伸候選（解決 KeyKeyMac #6，同步上游 KeyKeyWin v1.1.3）：**
