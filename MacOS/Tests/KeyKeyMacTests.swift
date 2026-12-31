@@ -1888,8 +1888,11 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
         expect(fbCtrl.panelStyleMask.contains(.nonactivatingPanel)
             && fbCtrl.panelStyleMask.isDisjoint(with: [.titled, .closable, .miniaturizable, .resizable])
             && !fbCtrl.panelHidesOnDeactivate
-            && fbCtrl.panelCollectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]),
-               "S12: FloatingBarController NSPanel enforces .nonactivatingPanel with no title/close/miniaturize/resize decorations, hidesOnDeactivate=false, and all-Spaces/stationary/ignoresCycle flags")
+            && fbCtrl.panelCollectionBehavior == KeyKeyPanelSpacePolicy.persistentOverlayCollectionBehavior
+            && fbCtrl.panelCollectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient])
+            && !fbCtrl.panelCollectionBehavior.contains(.stationary)
+            && !fbCtrl.panelCollectionBehavior.contains(.moveToActiveSpace),
+               "S12: FloatingBarController NSPanel enforces .nonactivatingPanel with no title/close/miniaturize/resize decorations, hidesOnDeactivate=false, and persistent all-Spaces/fullScreenAuxiliary/ignoresCycle/transient flags without .stationary or conflicting .moveToActiveSpace")
         expect(fbCtrl.panelLevel == .statusBar,
                "S12: FloatingBarController NSPanel preserves .statusBar level (\(fbCtrl.panelLevel.rawValue) == \(NSWindow.Level.statusBar.rawValue)) after isFloatingPanel=true")
 
@@ -5192,6 +5195,146 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                        && rrrEnter.committedText == "rrr" && rrrSpace.committedText == "品"
                        && rshOK && tlwOrderOK && tlwBigramGuardOK && butOK && abcOK,
                        "S13u: v1.1.3 (#6) BlendedMixed Layer 3.5 cooked-KLM rrr (topTail=\(rrrTopAndTailOK), all9=\(rrrAllPresent), zoAnn=\(rrrZoAnnOK), ent='\(rrrEnter.committedText)', sp='\(rrrSpace.committedText)'), rsh=\(rshOK), tlw (order=\(tlwOrderOK), bgGuard=\(tlwBigramGuardOK)), but (ok=\(butOK), cjCount=\(butCjCount)), abc (cjCount=\(abcCjCount))")
+            }
+
+            // S13v: Issue #12 macOS Spaces/Desktop panel-following invariants across all 6 IME NSPanels
+            do {
+                var appSpace = KeyKeyAppearanceSettings()
+                appSpace.showFloatingBar = true
+                appSpace.showNotifyWindow = true
+                appSpace.useFloatingInputBuffer = true
+                appSpace.candidateFontSize = 15
+
+                // 1. FloatingBarPanel (persistent overlay)
+                let fbSpace = KeyKeyFloatingBarController()
+                fbSpace.update(state: KeyKeyFloatingBarState(
+                    imId: "SmartCantonese",
+                    imName: "智慧粵語",
+                    isAlphanumeric: false,
+                    isFullWidth: false,
+                    isSimplified: false,
+                    appearance: appSpace
+                ))
+                let fbBeh = fbSpace.panelCollectionBehavior
+                let fbOK = fbSpace.isVisible
+                    && !fbSpace.panelHidesOnDeactivate
+                    && fbSpace.panelLevel == .statusBar
+                    && fbBeh == KeyKeyPanelSpacePolicy.persistentOverlayCollectionBehavior
+                    && fbBeh.contains(.canJoinAllSpaces)
+                    && fbBeh.contains(.fullScreenAuxiliary)
+                    && fbBeh.contains(.ignoresCycle)
+                    && fbBeh.contains(.transient)
+                    && !fbBeh.contains(.stationary)
+                    && !fbBeh.contains(.moveToActiveSpace)
+
+                // 2. CandidatePanel (transient caret popup)
+                let candSpace = KeyKeyCandidatePanelController()
+                var candSnap = KeyKeyStepSnapshot()
+                candSnap.candidateVisible = true
+                candSnap.candidates = ["香", "港"]
+                candSnap.selectionKeys = ["1", "2"]
+                candSpace.update(snapshot: candSnap, appearance: appSpace, caretRect: NSRect(x: 240, y: 360, width: 2, height: 18))
+
+                // 3. FloatingInputBufferPanel (transient caret popup)
+                let bufSpace = KeyKeyFloatingInputBufferController()
+                var bufSnap = KeyKeyStepSnapshot()
+                bufSnap.composingText = "heung"
+                bufSnap.cursorIndexUtf16 = 5
+                _ = bufSpace.update(snapshot: bufSnap, appearance: appSpace, caretRect: NSRect(x: 240, y: 360, width: 2, height: 18))
+
+                // 4. ToolTipAndToastPanel (both reverse-lookup tooltip & status toast)
+                let tipSpace = KeyKeyToolTipAndToastController()
+                tipSpace.showToolTip(text: "粵拼反查 香: hoeng1", caretRect: NSRect(x: 240, y: 360, width: 2, height: 18), appearance: appSpace)
+                tipSpace.showStatusToast(text: "中文", caretRect: NSRect(x: 240, y: 360, width: 2, height: 18), appearance: appSpace)
+
+                // 5. SymbolPanel (auxiliary transient popup)
+                let symSpace = KeyKeySymbolPanelController()
+                symSpace.show(
+                    categories: [KeyKeySymbolCategory(name: "Test", isButtonList: true, items: ["「", "」"], labels: ["「", "」"])],
+                    appearance: appSpace,
+                    caretRect: NSRect(x: 240, y: 360, width: 2, height: 18)
+                )
+
+                // 6. PunctuationKeyboardPanel (auxiliary transient popup)
+                let kbdSpace = KeyKeyPunctuationKeyboardController()
+                kbdSpace.toggle(appearance: appSpace, caretRect: NSRect(x: 240, y: 360, width: 2, height: 18))
+
+                func isValidTransientPopup(_ beh: NSWindow.CollectionBehavior, level: NSWindow.Level, hides: Bool) -> Bool {
+                    return !hides
+                        && level == .popUpMenu
+                        && beh == KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior
+                        && beh.contains(.moveToActiveSpace)
+                        && beh.contains(.fullScreenAuxiliary)
+                        && beh.contains(.ignoresCycle)
+                        && beh.contains(.transient)
+                        && !beh.contains(.stationary)
+                        && !beh.contains(.canJoinAllSpaces)
+                }
+
+                let candOK = candSpace.isVisible && isValidTransientPopup(candSpace.panelCollectionBehavior, level: candSpace.panelLevel, hides: candSpace.panelHidesOnDeactivate)
+                let bufOK = bufSpace.isVisible && isValidTransientPopup(bufSpace.panelCollectionBehavior, level: bufSpace.panelLevel, hides: bufSpace.panelHidesOnDeactivate)
+                let tipOK = tipSpace.isToolTipVisible && isValidTransientPopup(tipSpace.toolTipCollectionBehavior, level: tipSpace.toolTipLevel, hides: tipSpace.toolTipHidesOnDeactivate)
+                let toastOK = tipSpace.isToastVisible && isValidTransientPopup(tipSpace.toastCollectionBehavior, level: tipSpace.toastLevel, hides: tipSpace.toastHidesOnDeactivate)
+                let symOK = symSpace.isVisible && isValidTransientPopup(symSpace.panelCollectionBehavior, level: symSpace.panelLevel, hides: symSpace.panelHidesOnDeactivate)
+                let kbdOK = kbdSpace.isVisible && isValidTransientPopup(kbdSpace.panelCollectionBehavior, level: kbdSpace.panelLevel, hides: kbdSpace.panelHidesOnDeactivate)
+
+                // Re-assertion on Space switch keeps every visible panel alive and preserves behavior
+                fbSpace.reassertOnActiveSpace(forceReattach: true)
+                candSpace.reassertOnActiveSpace(forceReattach: true)
+                bufSpace.reassertOnActiveSpace(forceReattach: true)
+                tipSpace.reassertOnActiveSpace(forceReattach: true)
+                symSpace.reassertOnActiveSpace(forceReattach: true)
+                kbdSpace.reassertOnActiveSpace(forceReattach: true)
+                let reassertAllVisibleOK = fbSpace.isVisible && candSpace.isVisible && bufSpace.isVisible
+                    && tipSpace.isToolTipVisible && tipSpace.isToastVisible && symSpace.isVisible && kbdSpace.isVisible
+
+                fbSpace.hide()
+                candSpace.hide()
+                bufSpace.hide()
+                tipSpace.dismissAll()
+                symSpace.hide()
+                kbdSpace.hide()
+
+                // Multi-display Spaces positioning: default follows Display 2; valid custom stays on Display 1; disconnected custom clamps to Display 1
+                let disp1 = NSRect(x: 0, y: 0, width: 1440, height: 900)
+                let disp2 = NSRect(x: 1440, y: 0, width: 1920, height: 1080)
+                let barSz = NSSize(width: 280, height: 32)
+                let initDefault = KeyKeyFloatingBarController.resolveOrigin(
+                    size: barSz, currentOrigin: .zero, hasPositioned: false, hasCustomPosition: false,
+                    savedPosX: -1, savedPosY: -1, preferredScreen: disp1, connectedVisibleFrames: [disp1, disp2]
+                )
+                let movedToDisp2 = KeyKeyFloatingBarController.resolveOrigin(
+                    size: barSz, currentOrigin: initDefault.origin, hasPositioned: true, hasCustomPosition: initDefault.isCustom,
+                    savedPosX: -1, savedPosY: -1, preferredScreen: disp2, connectedVisibleFrames: [disp1, disp2]
+                )
+                let keptCustomOnDisp1 = KeyKeyFloatingBarController.resolveOrigin(
+                    size: barSz, currentOrigin: NSPoint(x: 200, y: 200), hasPositioned: true, hasCustomPosition: true,
+                    savedPosX: 200, savedPosY: 200, preferredScreen: disp2, connectedVisibleFrames: [disp1, disp2]
+                )
+                let clampedDisconnected = KeyKeyFloatingBarController.resolveOrigin(
+                    size: barSz, currentOrigin: NSPoint(x: 2600, y: 400), hasPositioned: true, hasCustomPosition: true,
+                    savedPosX: 2600, savedPosY: 400, preferredScreen: disp1, connectedVisibleFrames: [disp1]
+                )
+                let multiDispOK = !initDefault.isCustom && !movedToDisp2.isCustom
+                    && disp2.contains(NSRect(origin: movedToDisp2.origin, size: barSz))
+                    && keptCustomOnDisp1.isCustom && keptCustomOnDisp1.origin == NSPoint(x: 200, y: 200)
+                    && clampedDisconnected.isCustom && disp1.contains(NSRect(origin: clampedDisconnected.origin, size: barSz))
+
+                // Source-level contract checks: AppDelegate observes activeSpaceDidChangeNotification & screen changes, and removes them on terminate; deactivateServer resets stale caret rect
+                let repoRoot12 = URL(fileURLWithPath: #filePath)
+                    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                let appDelSrc12 = (try? String(contentsOf: repoRoot12.appendingPathComponent("MacOS/IME/AppDelegate.swift"), encoding: .utf8)) ?? ""
+                let ctrlSrc12 = (try? String(contentsOf: repoRoot12.appendingPathComponent("MacOS/IME/KeyKeyInputController.swift"), encoding: .utf8)) ?? ""
+                let observersOK = appDelSrc12.contains("NSWorkspace.activeSpaceDidChangeNotification")
+                    && appDelSrc12.contains("NSApplication.didChangeScreenParametersNotification")
+                    && appDelSrc12.contains("NSWorkspace.shared.notificationCenter.removeObserver(self)")
+                    && appDelSrc12.contains("reassertVisiblePanelsForActiveSpace")
+                    && ctrlSrc12.contains("hasValidCaretRect = false")
+                    && ctrlSrc12.contains("lastCaretRect = .zero")
+
+                expect(fbOK && candOK && bufOK && tipOK && toastOK && symOK && kbdOK
+                       && reassertAllVisibleOK && multiDispOK && observersOK,
+                       "S13v: Issue #12 6-panel Spaces policy (fb=\(fbOK), cand=\(candOK), buf=\(bufOK), tip=\(tipOK), toast=\(toastOK), sym=\(symOK), kbd=\(kbdOK), reassert=\(reassertAllVisibleOK), multiDisp=\(multiDispOK), observers=\(observersOK))")
             }
 
             // Restore test config

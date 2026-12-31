@@ -338,6 +338,7 @@ public final class KeyKeyAppDelegate: NSObject, NSApplicationDelegate {
     private var globalMouseMonitor: Any?
     private var wasKeyKeyEnabled: Bool = false
     private var selectionChangeGeneration: UInt64 = 0
+    private var spaceChangeGeneration: UInt64 = 0
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         // Accessory policy allows non-activating NSPanel overlays (Floating Bar, Candidate Window,
@@ -390,6 +391,18 @@ public final class KeyKeyAppDelegate: NSObject, NSApplicationDelegate {
             name: KeyKeyTISInputSources.selectInputSourceNotificationName,
             object: nil
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleActiveSpaceDidChange(_:)),
+            name: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleScreenParametersChanged(_:)),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
         wasKeyKeyEnabled = isKeyKeyEnabledInputSource()
 
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(
@@ -425,6 +438,8 @@ public final class KeyKeyAppDelegate: NSObject, NSApplicationDelegate {
         }
         idleSession?.deactivate()
         DistributedNotificationCenter.default().removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
     }
 
     public func isKeyKeySelectedInputSource() -> Bool {
@@ -453,7 +468,7 @@ public final class KeyKeyAppDelegate: NSObject, NSApplicationDelegate {
         punctuationKeyboard.hide()
     }
 
-    public func refreshFloatingBar() {
+    public func refreshFloatingBar(preferredScreenFrame: NSRect? = nil) {
         if let ctrl = activeController {
             ctrl.refreshFloatingBar()
             return
@@ -468,7 +483,57 @@ public final class KeyKeyAppDelegate: NSObject, NSApplicationDelegate {
             isSimplified: s.runtime.isSimplifiedChineseEnabled(),
             appearance: s.runtime.appearanceSettings
         )
-        floatingBar.update(state: state)
+        floatingBar.update(state: state, preferredScreenFrame: preferredScreenFrame)
+    }
+
+    /// Re-attaches all visible IME `NSPanel` windows onto the currently active macOS Desktop/Space
+    /// (Issue #12) and reconciles screen bounds across multi-display Spaces.
+    public func reassertVisiblePanelsForActiveSpace(
+        forceReattach: Bool = true,
+        preferredScreenFrame: NSRect? = nil
+    ) {
+        let shouldShow = (activeController != nil) || isKeyKeySelectedInputSource()
+        guard shouldShow else {
+            hideAllPanels()
+            return
+        }
+        let targetScreen = preferredScreenFrame
+            ?? activeController?.activeScreenVisibleFrame()
+            ?? KeyKeyPanelPositioning.screenFrame(containing: NSEvent.mouseLocation)
+
+        if floatingBar.isVisible {
+            floatingBar.reassertOnActiveSpace(
+                preferredScreenFrame: targetScreen,
+                forceReattach: forceReattach
+            )
+        } else {
+            refreshFloatingBar(preferredScreenFrame: targetScreen)
+        }
+        candidatePanel.reassertOnActiveSpace(forceReattach: forceReattach)
+        floatingInputBuffer.reassertOnActiveSpace(forceReattach: forceReattach)
+        toolTipAndToast.reassertOnActiveSpace(forceReattach: forceReattach)
+        symbolPanel.reassertOnActiveSpace(forceReattach: forceReattach)
+        punctuationKeyboard.reassertOnActiveSpace(forceReattach: forceReattach)
+    }
+
+    @objc private func handleActiveSpaceDidChange(_ note: Notification) {
+        spaceChangeGeneration &+= 1
+        let gen = spaceChangeGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.spaceChangeGeneration == gen else { return }
+            self.reassertVisiblePanelsForActiveSpace(forceReattach: true)
+        }
+        // Re-assert once more after macOS Spaces/Mission Control slide animation settles.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self = self, self.spaceChangeGeneration == gen else { return }
+            self.reassertVisiblePanelsForActiveSpace(forceReattach: true)
+        }
+    }
+
+    @objc private func handleScreenParametersChanged(_ note: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            self?.reassertVisiblePanelsForActiveSpace(forceReattach: false)
+        }
     }
 
     /// Defers hiding persistent panels briefly so app-to-app focus switches stay flicker-free.

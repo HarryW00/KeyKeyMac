@@ -1,3 +1,24 @@
+## Unreleased
+
+### 繁體中文
+
+- **修正切換 macOS 桌面（Spaces）時浮動狀態列與候選窗滯留於原本桌面之問題（解決 KeyKeyMac #12）：**
+  - 統一全部 6 個輸入法浮動視窗（浮動狀態列、候選字窗、浮動組字欄、反查／提示氣泡、符號表、標點符號鍵盤）的 `KeyKeyPanelSpacePolicy`：移除會令面板固定於單一桌面的 `.stationary` 旗標並改用 `.transient`；浮動狀態列維持 `.canJoinAllSpaces` 跨桌面顯示，而候選字窗等暫態彈窗改用 `.moveToActiveSpace`（嚴格避免與 `.canJoinAllSpaces` 同時設定），並將符號表與標點鍵盤提升至 `.popUpMenu` 層級。
+  - 於 `KeyKeyAppDelegate` 監聽 `NSWorkspace.activeSpaceDidChangeNotification` 與螢幕組態變更通知，在切換桌面後主動將可見面板重新掛載至目前使用中的桌面與顯示器，同時於 `deactivateServer` 清除舊桌面的游標位置快取，避免新桌面選字視窗偏移或消失。
+
+### English
+
+- **Fixed Floating Status Bar and Candidate Window Staying Stuck on the Original macOS Desktop/Space (Resolves KeyKeyMac #12):**
+  - Centralized Space policy across all 6 IME floating `NSPanel` windows (`FloatingBarPanel`, `CandidatePanel`, `FloatingInputBufferPanel`, `ToolTipAndToastPanel`, `SymbolPanel`, and `PunctuationKeyboardPanel`) via `KeyKeyPanelSpacePolicy`: replaced desktop-pinned `.stationary` with `.transient`, kept `.canJoinAllSpaces` on the persistent Floating Status Bar while switching on-demand caret/auxiliary popups to `.moveToActiveSpace` (never setting both mutually exclusive flags), and upgraded Symbol/Punctuation panels to `.popUpMenu` with `isFloatingPanel = true` and `canHide = false`.
+  - Added `NSWorkspace.activeSpaceDidChangeNotification` and screen-parameter observers in `KeyKeyAppDelegate` to re-attach visible panels to the active Space/display after Desktop transitions, and cleared stale `lastCaretRect` state in `KeyKeyInputController.deactivateServer(_:)`.
+
+### 特別鳴謝 / Community Credits
+
+- 感謝 **@jeungjeung** 回報 macOS 多桌面（Spaces）切換時浮動狀態列與選字視窗未跟隨的問題（[KeyKeyMac #12](https://github.com/keithligh/KeyKeyMac/issues/12)）。
+- Thanks to **@jeungjeung** for reporting the macOS multi-Desktop/Spaces tracking issue ([KeyKeyMac #12](https://github.com/keithligh/KeyKeyMac/issues/12)).
+
+---
+
 ## KeyKey for macOS v1.1.3
 
 本版本以繁體中文與英文雙語發佈版本說明。

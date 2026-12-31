@@ -293,6 +293,9 @@ public final class KeyKeyCandidatePanelController {
     internal var hostPanel: NSPanel? { panel }
     public var isVisible: Bool { panel?.isVisible ?? false }
     public var currentFrame: NSRect { panel?.frame ?? .zero }
+    public var panelCollectionBehavior: NSWindow.CollectionBehavior { panel?.collectionBehavior ?? [] }
+    public var panelLevel: NSWindow.Level { panel?.level ?? .normal }
+    public var panelHidesOnDeactivate: Bool { panel?.hidesOnDeactivate ?? true }
     public var currentCandidateFontPointSize: CGFloat { contentView?.candidateFontPointSize ?? 14 }
     public var currentCandidates: [String] { contentView?.snapshot.candidates ?? [] }
     public var currentDisplayedKeyLabels: [String] {
@@ -318,15 +321,14 @@ public final class KeyKeyCandidatePanelController {
             backing: .buffered,
             defer: false
         )
-        p.isFloatingPanel = true
-        p.level = .popUpMenu
-        p.becomesKeyOnlyIfNeeded = true
-        p.canHide = false
+        KeyKeyPanelSpacePolicy.configurePanel(
+            p,
+            level: .popUpMenu,
+            collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior
+        )
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
-        p.hidesOnDeactivate = false
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
         let view = CandidateContentView(frame: p.contentView?.bounds ?? .zero)
         view.autoresizingMask = [.width, .height]
@@ -351,7 +353,19 @@ public final class KeyKeyCandidatePanelController {
         let origin = KeyKeyPanelPositioning.anchorBelowOrAbove(panelSize: size, caretRect: caretRect, verticalGap: 6)
         panel.setFrame(NSRect(origin: origin, size: size), display: true)
         view.needsDisplay = true
-        panel.orderFrontRegardless()
+        KeyKeyPanelSpacePolicy.orderFrontOnActiveSpace(
+            panel,
+            collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior
+        )
+    }
+
+    public func reassertOnActiveSpace(forceReattach: Bool = true) {
+        guard let panel = panel, panel.isVisible else { return }
+        KeyKeyPanelSpacePolicy.orderFrontOnActiveSpace(
+            panel,
+            collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior,
+            forceReattach: forceReattach
+        )
     }
 
     public func hide() {
