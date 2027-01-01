@@ -28,6 +28,45 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   exit 0
 fi
 
+# Hermetic per-run root: unique temp/user/data/staging dirs + sanitized env.
+RUN_ROOT=""
+cleanup_run_root() {
+  local rc=$?
+  trap - EXIT INT TERM
+  if [[ -n "${RUN_ROOT:-}" && -d "$RUN_ROOT" ]]; then
+    if [[ "${KEYKEY_KEEP_TEST_TMP:-}" == "1" ]]; then
+      printf '[INFO] Kept test root: %s\n' "$RUN_ROOT"
+    else
+      rm -rf -- "$RUN_ROOT" 2>/dev/null || true
+    fi
+  fi
+  RUN_ROOT=""
+  return "$rc"
+}
+trap cleanup_run_root EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+HOST_TMPDIR="${TMPDIR:-/tmp}"
+RUN_ROOT="$(mktemp -d "$HOST_TMPDIR/kk-test-run.XXXXXX")"
+mkdir -p "$RUN_ROOT/tmp" "$RUN_ROOT/user" "$RUN_ROOT/data" "$RUN_ROOT/staging"
+chmod 700 "$RUN_ROOT" "$RUN_ROOT/tmp" "$RUN_ROOT/user" "$RUN_ROOT/data" "$RUN_ROOT/staging"
+export KEYKEY_TEST_ROOT="$RUN_ROOT"
+export TMPDIR="$RUN_ROOT/tmp"
+export KEYKEY_USER_DIR="$RUN_ROOT/user"
+export KEYKEY_DATA_DIR="$RUN_ROOT/data"
+export KEYKEY_UPDATE_STAGING_ROOT="$RUN_ROOT/staging"
+export TZ=UTC
+export LC_ALL=en_US.UTF-8
+export LANG=en_US.UTF-8
+unset KEYKEYWIN_USER_DIR KEYKEYWIN_DATA_DIR || true
+while IFS= read -r key; do
+  case "$key" in
+    KEYKEY_TEST_ROOT|KEYKEY_USER_DIR|KEYKEY_DATA_DIR|KEYKEY_UPDATE_STAGING_ROOT|KEYKEY_KEEP_TEST_TMP|KEYKEY_TIMEOUT_*|KEYKEY_TEST_TIMEOUT_SECONDS|KEYKEY_BUILD_TIMEOUT_SECONDS) ;;
+    *) unset "$key" ;;
+  esac
+done < <(compgen -e | grep '^KEYKEY' || true)
+
 SUITES=()
 while IFS= read -r suite; do
   [[ -n "$suite" ]] || continue

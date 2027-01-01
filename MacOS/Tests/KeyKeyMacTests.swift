@@ -228,12 +228,11 @@ private func runUnicodeBoundaryTests() {
     }
 }
 
-private func runAllTests(dataDir: String, appBundlePath: String?) {
+private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
+    KeyKeyTestIsolation.setEnvironmentOverridesIfNeeded()
     let fm = FileManager.default
-    let tempUser = fm.temporaryDirectory.appendingPathComponent("KeyKeyMacTests_\(ProcessInfo.processInfo.processIdentifier)").path
-    try? fm.removeItem(atPath: tempUser)
-    try? fm.createDirectory(atPath: tempUser, withIntermediateDirectories: true)
-    defer { try? fm.removeItem(atPath: tempUser) }
+    let tempUser = KeyKeyTestIsolation.makeDirectory(prefix: "KeyKeyMacTests")
+    defer { KeyKeyTestIsolation.remove(tempUser) }
 
     MainActor.assumeIsolated { runUpdaterTests() }
     runUnicodeBoundaryTests()
@@ -1024,9 +1023,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
         //     Cangjie/Quick modules to BIG5-HKSCS, backfills HKSCS/Plane-2 entries into Quick 3 without
         //     shifting classic slots (`hi #1 == 凡`), and honors explicit "" / "BIG-5" overrides.
         do {
-            let v27Dir = (NSTemporaryDirectory() as NSString).appendingPathComponent("kk_v1027_\(UUID().uuidString)")
-            try? fm.createDirectory(atPath: v27Dir, withIntermediateDirectories: true)
-            defer { try? fm.removeItem(atPath: v27Dir) }
+            let v27Dir = KeyKeyTestIsolation.makeDirectory(prefix: "kk_v1027")
+            defer { KeyKeyTestIsolation.remove(v27Dir) }
 
             let rt27 = KeyKeyRuntime(dataDir: dataDir, userDir: v27Dir, localeOverride: "zh_HK")
             expect(rt27.isInitialized, "S7: v1.0.27 isolated default-config runtime initialized")
@@ -1145,9 +1143,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                    && (trCapsSwitch?.ovModifiers ?? 0) & UInt32(KK_MOD_CAPSLOCK) == 0,
                    "S7: v1.0.28 MacKeyTranslator forwards .capsLock as KK_MOD_CAPSLOCK iff capsLockAlphanumeric == false")
 
-            let v28Dir = (NSTemporaryDirectory() as NSString).appendingPathComponent("kk_v1028_\(UUID().uuidString)")
-            try? fm.createDirectory(atPath: v28Dir, withIntermediateDirectories: true)
-            defer { try? fm.removeItem(atPath: v28Dir) }
+            let v28Dir = KeyKeyTestIsolation.makeDirectory(prefix: "kk_v1028")
+            defer { KeyKeyTestIsolation.remove(v28Dir) }
 
             // Seed General.plist (PrimaryInputMethod = Generic-cj-cin, OneKeyTriggerKey = "`")
             // and SmartCantonese.plist (RomanizationScheme = "Jyutping") BEFORE runtime init
@@ -1297,9 +1294,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
         //     rank classic Quick `z*` punctuation/symbols first under default BIG5-HKSCS AND explicit
         //     All-Unicode `""`, while keeping non-`z` Quick 5 queries (`pl`, `jt`) invariant.
         do {
-            let v30Dir = (NSTemporaryDirectory() as NSString).appendingPathComponent("kk_v1030_\(UUID().uuidString)")
-            try? fm.createDirectory(atPath: v30Dir, withIntermediateDirectories: true)
-            defer { try? fm.removeItem(atPath: v30Dir) }
+            let v30Dir = KeyKeyTestIsolation.makeDirectory(prefix: "kk_v1030")
+            defer { KeyKeyTestIsolation.remove(v30Dir) }
 
             let rt30 = KeyKeyRuntime(dataDir: dataDir, userDir: v30Dir, localeOverride: "zh_HK")
             expect(rt30.isInitialized, "S7: v1.0.30 isolated runtime initialized")
@@ -1730,9 +1726,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
         expect(KeyKeyPhraseBridge.getExclusionCount(dbPath: dbPath) == 0, "S10: Exclusion count == 0 after remove")
 
         // v1.0.23: Cross-runtime 40-byte KKEPOCH1 sidecar fast-skip, reload & corrupt-sidecar fail-open
-        let epochDir = (NSTemporaryDirectory() as NSString).appendingPathComponent("kk_epoch_\(UUID().uuidString)")
-        try? FileManager.default.createDirectory(atPath: epochDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(atPath: epochDir) }
+        let epochDir = KeyKeyTestIsolation.makeDirectory(prefix: "kk_epoch")
+        defer { KeyKeyTestIsolation.remove(epochDir) }
         let epochDbPath = KeyKeyPlistStore.resolveUserPhraseDbPath(userDir: epochDir)
         let epochSidecarPath = epochDbPath + ".epoch"
 
@@ -5497,9 +5492,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
 
             // Issue KeyKeyWin#29 end-to-end regression: 11...32 pt PreferencesStore -> KeyKeyRuntime -> CandidatePanel & KeyboardFormShouldFollowCursor migration
             do {
-                let appFontDir = (NSTemporaryDirectory() as NSString).appendingPathComponent("kk_s14_appearance_\(UUID().uuidString)")
-                try? FileManager.default.createDirectory(atPath: appFontDir, withIntermediateDirectories: true)
-                defer { try? FileManager.default.removeItem(atPath: appFontDir) }
+                let appFontDir = KeyKeyTestIsolation.makeDirectory(prefix: "kk_s14_appearance")
+                defer { KeyKeyTestIsolation.remove(appFontDir) }
 
                 let fontStore = PreferencesStore(userDir: appFontDir, dataDir: dataDir)
                 let fontRt = KeyKeyRuntime(dataDir: dataDir, userDir: appFontDir)
@@ -6223,7 +6217,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
     }
 
     print("\n=== KeyKeyMacTests Summary: \(gPassed) passed, \(gFailed) failed ===")
-    exit(gFailed == 0 ? 0 : 1)
+    return gFailed == 0 ? 0 : 1
 }
 
 @main
@@ -6231,6 +6225,7 @@ struct KeyKeyMacTestsMain {
     static func main() {
         let dataDirArg = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : KeyKeyPlistStore.resolveDataDir()
         let appBundleArg = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : nil
-        runAllTests(dataDir: dataDirArg, appBundlePath: appBundleArg)
+        let exitCode = runAllTests(dataDir: dataDirArg, appBundlePath: appBundleArg)
+        exit(exitCode)
     }
 }

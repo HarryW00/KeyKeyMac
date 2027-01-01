@@ -600,8 +600,8 @@ public enum KeyKeyUpdateChecker {
             }
 
             // 3. Stage verified installer atomically with 0600 permissions.
-            let stageDir = FileManager.default.temporaryDirectory
-                .appendingPathComponent("KeyKeyMac-Update-\(UUID().uuidString)", isDirectory: true)
+            let stageDir = stagingBaseDirectory()
+                .appendingPathComponent("\(stagingDirectoryPrefix)\(UUID().uuidString)", isDirectory: true)
             do {
                 try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
             } catch {
@@ -637,41 +637,95 @@ public enum KeyKeyUpdateChecker {
         }
     }
 
-    // MARK: - Staging Cleanup Helpers
+    // MARK: - Staging Base & Cleanup Helpers
 
-    /// Removes the app-owned staging directory containing `url` if and only if the
-    /// directory itself is a direct child of the system temporary directory with the
-    /// `KeyKeyMac-Update-` prefix. Never deletes other temporary files.
-    public static func cleanupStagingDirectory(containing url: URL) {
-        let fm = FileManager.default
-        let dir = url.deletingLastPathComponent().standardizedFileURL
-        let temp = fm.temporaryDirectory.standardizedFileURL
-        guard dir.lastPathComponent.hasPrefix("KeyKeyMac-Update-") else { return }
-        let parent = dir.deletingLastPathComponent()
-        let sameParent = parent.path == temp.path
-            || parent.resolvingSymlinksInPath().path == temp.resolvingSymlinksInPath().path
-        guard sameParent else { return }
-        try? fm.removeItem(at: dir)
+    public static let stagingDirectoryPrefix = "KeyKeyMac-Update-"
+
+    /// Base directory for updater staging. Resolves the test-only
+    /// `KEYKEY_UPDATE_STAGING_ROOT` override when it is an absolute path;
+    /// otherwise production behavior is unchanged and uses the system temporary
+    /// directory. Relative/empty overrides are ignored.
+    public static func stagingBaseDirectory() -> URL {
+        if let raw = ProcessInfo.processInfo.environment["KEYKEY_UPDATE_STAGING_ROOT"] {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty && trimmed.hasPrefix("/") {
+                return URL(fileURLWithPath: trimmed, isDirectory: true).standardizedFileURL
+            }
+        }
+        return FileManager.default.temporaryDirectory
     }
 
-    /// Best-effort removal of stale `KeyKeyMac-Update-*` directories under the system
-    /// temporary directory. Only app-owned prefix directories are touched.
-    public static func cleanupStaleStagingDirectories() {
+    private static func resolvedStagingBase(_ override: URL?) -> URL {
+        return (override ?? stagingBaseDirectory()).standardizedFileURL
+    }
+
+    private static func isDirectStagingChild(_ candidate: URL, of base: URL) -> Bool {
+        let standardizedCandidate = candidate.standardizedFileURL
+        let standardizedBase = base.standardizedFileURL
+        guard standardizedCandidate.lastPathComponent.hasPrefix(stagingDirectoryPrefix) else {
+            return false
+        }
+        let parent = standardizedCandidate.deletingLastPathComponent().standardizedFileURL
+        if parent.path == standardizedBase.path { return true }
+        let resolvedParent = URL(fileURLWithPath: parent.path).resolvingSymlinksInPath()
+        let resolvedBase = URL(fileURLWithPath: standardizedBase.path).resolvingSymlinksInPath()
+        return resolvedParent.path == resolvedBase.path
+    }
+
+    private static func isSymbolicLink(_ url: URL) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [.isSymbolicLinkKey]) else {
+            return false
+        }
+        return values.isSymbolicLink == true
+    }
+
+    /// Enumerates direct non-symlink `KeyKeyMac-Update-*` directories under the
+    /// resolved staging base. Never scans the shared system temp directory when a
+    /// scoped base is configured.
+    public static func stagingDirectories(baseDir: URL? = nil) -> [URL] {
         let fm = FileManager.default
-        let temp = fm.temporaryDirectory
+        let base = resolvedStagingBase(baseDir)
         guard let items = try? fm.contentsOfDirectory(
-            at: temp,
-            includingPropertiesForKeys: [.isDirectoryKey],
+            at: base,
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
             options: []
         ) else {
-            return
+            return []
         }
+        var directories: [URL] = []
         for item in items {
-            guard item.lastPathComponent.hasPrefix("KeyKeyMac-Update-") else { continue }
+            guard isDirectStagingChild(item, of: base) else { continue }
+            if isSymbolicLink(item) { continue }
             var isDir: ObjCBool = false
             guard fm.fileExists(atPath: item.path, isDirectory: &isDir), isDir.boolValue else {
                 continue
             }
+            directories.append(item)
+        }
+        return directories.sorted { $0.path < $1.path }
+    }
+
+    /// Removes the app-owned staging directory containing `url` if and only if the
+    /// directory itself is a direct, non-symlink `KeyKeyMac-Update-*` child of the
+    /// resolved staging base. Never deletes other temporary files or another run's dirs.
+    public static func cleanupStagingDirectory(containing url: URL, baseDir: URL? = nil) {
+        let fm = FileManager.default
+        let base = resolvedStagingBase(baseDir)
+        let dir = url.deletingLastPathComponent().standardizedFileURL
+        guard isDirectStagingChild(dir, of: base) else { return }
+        if isSymbolicLink(dir) { return }
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else {
+            return
+        }
+        try? fm.removeItem(at: dir)
+    }
+
+    /// Best-effort removal of stale `KeyKeyMac-Update-*` directories under the
+    /// resolved staging base only. Only direct app-owned prefix directories are touched.
+    public static func cleanupStaleStagingDirectories(baseDir: URL? = nil) {
+        let fm = FileManager.default
+        for item in stagingDirectories(baseDir: baseDir) {
             try? fm.removeItem(at: item)
         }
     }

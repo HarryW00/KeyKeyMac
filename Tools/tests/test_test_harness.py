@@ -63,6 +63,16 @@ def clean_env(overrides: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
+def isolation_env(overrides: dict[str, str] | None = None) -> dict[str, str]:
+    env = clean_env()
+    for key in list(env):
+        if key.startswith("KEYKEY_") or key.startswith("KEYKEYWIN_"):
+            del env[key]
+    if overrides:
+        env.update(overrides)
+    return env
+
+
 def run_wrapper(
     args: list[str],
     *,
@@ -573,6 +583,422 @@ def test_fixture_runner_error_paths() -> None:
     )
 
 
+def test_fixture_runner_isolation_contract() -> None:
+    runner_text = FIXTURE_RUNNER.read_text(encoding="utf-8")
+    for needle in [
+        "kk-test-run.XXXXXX",
+        'RUN_ROOT="$(mktemp -d',
+        'export KEYKEY_TEST_ROOT="$RUN_ROOT"',
+        'export TMPDIR="$RUN_ROOT/tmp"',
+        'export KEYKEY_USER_DIR="$RUN_ROOT/user"',
+        'export KEYKEY_DATA_DIR="$RUN_ROOT/data"',
+        'export KEYKEY_UPDATE_STAGING_ROOT="$RUN_ROOT/staging"',
+        "export TZ=UTC",
+        "export LC_ALL=en_US.UTF-8",
+        "export LANG=en_US.UTF-8",
+        "unset KEYKEYWIN_USER_DIR KEYKEYWIN_DATA_DIR",
+        "trap cleanup_run_root EXIT",
+        'rm -rf -- "$RUN_ROOT"',
+        "KEYKEY_KEEP_TEST_TMP",
+        "[INFO] Kept test root:",
+    ]:
+        check(needle in runner_text, f"run-fixture-tests.sh isolation contract contains {needle!r}")
+
+    with tempfile.TemporaryDirectory(prefix="kk-runner-clean-") as host_tmp:
+        result = subprocess.run(
+            ["bash", str(FIXTURE_RUNNER), "__nonexistent_fixture_suite__"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env=isolation_env({"TMPDIR": host_tmp}),
+        )
+        leftovers = [p.name for p in Path(host_tmp).iterdir()]
+        check(
+            result.returncode != 0
+            and "Unknown fixture suite" in result.stderr
+            and leftovers == [],
+            f"runner creates and removes its run root on failure (rc={result.returncode}, leftovers={leftovers})",
+        )
+
+    with tempfile.TemporaryDirectory(prefix="kk-runner-keep-") as host_tmp:
+        result = subprocess.run(
+            ["bash", str(FIXTURE_RUNNER), "__nonexistent_fixture_suite__"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env=isolation_env({"TMPDIR": host_tmp, "KEYKEY_KEEP_TEST_TMP": "1"}),
+        )
+        kept_dirs = [p for p in Path(host_tmp).iterdir() if p.name.startswith("kk-test-run.")]
+        combined = result.stdout + result.stderr
+        check(
+            result.returncode != 0
+            and "[INFO] Kept test root:" in combined
+            and len(kept_dirs) == 1
+            and str(kept_dirs[0]) in combined,
+            f"KEYKEY_KEEP_TEST_TMP=1 retains and reports the runner run root (rc={result.returncode})",
+        )
+
+
+def test_concurrent_run_isolation_simulation() -> None:
+    helper_source = r'''
+import os
+import pathlib
+import shutil
+import sys
+import tempfile
+import time
+
+host_tmp = pathlib.Path(sys.argv[1])
+name = sys.argv[2]
+keep = sys.argv[3] == "1"
+state_dir = pathlib.Path(sys.argv[4])
+foreign_base = pathlib.Path(sys.argv[5])
+expected = int(sys.argv[6]) if len(sys.argv) > 6 else 2
+
+run_root = pathlib.Path(tempfile.mkdtemp(prefix="kk-test-run.", dir=host_tmp))
+for sub in ("tmp", "user", "data", "staging"):
+    d = run_root / sub
+    d.mkdir()
+    os.chmod(d, 0o700)
+os.environ["KEYKEY_TEST_ROOT"] = str(run_root)
+os.environ["TMPDIR"] = str(run_root / "tmp")
+os.environ["KEYKEY_USER_DIR"] = str(run_root / "user")
+os.environ["KEYKEY_DATA_DIR"] = str(run_root / "data")
+os.environ["KEYKEY_UPDATE_STAGING_ROOT"] = str(run_root / "staging")
+os.environ["TZ"] = "UTC"
+os.environ["LC_ALL"] = "en_US.UTF-8"
+user_file = pathlib.Path(os.environ["KEYKEY_USER_DIR"]) / (name + ".txt")
+user_file.write_text(name, encoding="utf-8")
+staging_dir = pathlib.Path(os.environ["KEYKEY_UPDATE_STAGING_ROOT"]) / ("KeyKeyMac-Update-" + name)
+staging_dir.mkdir()
+(staging_dir / "marker.txt").write_text(name, encoding="utf-8")
+(state_dir / (name + ".ready")).write_text(str(run_root), encoding="utf-8")
+
+def wait_for(suffix: str, minimum: int) -> list[pathlib.Path]:
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        found = sorted(state_dir.glob("*" + suffix))
+        if len(found) >= minimum:
+            return found
+        time.sleep(0.02)
+    raise SystemExit(name + ": timed out waiting for " + suffix)
+
+ready_files = wait_for(".ready", expected)
+cross_ok = True
+if expected >= 2:
+    peer_ready = next(p for p in ready_files if p.name != name + ".ready")
+    peer_root = pathlib.Path(peer_ready.read_text(encoding="utf-8"))
+    peer_name = peer_ready.name[: -len(".ready")]
+    peer_user_files = sorted((peer_root / "user").glob("*.txt"))
+    peer_staging = peer_root / "staging" / ("KeyKeyMac-Update-" + peer_name)
+    cross_ok = (
+        len(peer_user_files) == 1
+        and peer_user_files[0].name == peer_name + ".txt"
+        and peer_user_files[0].read_text(encoding="utf-8") == peer_name
+        and peer_staging.is_dir()
+        and (peer_staging / "marker.txt").read_text(encoding="utf-8") == peer_name
+    )
+own_ok = (
+    user_file.read_text(encoding="utf-8") == name
+    and (staging_dir / "marker.txt").read_text(encoding="utf-8") == name
+)
+foreign_ok = (foreign_base / "KeyKeyMac-Update-foreign" / "owner.txt").read_text(encoding="utf-8") == "foreign-run"
+if not (cross_ok and own_ok and foreign_ok):
+    raise SystemExit(
+        name + ": isolation violated cross=" + str(cross_ok) + " own=" + str(own_ok) + " foreign=" + str(foreign_ok)
+    )
+(state_dir / (name + ".verified")).write_text("ok", encoding="utf-8")
+wait_for(".verified", expected)
+if keep:
+    os.environ["KEYKEY_KEEP_TEST_TMP"] = "1"
+if os.environ.get("KEYKEY_KEEP_TEST_TMP") == "1":
+    print("KEPT:" + str(run_root))
+else:
+    shutil.rmtree(run_root)
+    print("CLEANED:" + str(run_root))
+'''
+    with tempfile.TemporaryDirectory(prefix="kk-iso-sim-") as root_text:
+        root = Path(root_text)
+        helper = root / "isolated_run.py"
+        helper.write_text(helper_source, encoding="utf-8")
+        foreign_base = root / "foreign-base"
+        foreign_dir = foreign_base / "KeyKeyMac-Update-foreign"
+        foreign_dir.mkdir(parents=True)
+        (foreign_dir / "owner.txt").write_text("foreign-run", encoding="utf-8")
+        host_tmp = root / "host-tmp"
+        host_tmp.mkdir()
+        state_dir = root / "state"
+        state_dir.mkdir()
+
+        procs = []
+        for name in ("run-a", "run-b"):
+            procs.append(
+                subprocess.Popen(
+                    [sys.executable, str(helper), str(host_tmp), name, "0", str(state_dir), str(foreign_base)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    env=isolation_env(),
+                )
+            )
+        results = []
+        for proc in procs:
+            stdout, stderr = proc.communicate(timeout=20)
+            results.append((proc.returncode, stdout.strip(), stderr.strip()))
+        cleaned_roots = []
+        for rc, stdout, stderr in results:
+            lines = [line for line in stdout.splitlines() if line.startswith("CLEANED:")]
+            if lines:
+                cleaned_roots.append(lines[0].split("CLEANED:", 1)[1])
+        check(
+            all(rc == 0 for rc, _, _ in results)
+            and len(cleaned_roots) == 2
+            and len(set(cleaned_roots)) == 2
+            and all(not Path(path).exists() for path in cleaned_roots)
+            and str(host_tmp) in cleaned_roots[0]
+            and str(host_tmp) in cleaned_roots[1],
+            f"concurrent simulated runs use unique roots, cross-check data, and clean only their own roots: {results}",
+        )
+        check(
+            (state_dir / "run-a.verified").exists()
+            and (state_dir / "run-b.verified").exists()
+            and (foreign_dir / "owner.txt").read_text(encoding="utf-8") == "foreign-run"
+            and sorted(p.name for p in host_tmp.iterdir()) == [],
+            "concurrent runs preserve foreign KeyKeyMac-Update-* dir and leave no cleaned run roots",
+        )
+
+        keep_host_tmp = root / "keep-host-tmp"
+        keep_host_tmp.mkdir()
+        keep_state = root / "keep-state"
+        keep_state.mkdir()
+        keep_result = subprocess.run(
+            [sys.executable, str(helper), str(keep_host_tmp), "run-keep", "1", str(keep_state), str(foreign_base), "1"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            env=isolation_env(),
+        )
+        kept_lines = [line for line in keep_result.stdout.splitlines() if line.startswith("KEPT:")]
+        kept_root_text = kept_lines[0].split("KEPT:", 1)[1] if kept_lines else ""
+        check(
+            keep_result.returncode == 0
+            and kept_root_text != ""
+            and Path(kept_root_text).is_dir()
+            and (Path(kept_root_text) / "user" / "run-keep.txt").read_text(encoding="utf-8") == "run-keep"
+            and (foreign_dir / "owner.txt").read_text(encoding="utf-8") == "foreign-run",
+            f"kept simulated run retains its own root while preserving foreign dir (rc={keep_result.returncode})",
+        )
+
+
+def test_swift_test_isolation_static_audit() -> None:
+    tests_dir = ROOT / "MacOS" / "Tests"
+    swift_files = sorted(tests_dir.glob("*.swift"))
+    check(len(swift_files) >= 3, f"MacOS/Tests contains Swift test sources ({len(swift_files)} files)")
+
+    forced_write_tokens = [
+        "NSHomeDirectory()",
+        "homeDirectoryForCurrentUser",
+        "~/Library/Application Support/KeyKey",
+    ]
+    for path in swift_files:
+        violations = []
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            stripped = line.strip()
+            if stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*"):
+                continue
+            for token in forced_write_tokens:
+                if token in line:
+                    # Allow documented/assertion-only references about source text.
+                    allowed = "expect(" in line or ".contains(" in line or f'"{token}"' in line
+                    if not allowed:
+                        violations.append(f"{path.name}:{lineno}:{token}")
+        check(not violations, f"{path.name} has no real-home write literals ({violations})")
+
+    helper_path = tests_dir / "KeyKeyTestIsolation.swift"
+    check(helper_path.is_file(), "MacOS/Tests/KeyKeyTestIsolation.swift exists")
+    helper_text = helper_path.read_text(encoding="utf-8")
+    check(
+        "import Foundation" in helper_text and "import AppKit" not in helper_text and "@main" not in helper_text,
+        "KeyKeyTestIsolation.swift imports Foundation only and defines no @main entry",
+    )
+    for needle in [
+        "enum KeyKeyTestIsolation",
+        "func runRoot()",
+        "func makeDirectory(",
+        "func makeTempFile(",
+        "func remove(_",
+        "func userDir()",
+        "func updateStagingRoot()",
+        "func dataDir()",
+        "func setEnvironmentOverridesIfNeeded()",
+        "func withTestTempDirectory<T>",
+        "0o700",
+        "KEYKEY_TEST_ROOT",
+        "KEYKEY_USER_DIR",
+        "KEYKEY_UPDATE_STAGING_ROOT",
+        "KEYKEY_KEEP_TEST_TMP",
+    ]:
+        check(needle in helper_text, f"KeyKeyTestIsolation.swift provides {needle!r}")
+
+    mac_tests_text = (tests_dir / "KeyKeyMacTests.swift").read_text(encoding="utf-8")
+    check(
+        'KeyKeyTestIsolation.makeDirectory(prefix: "KeyKeyMacTests")' in mac_tests_text
+        and "defer { KeyKeyTestIsolation.remove(tempUser) }" in mac_tests_text
+        and "KeyKeyTestIsolation.setEnvironmentOverridesIfNeeded()" in mac_tests_text,
+        "KeyKeyMacTests uses KeyKeyTestIsolation per-run user root with defer cleanup",
+    )
+    check(
+        "NSTemporaryDirectory()" not in mac_tests_text
+        and 'KeyKeyMacTests_\\(ProcessInfo.processInfo.processIdentifier)' not in mac_tests_text,
+        "KeyKeyMacTests no longer creates pid/NSTemporaryDirectory temp roots directly",
+    )
+
+    updater_tests_text = (tests_dir / "KeyKeyUpdaterTests.swift").read_text(encoding="utf-8")
+    staging_dirs_match = re.search(
+        r"private func updaterStagingDirs\(\)[^{]*\{(.*?)\n\}", updater_tests_text, re.DOTALL
+    )
+    staging_dirs_body = staging_dirs_match.group(1) if staging_dirs_match else ""
+    check(
+        staging_dirs_match is not None
+        and "temporaryDirectory" not in staging_dirs_body
+        and ("stagingDirectories()" in staging_dirs_body or "stagingBaseDirectory" in staging_dirs_body),
+        "updaterStagingDirs enumerates the scoped staging base instead of shared system temp",
+    )
+    check(
+        "KeyKeyTestIsolation.setEnvironmentOverridesIfNeeded()" in updater_tests_text
+        and "KEYKEY_UPDATE_STAGING_ROOT" in updater_tests_text
+        and "cleanupStaleStagingDirectories(baseDir:" in updater_tests_text
+        and "baseDir: activeBaseURL" in updater_tests_text
+        and "KeyKeyMac-Update-foreign" in updater_tests_text
+        and "at: fm.temporaryDirectory" not in updater_tests_text,
+        "KeyKeyUpdaterTests exercises per-run staging base and scoped cleanup with foreign marker",
+    )
+
+    checker_text = (ROOT / "MacOS" / "Preferences" / "UpdateChecker.swift").read_text(encoding="utf-8")
+    check(
+        "func stagingBaseDirectory() -> URL" in checker_text
+        and "KEYKEY_UPDATE_STAGING_ROOT" in checker_text
+        and "FileManager.default.temporaryDirectory" in checker_text
+        and "cleanupStaleStagingDirectories(baseDir: URL? = nil)" in checker_text
+        and "isSymbolicLink" in checker_text
+        and "let stageDir = stagingBaseDirectory()" in checker_text,
+        "UpdateChecker resolves env-scoped staging base with symlink-safe direct-child cleanup",
+    )
+
+    build_text = BUILD_SCRIPT.read_text(encoding="utf-8")
+    for needle in [
+        "kk-build-test-run.XXXXXX",
+        'export KEYKEY_TEST_ROOT="$run_root"',
+        'export TMPDIR="$run_root/tmp"',
+        'export KEYKEY_USER_DIR="$run_root/user"',
+        'export KEYKEY_DATA_DIR="$run_root/data"',
+        'export KEYKEY_UPDATE_STAGING_ROOT="$run_root/staging"',
+        "export TZ=UTC",
+        "export LC_ALL=en_US.UTF-8",
+        "export LANG=en_US.UTF-8",
+        "unset KEYKEYWIN_USER_DIR KEYKEYWIN_DATA_DIR",
+        "trap cleanup_build_test_root EXIT",
+        'rm -rf -- "$TEST_RUN_ROOT"',
+        "KEYKEY_KEEP_TEST_TMP",
+        "[INFO] Kept test root:",
+        '( run_test_tiers "$TEST_RUN_ROOT" )',
+    ]:
+        check(needle in build_text, f"build-macos.sh test hermeticity contains {needle!r}")
+    check(
+        build_text.count("KeyKeyTestIsolation.swift") >= 2,
+        "build-macos.sh compiles KeyKeyTestIsolation.swift into legacy and M2 test binaries",
+    )
+
+
+def test_timeout_wrapper_unique_tmpdir_concurrency() -> None:
+    command_code = (
+        "import os, pathlib, sys, tempfile; "
+        "root = tempfile.mkdtemp(prefix='kk-iso-'); "
+        "pathlib.Path(root, 'marker.txt').write_text('ok', encoding='utf-8'); "
+        "print(root); sys.stdout.flush()"
+    )
+    with tempfile.TemporaryDirectory(prefix="kk-harness-tmpdirs-") as root_text:
+        root = Path(root_text)
+        tmp_a = root / "tmp-a 測試 🚀"
+        tmp_b = root / "tmp-b 漢字"
+        tmp_a.mkdir()
+        tmp_b.mkdir()
+
+        def launch(tmp_path: Path, label: str) -> subprocess.Popen[str]:
+            return subprocess.Popen(
+                [
+                    sys.executable,
+                    str(WRAPPER),
+                    "--label",
+                    label,
+                    "--phase",
+                    "test",
+                    "--timeout",
+                    "10",
+                    "--",
+                    sys.executable,
+                    "-c",
+                    command_code,
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=isolation_env({"TMPDIR": str(tmp_path)}),
+            )
+
+        procs = [launch(tmp_a, "concurrent-a"), launch(tmp_b, "concurrent-b")]
+        concurrent_results = []
+        for proc in procs:
+            stdout, stderr = proc.communicate(timeout=20)
+            concurrent_results.append((proc.returncode, stdout.strip(), stderr.strip()))
+        paths_concurrent = [stdout for _, stdout, _ in concurrent_results]
+        check(
+            all(rc == 0 for rc, _, _ in concurrent_results)
+            and len(set(paths_concurrent)) == 2
+            and paths_concurrent[0].startswith(str(tmp_a) + os.sep)
+            and paths_concurrent[1].startswith(str(tmp_b) + os.sep)
+            and not paths_concurrent[0].startswith(str(tmp_b))
+            and not paths_concurrent[1].startswith(str(tmp_a)),
+            f"concurrent timeout-wrapper runs keep temp files in their unique TMPDIR ({concurrent_results})",
+        )
+
+        sequential_paths = []
+        for tmp_path, label in ((tmp_a, "sequential-a"), (tmp_b, "sequential-b")):
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(WRAPPER),
+                    "--label",
+                    label,
+                    "--phase",
+                    "test",
+                    "--timeout",
+                    "10",
+                    "--",
+                    sys.executable,
+                    "-c",
+                    command_code,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=20,
+                env=isolation_env({"TMPDIR": str(tmp_path)}),
+            )
+            output_path = result.stdout.strip()
+            sequential_paths.append(output_path)
+            check(
+                result.returncode == 0
+                and output_path.startswith(str(tmp_path) + os.sep)
+                and Path(output_path, "marker.txt").read_text(encoding="utf-8") == "ok",
+                f"back-to-back timeout-wrapper run {label} uses its unique TMPDIR (rc={result.returncode})",
+            )
+        check(
+            len(set(sequential_paths)) == 2
+            and not set(sequential_paths) & set(paths_concurrent),
+            "back-to-back and concurrent wrapper temp paths never collide",
+        )
+
+
 def main() -> int:
     tests = [
         test_fast_command_and_exit_codes,
@@ -582,6 +1008,10 @@ def main() -> int:
         test_paths_with_spaces_cjk_emoji,
         test_static_script_wiring,
         test_fixture_runner_error_paths,
+        test_fixture_runner_isolation_contract,
+        test_concurrent_run_isolation_simulation,
+        test_swift_test_isolation_static_audit,
+        test_timeout_wrapper_unique_tmpdir_concurrency,
     ]
     for test in tests:
         try:

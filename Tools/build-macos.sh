@@ -250,73 +250,119 @@ if strings "$APP_BUNDLE/Contents/MacOS/KeyKey" "$PREFS_BUNDLE/Contents/MacOS/Key
 fi
 echo "[PASS] Binary path hygiene verified: 0 '/Users/' host paths in KeyKey & KeyKeyPreferences"
 
-"$ROOT_DIR/Tools/run-c-abi-tests.sh"
-
-# Test binaries compile the app UI without MacOS/IME/main.swift (top-level CLI entry).
-IME_TEST_SRCS=()
-for source_file in "${IME_SRCS[@]}"; do
-  if [[ "$(basename "$source_file")" != "main.swift" ]]; then
-    IME_TEST_SRCS+=("$source_file")
+# Hermetic per-run test root/env for C ABI + Swift test tiers; cleaned on exit
+# unless KEYKEY_KEEP_TEST_TMP=1. Build outputs in build/ and dist/ are untouched.
+TEST_RUN_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/kk-build-test-run.XXXXXX")"
+TEST_RUN_ROOT_ACTIVE=1
+cleanup_build_test_root() {
+  local rc=$?
+  trap - EXIT INT TERM
+  if [[ "${TEST_RUN_ROOT_ACTIVE:-0}" == "1" && -n "${TEST_RUN_ROOT:-}" && -d "$TEST_RUN_ROOT" ]]; then
+    if [[ "${KEYKEY_KEEP_TEST_TMP:-}" == "1" ]]; then
+      printf '[INFO] Kept test root: %s\n' "$TEST_RUN_ROOT"
+    else
+      rm -rf -- "$TEST_RUN_ROOT" 2>/dev/null || true
+    fi
   fi
-done
+  TEST_RUN_ROOT_ACTIVE=0
+  return "$rc"
+}
+trap cleanup_build_test_root EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-LEGACY_TEST_SRCS=(
-  "$ROOT_DIR/MacOS/Tests/KeyKeyMacTests.swift"
-  "$ROOT_DIR/MacOS/Tests/KeyKeyUpdaterTests.swift"
-)
-if [[ -f "$ROOT_DIR/MacOS/Tests/KeyKeyTestIsolation.swift" ]]; then
-  LEGACY_TEST_SRCS+=("$ROOT_DIR/MacOS/Tests/KeyKeyTestIsolation.swift")
-fi
+run_test_tiers() {
+  local run_root="$1"
+  mkdir -p "$run_root/tmp" "$run_root/user" "$run_root/data" "$run_root/staging"
+  chmod 700 "$run_root" "$run_root/tmp" "$run_root/user" "$run_root/data" "$run_root/staging"
+  export KEYKEY_TEST_ROOT="$run_root"
+  export TMPDIR="$run_root/tmp"
+  export KEYKEY_USER_DIR="$run_root/user"
+  export KEYKEY_DATA_DIR="$run_root/data"
+  export KEYKEY_UPDATE_STAGING_ROOT="$run_root/staging"
+  export TZ=UTC
+  export LC_ALL=en_US.UTF-8
+  export LANG=en_US.UTF-8
+  unset KEYKEYWIN_USER_DIR KEYKEYWIN_DATA_DIR || true
+  local key
+  while IFS= read -r key; do
+    case "$key" in
+      KEYKEY_TEST_ROOT|KEYKEY_USER_DIR|KEYKEY_DATA_DIR|KEYKEY_UPDATE_STAGING_ROOT|KEYKEY_KEEP_TEST_TMP|KEYKEY_TIMEOUT_*|KEYKEY_TEST_TIMEOUT_SECONDS|KEYKEY_BUILD_TIMEOUT_SECONDS) ;;
+      *) unset "$key" ;;
+    esac
+  done < <(compgen -e | grep '^KEYKEY' || true)
 
-python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label swiftc-golden-tests --phase build \
-  --tier swift-build -- \
-  swiftc -O -sdk "$SDK_PATH" \
-  -D KEYKEY_SCREENSHOT_GEN \
-  -import-objc-header "$ROOT_DIR/include/keykey_engine_ffi.h" \
-  "${SHARED_SRCS[@]}" \
-  "${PREFS_SRCS[@]}" \
-  "$BUILD_CONFIG_SWIFT" \
-  "${IME_TEST_SRCS[@]}" \
-  "${LEGACY_TEST_SRCS[@]}" \
-  "$UNIV_DIR/libkeykey_engine.a" \
-  -lsqlite3 -framework CoreFoundation -framework CoreText -framework AppKit -framework Carbon -framework InputMethodKit -framework SwiftUI -framework CryptoKit \
-  -o "$UNIV_DIR/KeyKeyMacTests"
+  "$ROOT_DIR/Tools/run-c-abi-tests.sh"
 
-python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label run-golden-tests --phase test \
-  --tier swift-tests -- \
-  "$UNIV_DIR/KeyKeyMacTests" "$APP_BUNDLE/Contents/Resources" "$APP_BUNDLE"
+  # Test binaries compile the app UI without MacOS/IME/main.swift (top-level CLI entry).
+  IME_TEST_SRCS=()
+  for source_file in "${IME_SRCS[@]}"; do
+    if [[ "$(basename "$source_file")" != "main.swift" ]]; then
+      IME_TEST_SRCS+=("$source_file")
+    fi
+  done
 
-# Standalone M2 suites each define their own @main entry point and are compiled
-# into dedicated binaries. When none exist this loop is a clean no-op.
-while IFS= read -r M2_SUITE_SRC; do
-  [[ -n "$M2_SUITE_SRC" ]] || continue
-  M2_SUITE_NAME="$(basename "$M2_SUITE_SRC" .swift)"
-  M2_SUITE_SRCS=(
-    "${SHARED_SRCS[@]}"
-    "${PREFS_SRCS[@]}"
-    "$BUILD_CONFIG_SWIFT"
-    "${IME_TEST_SRCS[@]}"
+  LEGACY_TEST_SRCS=(
+    "$ROOT_DIR/MacOS/Tests/KeyKeyMacTests.swift"
+    "$ROOT_DIR/MacOS/Tests/KeyKeyUpdaterTests.swift"
   )
   if [[ -f "$ROOT_DIR/MacOS/Tests/KeyKeyTestIsolation.swift" ]]; then
-    M2_SUITE_SRCS+=("$ROOT_DIR/MacOS/Tests/KeyKeyTestIsolation.swift")
+    LEGACY_TEST_SRCS+=("$ROOT_DIR/MacOS/Tests/KeyKeyTestIsolation.swift")
   fi
-  M2_SUITE_SRCS+=("$M2_SUITE_SRC")
 
-  python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label "swiftc-${M2_SUITE_NAME}" --phase build \
+  python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label swiftc-golden-tests --phase build \
     --tier swift-build -- \
     swiftc -O -sdk "$SDK_PATH" \
     -D KEYKEY_SCREENSHOT_GEN \
-    -file-prefix-map "$ROOT_DIR"=keykeymac \
     -import-objc-header "$ROOT_DIR/include/keykey_engine_ffi.h" \
-    "${M2_SUITE_SRCS[@]}" \
+    "${SHARED_SRCS[@]}" \
+    "${PREFS_SRCS[@]}" \
+    "$BUILD_CONFIG_SWIFT" \
+    "${IME_TEST_SRCS[@]}" \
+    "${LEGACY_TEST_SRCS[@]}" \
     "$UNIV_DIR/libkeykey_engine.a" \
     -lsqlite3 -framework CoreFoundation -framework CoreText -framework AppKit -framework Carbon -framework InputMethodKit -framework SwiftUI -framework CryptoKit \
-    -o "$UNIV_DIR/$M2_SUITE_NAME"
+    -o "$UNIV_DIR/KeyKeyMacTests"
 
-  python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label "run-${M2_SUITE_NAME}" --phase test \
+  python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label run-golden-tests --phase test \
     --tier swift-tests -- \
-    "$UNIV_DIR/$M2_SUITE_NAME" "$APP_BUNDLE/Contents/Resources" "$APP_BUNDLE"
-done < <(find "$ROOT_DIR/MacOS/Tests" -maxdepth 1 -type f -name 'KeyKeyM2*Tests.swift' | LC_ALL=C sort)
+    "$UNIV_DIR/KeyKeyMacTests" "$APP_BUNDLE/Contents/Resources" "$APP_BUNDLE"
+
+  # Standalone M2 suites each define their own @main entry point and are compiled
+  # into dedicated binaries. When none exist this loop is a clean no-op.
+  while IFS= read -r M2_SUITE_SRC; do
+    [[ -n "$M2_SUITE_SRC" ]] || continue
+    M2_SUITE_NAME="$(basename "$M2_SUITE_SRC" .swift)"
+    M2_SUITE_SRCS=(
+      "${SHARED_SRCS[@]}"
+      "${PREFS_SRCS[@]}"
+      "$BUILD_CONFIG_SWIFT"
+      "${IME_TEST_SRCS[@]}"
+    )
+    if [[ -f "$ROOT_DIR/MacOS/Tests/KeyKeyTestIsolation.swift" ]]; then
+      M2_SUITE_SRCS+=("$ROOT_DIR/MacOS/Tests/KeyKeyTestIsolation.swift")
+    fi
+    M2_SUITE_SRCS+=("$M2_SUITE_SRC")
+
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label "swiftc-${M2_SUITE_NAME}" --phase build \
+      --tier swift-build -- \
+      swiftc -O -sdk "$SDK_PATH" \
+      -D KEYKEY_SCREENSHOT_GEN \
+      -file-prefix-map "$ROOT_DIR"=keykeymac \
+      -import-objc-header "$ROOT_DIR/include/keykey_engine_ffi.h" \
+      "${M2_SUITE_SRCS[@]}" \
+      "$UNIV_DIR/libkeykey_engine.a" \
+      -lsqlite3 -framework CoreFoundation -framework CoreText -framework AppKit -framework Carbon -framework InputMethodKit -framework SwiftUI -framework CryptoKit \
+      -o "$UNIV_DIR/$M2_SUITE_NAME"
+
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label "run-${M2_SUITE_NAME}" --phase test \
+      --tier swift-tests -- \
+      "$UNIV_DIR/$M2_SUITE_NAME" "$APP_BUNDLE/Contents/Resources" "$APP_BUNDLE"
+  done < <(find "$ROOT_DIR/MacOS/Tests" -maxdepth 1 -type f -name 'KeyKeyM2*Tests.swift' | LC_ALL=C sort)
+}
+
+( run_test_tiers "$TEST_RUN_ROOT" )
+cleanup_build_test_root
 
 if [[ "$INSTALL_USER" -eq 1 ]]; then
   echo "=== Installing KeyKey.app to ~/Library/Input Methods/KeyKey.app ==="

@@ -128,15 +128,7 @@ private func updaterChannel() -> KeyKeyUpdateChannel {
 }
 
 private func updaterStagingDirs() -> [URL] {
-    let fm = FileManager.default
-    let items = (try? fm.contentsOfDirectory(
-        at: fm.temporaryDirectory,
-        includingPropertiesForKeys: [.isDirectoryKey],
-        options: []
-    )) ?? []
-    return items
-        .filter { $0.lastPathComponent.hasPrefix("KeyKeyMac-Update-") }
-        .sorted { $0.path < $1.path }
+    return KeyKeyUpdateChecker.stagingDirectories()
 }
 
 private func updaterManifestLine(_ digest: String, _ name: String) -> String {
@@ -277,6 +269,9 @@ private func updaterDownloadTransport(
 
 @MainActor
 func runUpdaterTests() {
+    // Hermetic isolation: never touch the real home or shared system temp even when
+    // this suite is launched directly without the runner's environment contract.
+    KeyKeyTestIsolation.setEnvironmentOverridesIfNeeded()
     let validHex = String(repeating: "a", count: 64)
     let upperHex = String(repeating: "A", count: 64)
     let zeroHex = String(repeating: "0", count: 64)
@@ -833,8 +828,9 @@ func runUpdaterTests() {
             KeyKeyUpdateChecker.cleanupStagingDirectory(containing: installerURL)
             expect(true, "U-DL-01: cleanup helper is safe for already-removed staging path")
 
-            // Cleanup must never delete unrelated temp files.
-            let marker = fm.temporaryDirectory.appendingPathComponent("KeyKeyUpdateTestMarker-\(UUID().uuidString).txt")
+            // Cleanup must never delete unrelated temp files or another run's staging base.
+            let activeBase = KeyKeyUpdateChecker.stagingBaseDirectory().standardizedFileURL
+            let marker = activeBase.appendingPathComponent("KeyKeyUpdateTestMarker-\(UUID().uuidString).txt")
             try? Data("keep".utf8).write(to: marker)
             KeyKeyUpdateChecker.cleanupStaleStagingDirectories()
             expect(fm.fileExists(atPath: marker.path), "U-DL-01: stale cleanup leaves unrelated temp files untouched")
@@ -1097,6 +1093,112 @@ func runUpdaterTests() {
         }
         expect(updaterFailureCategory(badChecksumStatus) == .untrustedSource && badChecksumTransport.requests.isEmpty,
                "U-CHAN-03: candidate checksum URL mismatch rejected before network")
+    }
+
+    // MARK: T-ISO-02 — Per-run updater staging base scoping and scoped cleanup
+
+    do {
+        KeyKeyTestIsolation.setEnvironmentOverridesIfNeeded()
+        let fm = FileManager.default
+        let activeBaseURL = KeyKeyUpdateChecker.stagingBaseDirectory()
+        let activeBasePath = activeBaseURL.standardizedFileURL.path
+
+        // A foreign base simulating another concurrent run or real host temp artifacts.
+        let foreignBase = KeyKeyTestIsolation.makeDirectory(prefix: "ForeignStagingBase")
+        defer { KeyKeyTestIsolation.remove(foreignBase) }
+        let foreignUpdateDir = (foreignBase as NSString).appendingPathComponent("KeyKeyMac-Update-foreign-run")
+        try? fm.createDirectory(atPath: foreignUpdateDir, withIntermediateDirectories: true)
+        let foreignMarker = (foreignUpdateDir as NSString).appendingPathComponent("owner-marker.txt")
+        try? Data("foreign-run".utf8).write(to: URL(fileURLWithPath: foreignMarker))
+
+        // A sibling base next to the active base must also remain untouched.
+        let siblingBase = KeyKeyTestIsolation.makeDirectory(prefix: "SiblingStagingBase")
+        defer { KeyKeyTestIsolation.remove(siblingBase) }
+        let siblingUpdateDir = (siblingBase as NSString).appendingPathComponent("KeyKeyMac-Update-sibling")
+        try? fm.createDirectory(atPath: siblingUpdateDir, withIntermediateDirectories: true)
+
+        // Active-base stale staging dir, unrelated non-prefix marker, and an escaping symlink.
+        let staleDir = (activeBasePath as NSString).appendingPathComponent("KeyKeyMac-Update-stale-\(UUID().uuidString)")
+        try? fm.createDirectory(atPath: staleDir, withIntermediateDirectories: true)
+        let unrelatedMarker = (activeBasePath as NSString).appendingPathComponent("KeyKeyUpdateTestMarker-\(UUID().uuidString).txt")
+        try? Data("keep".utf8).write(to: URL(fileURLWithPath: unrelatedMarker))
+        defer { try? fm.removeItem(atPath: unrelatedMarker) }
+        let escapeLink = (activeBasePath as NSString).appendingPathComponent("KeyKeyMac-Update-link-\(UUID().uuidString)")
+        try? fm.createSymbolicLink(atPath: escapeLink, withDestinationPath: foreignUpdateDir)
+        defer { try? fm.removeItem(atPath: escapeLink) }
+
+        let listedBefore = updaterStagingDirs()
+        expect(listedBefore.contains { $0.standardizedFileURL.path == staleDir },
+               "T-ISO-02: staging enumeration uses per-run base and includes active stale staging dir")
+        expect(!listedBefore.contains {
+            $0.standardizedFileURL.path == foreignUpdateDir || $0.standardizedFileURL.path == escapeLink
+        },
+               "T-ISO-02: staging enumeration never scans sibling/foreign base or symlink entries")
+
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories()
+        expect(!fm.fileExists(atPath: staleDir),
+               "T-ISO-02: scoped stale cleanup removes active-base staging dir")
+        expect(fm.fileExists(atPath: unrelatedMarker),
+               "T-ISO-02: scoped stale cleanup leaves unrelated non-prefix file inside base intact")
+        expect(fm.fileExists(atPath: foreignMarker) && fm.fileExists(atPath: siblingUpdateDir),
+               "T-ISO-02: scoped stale cleanup leaves foreign and sibling KeyKeyMac-Update-* dirs intact")
+        expect(fm.fileExists(atPath: foreignMarker),
+               "T-ISO-02: symlink entry inside base is never followed to delete outside target")
+
+        // Explicit baseDir overload cleans only the requested base.
+        let siblingStale = (siblingBase as NSString).appendingPathComponent("KeyKeyMac-Update-sibling-stale")
+        try? fm.createDirectory(atPath: siblingStale, withIntermediateDirectories: true)
+        let siblingMarker = (siblingBase as NSString).appendingPathComponent("KeyKeyUpdateSiblingMarker-\(UUID().uuidString).txt")
+        try? Data("keep-sibling".utf8).write(to: URL(fileURLWithPath: siblingMarker))
+        let otherBaseStale = (activeBasePath as NSString).appendingPathComponent("KeyKeyMac-Update-other-\(UUID().uuidString)")
+        try? fm.createDirectory(atPath: otherBaseStale, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: otherBaseStale) }
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories(baseDir: URL(fileURLWithPath: siblingBase, isDirectory: true))
+        expect(!fm.fileExists(atPath: siblingStale)
+               && !fm.fileExists(atPath: siblingUpdateDir)
+               && fm.fileExists(atPath: siblingMarker)
+               && fm.fileExists(atPath: otherBaseStale)
+               && fm.fileExists(atPath: foreignMarker),
+               "T-ISO-02: baseDir overload cleans only the requested base and preserves non-staging markers and other bases")
+
+        // cleanupStagingDirectory(containing:) refuses targets outside the resolved base.
+        let foreignInstaller = (foreignUpdateDir as NSString).appendingPathComponent("KeyKeyMac-1.2.0.pkg")
+        try? Data("foreign".utf8).write(to: URL(fileURLWithPath: foreignInstaller))
+        KeyKeyUpdateChecker.cleanupStagingDirectory(
+            containing: URL(fileURLWithPath: foreignInstaller),
+            baseDir: activeBaseURL
+        )
+        expect(fm.fileExists(atPath: foreignUpdateDir) && fm.fileExists(atPath: foreignMarker),
+               "T-ISO-02: scoped cleanupStagingDirectory refuses target outside resolved base")
+
+        // Invalid/relative/empty env overrides fall back to the production default temp dir.
+        let envKey = "KEYKEY_UPDATE_STAGING_ROOT"
+        let savedRaw = ProcessInfo.processInfo.environment[envKey]
+        defer {
+            if let saved = savedRaw {
+                setenv(envKey, saved, 1)
+            } else {
+                unsetenv(envKey)
+            }
+        }
+        let defaultTempPath = FileManager.default.temporaryDirectory.standardizedFileURL.path
+        setenv(envKey, "relative/staging", 1)
+        expect(KeyKeyUpdateChecker.stagingBaseDirectory().standardizedFileURL.path == defaultTempPath,
+               "T-ISO-02: relative KEYKEY_UPDATE_STAGING_ROOT override is ignored (default temp base)")
+        setenv(envKey, "", 1)
+        expect(KeyKeyUpdateChecker.stagingBaseDirectory().standardizedFileURL.path == defaultTempPath,
+               "T-ISO-02: empty KEYKEY_UPDATE_STAGING_ROOT override is ignored (default temp base)")
+        setenv(envKey, foreignBase, 1)
+        expect(KeyKeyUpdateChecker.stagingBaseDirectory().standardizedFileURL.path
+                 == URL(fileURLWithPath: foreignBase).standardizedFileURL.path,
+               "T-ISO-02: absolute KEYKEY_UPDATE_STAGING_ROOT override is honored")
+        if let saved = savedRaw {
+            setenv(envKey, saved, 1)
+        } else {
+            unsetenv(envKey)
+        }
+        expect(KeyKeyUpdateChecker.stagingBaseDirectory().standardizedFileURL.path == activeBasePath,
+               "T-ISO-02: restored per-run staging base remains active for subsequent updater tests")
     }
 
     // MARK: U-UI — Trilingual strings and explicit Open Installer coordinator
