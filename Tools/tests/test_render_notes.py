@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,8 @@ from pathlib import Path
 TOOLS_DIR = Path(__file__).resolve().parent.parent
 RENDERER = TOOLS_DIR / "release" / "render-release-notes.py"
 REPO_ROOT = TOOLS_DIR.parent
+
+FINGERPRINT = "0123456789abcdef" * 4
 
 CURATED_BODY = """## KeyKey for macOS v1.2.3
 
@@ -44,8 +47,13 @@ class RenderReleaseNotesTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def base_args(self, mode: str = "unsigned-unnotarized") -> list[str]:
-        return [
+    def base_args(
+        self,
+        mode: str = "unsigned-unnotarized",
+        update_auth_mode: str = "unsigned",
+        fingerprint: str | None = None,
+    ) -> list[str]:
+        args = [
             "--release-notes",
             str(self.notes),
             "--version",
@@ -54,6 +62,8 @@ class RenderReleaseNotesTests(unittest.TestCase):
             "v1.2.3",
             "--signing-mode",
             mode,
+            "--update-auth-mode",
+            update_auth_mode,
             "--owner",
             "example-org",
             "--repo",
@@ -61,6 +71,9 @@ class RenderReleaseNotesTests(unittest.TestCase):
             "--output",
             str(self.output),
         ]
+        if fingerprint is not None:
+            args.extend(["--update-auth-key-fingerprint", fingerprint])
+        return args
 
     def test_unsigned_notice_bilingual_and_curated_preserved(self):
         result = run_renderer(self.base_args("unsigned-unnotarized"))
@@ -77,18 +90,51 @@ class RenderReleaseNotesTests(unittest.TestCase):
             "Apple Developer ID",
         ):
             self.assertIn(token, rendered)
-        # Notice comes first, curated content follows verbatim.
+        # Notices come first (Apple signing status, then update authenticity),
+        # and curated content follows verbatim.
         self.assertTrue(rendered.startswith("> **Release status: UNSIGNED"))
         self.assertIn(CURATED_BODY, rendered)
         self.assertLess(rendered.index("Release status"), rendered.index("## KeyKey for macOS v1.2.3"))
-        notice, rest = rendered.split("\n\n", 1)
-        self.assertTrue(notice.startswith("> **Release status"))
-        self.assertTrue(rest.startswith("## KeyKey for macOS v1.2.3"))
+        blocks = rendered.split("\n\n")
+        self.assertTrue(blocks[0].startswith("> **Release status"))
+        self.assertTrue(blocks[1].startswith("> **Update authenticity"))
+        self.assertTrue(blocks[2].startswith("## KeyKey for macOS v1.2.3"))
         # No previous tag -> no auto footer.
         self.assertNotIn("Full Changelog", rendered)
 
+    def test_unsigned_apple_and_unsigned_update_auth_are_honest(self):
+        result = run_renderer(self.base_args("unsigned-unnotarized", "unsigned"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = self.output.read_text(encoding="utf-8")
+        for token in (
+            "UNSIGNED / UNNOTARIZED",
+            "未簽署／未公證",
+            "Update authenticity: unsigned / unkeyed",
+            "更新真實性：未簽署／無金鑰",
+            "refuses to stage or open unverified updates",
+            "拒絕暫存或開啟未經驗證的更新",
+            "official release page",
+            "官方發佈頁面",
+            "build from source",
+            "從原始碼建置",
+            "KeyKeyMac-UpdateAuth.json",
+            "SHA256SUMS.txt",
+        ):
+            self.assertIn(token, rendered)
+        for forbidden in (
+            "project-signed",
+            "已使用 Apple Developer ID 簽署並公證",
+            "SIGNED & NOTARIZED",
+            "verified against",
+            "trusted",
+            "safe and verified",
+        ):
+            self.assertNotIn(forbidden, rendered)
+        self.assertIsNone(re.search(r"\bverified\b", rendered, re.IGNORECASE))
+        self.assertIn(CURATED_BODY, rendered)
+
     def test_signed_notice_differs_and_mentions_both_artifacts(self):
-        result = run_renderer(self.base_args("signed-notarized"))
+        result = run_renderer(self.base_args("signed-notarized", "signed", FINGERPRINT))
         self.assertEqual(result.returncode, 0, result.stderr)
         rendered = self.output.read_text(encoding="utf-8")
         for token in (
@@ -97,11 +143,109 @@ class RenderReleaseNotesTests(unittest.TestCase):
             "已使用 Apple Developer ID 簽署並公證",
             "`.pkg` 與 `.dmg`",
             "`.pkg` and `.dmg`",
+            "Update authenticity: project-signed (Ed25519)",
+            "更新真實性：專案金鑰簽署（Ed25519）",
+            "authenticity statement",
+            "KeyKeyMac-UpdateAuth.json",
+            FINGERPRINT,
         ):
             self.assertIn(token, rendered)
-        self.assertNotIn("UNSIGNED", rendered)
-        self.assertNotIn("未簽署", rendered)
+        self.assertEqual(rendered.count(FINGERPRINT), 2)
+        for stale in ("UNSIGNED", "UNNOTARIZED", "未簽署", "未公證", "unsigned / unkeyed"):
+            self.assertNotIn(stale, rendered)
         self.assertIn(CURATED_BODY, rendered)
+
+    def test_unsigned_apple_with_signed_update_auth_is_honest_mixed(self):
+        result = run_renderer(self.base_args("unsigned-unnotarized", "signed", FINGERPRINT))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = self.output.read_text(encoding="utf-8")
+        for token in (
+            "UNSIGNED / UNNOTARIZED",
+            "未簽署／未公證",
+            "Update authenticity: project-signed (Ed25519)",
+            "更新真實性：專案金鑰簽署（Ed25519）",
+            FINGERPRINT,
+        ):
+            self.assertIn(token, rendered)
+        self.assertNotIn("SIGNED & NOTARIZED", rendered)
+        self.assertNotIn("已使用 Apple Developer ID 簽署並公證", rendered)
+        self.assertIn(CURATED_BODY, rendered)
+
+    def test_signed_apple_with_unsigned_update_auth_is_honest_mixed(self):
+        result = run_renderer(self.base_args("signed-notarized", "unsigned"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = self.output.read_text(encoding="utf-8")
+        for token in (
+            "SIGNED & NOTARIZED",
+            "已使用 Apple Developer ID 簽署並公證",
+            "Update authenticity: unsigned / unkeyed",
+            "更新真實性：未簽署／無金鑰",
+        ):
+            self.assertIn(token, rendered)
+        self.assertNotIn("project-signed", rendered)
+        self.assertNotIn(FINGERPRINT, rendered)
+        self.assertIn(CURATED_BODY, rendered)
+
+    def test_notice_order_single_occurrence_and_footer(self):
+        args = self.base_args("signed-notarized", "signed", FINGERPRINT) + [
+            "--previous-tag",
+            "v1.2.2",
+        ]
+        result = run_renderer(args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = self.output.read_text(encoding="utf-8")
+        apple_idx = rendered.index("Release status: SIGNED & NOTARIZED")
+        update_idx = rendered.index("Update authenticity: project-signed")
+        curated_idx = rendered.index("## KeyKey for macOS v1.2.3")
+        footer_idx = rendered.index("**Full Changelog**")
+        self.assertLess(apple_idx, update_idx)
+        self.assertLess(update_idx, curated_idx)
+        self.assertLess(curated_idx, footer_idx)
+        self.assertEqual(rendered.count("Release status:"), 1)
+        self.assertEqual(rendered.count("Update authenticity:"), 1)
+        self.assertEqual(rendered.count("**Full Changelog**"), 1)
+        self.assertEqual(rendered.count(FINGERPRINT), 2)
+        self.assertIn(CURATED_BODY, rendered)
+
+    def test_signed_update_auth_requires_fingerprint(self):
+        args = self.base_args("unsigned-unnotarized", "signed")
+        result = run_renderer(args)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("[ERROR]", result.stderr)
+        self.assertIn("fingerprint", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_invalid_update_auth_fingerprint_fails(self):
+        for bad in ("A" * 64, "a" * 63, "a" * 65, "g" * 64, "0123456789abcdef" * 3, ""):
+            args = self.base_args("unsigned-unnotarized", "signed", bad)
+            result = run_renderer(args)
+            self.assertNotEqual(result.returncode, 0, f"fingerprint={bad!r}")
+            self.assertIn("[ERROR]", result.stderr)
+            self.assertFalse(self.output.exists())
+
+    def test_invalid_update_auth_mode_fails(self):
+        result = run_renderer(self.base_args("unsigned-unnotarized", "bogus"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("[ERROR]", result.stderr)
+        self.assertIn("update-auth-mode", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_unsigned_update_auth_rejects_fingerprint(self):
+        args = self.base_args("unsigned-unnotarized", "unsigned", FINGERPRINT)
+        result = run_renderer(args)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("[ERROR]", result.stderr)
+        self.assertIn("fingerprint", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_missing_update_auth_mode_fails(self):
+        args = self.base_args()
+        idx = args.index("--update-auth-mode")
+        del args[idx : idx + 2]
+        result = run_renderer(args)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--update-auth-mode", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_previous_tag_footer_appended(self):
         args = self.base_args() + ["--previous-tag", "v1.2.2"]
@@ -140,6 +284,8 @@ class RenderReleaseNotesTests(unittest.TestCase):
             "1.2.3",
             "--signing-mode-file",
             str(mode_file),
+            "--update-auth-mode",
+            "unsigned",
             "--owner",
             "example-org",
             "--repo",
@@ -163,6 +309,8 @@ class RenderReleaseNotesTests(unittest.TestCase):
             "v1.2.3",
             "--signing-mode-file",
             str(mode_file),
+            "--update-auth-mode",
+            "unsigned",
             "--owner",
             "example-org",
             "--repo",
@@ -180,12 +328,14 @@ class RenderReleaseNotesTests(unittest.TestCase):
         result = run_renderer(self.base_args())
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("[ERROR]", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_empty_release_notes_fails(self):
         self.notes.write_text("  \n\t\n", encoding="utf-8")
         result = run_renderer(self.base_args())
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("[ERROR]", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_version_heading_mismatch_fails(self):
         self.notes.write_text(
@@ -194,12 +344,14 @@ class RenderReleaseNotesTests(unittest.TestCase):
         result = run_renderer(self.base_args())
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("[ERROR]", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_invalid_signing_mode_fails(self):
         args = self.base_args("unsigned")
         result = run_renderer(args)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("[ERROR]", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_invalid_version_fails(self):
         args = self.base_args()
@@ -208,6 +360,7 @@ class RenderReleaseNotesTests(unittest.TestCase):
         result = run_renderer(args)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("[ERROR]", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_tag_version_mismatch_fails(self):
         args = self.base_args()
@@ -216,6 +369,7 @@ class RenderReleaseNotesTests(unittest.TestCase):
         result = run_renderer(args)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("[ERROR]", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_invalid_owner_and_repo_fail(self):
         for bad in ("bad/owner", "..", ".", "bad owner", "bad$owner"):
@@ -225,6 +379,7 @@ class RenderReleaseNotesTests(unittest.TestCase):
             result = run_renderer(args)
             self.assertNotEqual(result.returncode, 0, f"owner={bad}")
             self.assertIn("[ERROR]", result.stderr)
+            self.assertFalse(self.output.exists())
 
         args = self.base_args()
         idx = args.index("--repo")
@@ -232,6 +387,7 @@ class RenderReleaseNotesTests(unittest.TestCase):
         result = run_renderer(args)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("[ERROR]", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_output_written_atomically_without_temp_siblings(self):
         result = run_renderer(self.base_args())
@@ -257,6 +413,8 @@ class RenderReleaseNotesTests(unittest.TestCase):
                 f"v{version}",
                 "--signing-mode",
                 "unsigned-unnotarized",
+                "--update-auth-mode",
+                "unsigned",
                 "--owner",
                 "example-org",
                 "--repo",
