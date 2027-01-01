@@ -14,6 +14,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+set -a
+# shellcheck source=Tools/test-timeouts.env
+source "$ROOT_DIR/Tools/test-timeouts.env"
+set +a
 CARGO_BIN="${CARGO_BIN:-cargo}"
 CALLER_RUST_NIGHTLY="${RUST_NIGHTLY:-}"
 # shellcheck source=Tools/ci-toolchains.env
@@ -53,7 +57,9 @@ mkdir -p "$TMP_USER"
 
 if [[ "$MODE" == "normal" ]]; then
     TARGET_DIR="$ROOT_DIR/build/c-abi-normal"
-    "$CARGO_BIN" build \
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-cargo-build \
+        --phase build --tier c-abi-build -- \
+        "$CARGO_BIN" build \
         --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml" \
         --lib \
         --target-dir "$TARGET_DIR"
@@ -62,13 +68,17 @@ if [[ "$MODE" == "normal" ]]; then
         echo "[FAIL] C ABI smoke: static library missing at $LIB" >&2
         exit 1
     fi
-    clang \
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-clang-build \
+        --phase build --tier c-abi-build -- \
+        clang \
         -I "$ROOT_DIR/include" \
         "$ROOT_DIR/Tools/tests/kk_abi_smoke.c" \
         "$LIB" \
         -lsqlite3 -framework CoreFoundation \
         -o "$BIN"
-    "$BIN" "$ROOT_DIR" "$TMP_USER"
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-smoke \
+        --phase test --tier c-abi-tests -- \
+        "$BIN" "$ROOT_DIR" "$TMP_USER"
     exit 0
 fi
 
@@ -99,6 +109,8 @@ fi
 
 TARGET_DIR="$ROOT_DIR/build/c-abi-asan"
 CARGO_TARGET_DIR="$TARGET_DIR" RUSTFLAGS="-Zsanitizer=address" \
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-cargo-build \
+    --phase build --tier c-abi-build -- \
     "$CARGO_BIN" +"$RUST_NIGHTLY" build \
     --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml" \
     --lib \
@@ -112,7 +124,9 @@ if [[ ! -f "$LIB" ]]; then
 fi
 
 # Compile the harness object with clang ASan instrumentation only.
-clang -O0 -fsanitize=address -fno-omit-frame-pointer -g \
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-clang-object \
+    --phase build --tier c-abi-build -- \
+    clang -O0 -fsanitize=address -fno-omit-frame-pointer -g \
     -I "$ROOT_DIR/include" \
     -c "$ROOT_DIR/Tools/tests/kk_abi_smoke.c" \
     -o "$OBJ"
@@ -125,14 +139,18 @@ SHIM_ARGS=()
 if [[ -n "$CLANG_ASAN_SYM" ]]; then
     CSYM="${CLANG_ASAN_SYM#_}"
     printf 'void %s(void) {}\n' "$CSYM" > "$SHIM_SRC"
-    clang -c "$SHIM_SRC" -o "$SHIM_OBJ"
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-clang-shim \
+        --phase build --tier c-abi-build -- \
+        clang -c "$SHIM_SRC" -o "$SHIM_OBJ"
     SHIM_ARGS=("$SHIM_OBJ")
 fi
 
 RUST_LIBDIR="$(rustc +"$RUST_NIGHTLY" --print target-libdir --target "$TARGET")"
 
 # Final link WITHOUT -fsanitize=address; link only Rust's ASan runtime dylib.
-clang \
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-clang-link \
+    --phase build --tier c-abi-build -- \
+    clang \
     "$OBJ" \
     ${SHIM_ARGS[@]+"${SHIM_ARGS[@]}"} \
     "$LIB" \
@@ -143,5 +161,7 @@ clang \
     -o "$BIN"
 
 # Run with default environment; never set ASAN_OPTIONS=detect_leaks=1.
-env -u ASAN_OPTIONS "$BIN" "$ROOT_DIR" "$TMP_USER"
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-smoke \
+    --phase test --tier c-abi-tests -- \
+    env -u ASAN_OPTIONS "$BIN" "$ROOT_DIR" "$TMP_USER"
 echo "[PASS] C ABI smoke (ASan)"

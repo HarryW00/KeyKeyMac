@@ -2,6 +2,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+set -a
+# shellcheck source=Tools/test-timeouts.env
+source "$ROOT_DIR/Tools/test-timeouts.env"
+set +a
 CARGO_BIN="${CARGO_BIN:-$HOME/.cargo/bin/cargo}"
 VERSION="$(sed -n 's/^version = "\([^"]*\)".*/\1/p' "$ROOT_DIR/EngineRust/Cargo.toml" | tr -d '\r' | head -n 1)"
 if [[ -z "$VERSION" ]]; then
@@ -90,11 +94,17 @@ else
 fi
 
 echo "=== [1/7] Running Rust Unit Tests (EngineRust) ==="
-"$CARGO_BIN" test --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml"
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label rust-unit-tests --phase test \
+  --tier rust-tests -- \
+  "$CARGO_BIN" test --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml"
 
 echo "=== [2/7] Building Universal Rust libkeykey_engine.a & KeyKeyDbCooker (arm64 + x86_64) ==="
-"$CARGO_BIN" build --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml" --release --target aarch64-apple-darwin
-"$CARGO_BIN" build --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml" --release --target x86_64-apple-darwin
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label rust-build-aarch64 --phase build \
+  --tier rust-build -- \
+  "$CARGO_BIN" build --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml" --release --target aarch64-apple-darwin
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label rust-build-x86_64 --phase build \
+  --tier rust-build -- \
+  "$CARGO_BIN" build --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml" --release --target x86_64-apple-darwin
 
 lipo -create \
   "$ROOT_DIR/EngineRust/target/aarch64-apple-darwin/release/libkeykey_engine.a" \
@@ -110,40 +120,28 @@ lipo -info "$UNIV_DIR/libkeykey_engine.a"
 lipo -info "$UNIV_DIR/KeyKeyDbCooker"
 
 SDK_PATH="$(xcrun --show-sdk-path)"
-SHARED_SRCS=(
-  "$ROOT_DIR/MacOS/Shared/KeyKeyWireDecoder.swift"
-  "$ROOT_DIR/MacOS/Shared/PlistStore.swift"
-  "$ROOT_DIR/MacOS/Shared/CinHelper.swift"
-  "$ROOT_DIR/MacOS/Shared/Localization.swift"
-  "$ROOT_DIR/MacOS/Shared/MacKeyTranslator.swift"
-  "$ROOT_DIR/MacOS/Shared/KeyKeyEngineWrapper.swift"
-  "$ROOT_DIR/MacOS/Shared/KeyKeyTheme.swift"
-  "$ROOT_DIR/MacOS/Shared/KeyKeyIconRenderer.swift"
-)
-IME_SRCS=(
-  "$ROOT_DIR/MacOS/IME/ToolTipAndToastPanel.swift"
-  "$ROOT_DIR/MacOS/IME/CandidatePanel.swift"
-  "$ROOT_DIR/MacOS/IME/FloatingInputBufferPanel.swift"
-  "$ROOT_DIR/MacOS/IME/FloatingBarPanel.swift"
-  "$ROOT_DIR/MacOS/IME/SymbolPanel.swift"
-  "$ROOT_DIR/MacOS/IME/PunctuationKeyboardPanel.swift"
-  "$ROOT_DIR/MacOS/IME/KeyKeyInputController.swift"
-  "$ROOT_DIR/MacOS/IME/AppDelegate.swift"
-  "$ROOT_DIR/MacOS/IME/main.swift"
-)
-PREFS_SRCS=(
-  "$ROOT_DIR/MacOS/Preferences/UpdateChecker.swift"
-  "$ROOT_DIR/MacOS/Preferences/UpdateModels.swift"
-  "$ROOT_DIR/MacOS/Preferences/UpdateStrings.swift"
-  "$ROOT_DIR/MacOS/Preferences/UpdateCoordinator.swift"
-  "$ROOT_DIR/MacOS/Preferences/PreferencesStore.swift"
-  "$ROOT_DIR/MacOS/Preferences/PreferencesTabsCore.swift"
-  "$ROOT_DIR/MacOS/Preferences/PreferencesTabsExtra.swift"
-  "$ROOT_DIR/MacOS/Preferences/PreferencesMain.swift"
-)
+# Discover Swift sources dynamically (bash 3.2 compatible: no mapfile).
+SHARED_SRCS=()
+while IFS= read -r source_file; do
+  SHARED_SRCS+=("$source_file")
+done < <(find "$ROOT_DIR/MacOS/Shared" -maxdepth 1 -type f -name '*.swift' | LC_ALL=C sort)
+IME_SRCS=()
+while IFS= read -r source_file; do
+  IME_SRCS+=("$source_file")
+done < <(find "$ROOT_DIR/MacOS/IME" -maxdepth 1 -type f -name '*.swift' | LC_ALL=C sort)
+# Keep UpdateChecker.swift as the first Preferences entry (privacy-audit static
+# anchor) and auto-discover the remaining Preferences sources.
+PREFS_SRCS=("$ROOT_DIR/MacOS/Preferences/UpdateChecker.swift")
+while IFS= read -r source_file; do
+  if [[ "$source_file" != "$ROOT_DIR/MacOS/Preferences/UpdateChecker.swift" ]]; then
+    PREFS_SRCS+=("$source_file")
+  fi
+done < <(find "$ROOT_DIR/MacOS/Preferences" -maxdepth 1 -type f -name '*.swift' | LC_ALL=C sort)
 
 echo "=== [3/7] Generating KeyKey.icns, KeyKeyMenuTemplate.{pdf,tiff} & docs/assets/keykey-logo.png ==="
-swiftc -O -sdk "$SDK_PATH" \
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label swiftc-icongen --phase build \
+  --tier swift-build -- \
+  swiftc -O -sdk "$SDK_PATH" \
   "$ROOT_DIR/MacOS/Shared/KeyKeyIconRenderer.swift" \
   "$ROOT_DIR/Tools/IconGen.swift" \
   -framework AppKit -framework CoreGraphics -framework CoreText \
@@ -154,14 +152,18 @@ rm -rf "$ICONSET_DIR"
 "$BUILD_DIR/IconGen" "$ICONSET_DIR" "$BUILD_DIR/KeyKeyMenuTemplate.pdf" "$ROOT_DIR/docs/assets/keykey-logo.png"
 iconutil -c icns "$ICONSET_DIR" -o "$BUILD_DIR/KeyKey.icns"
 
-swiftc -O -sdk "$SDK_PATH" \
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label swiftc-licensegen --phase build \
+  --tier swift-build -- \
+  swiftc -O -sdk "$SDK_PATH" \
   "$ROOT_DIR/Tools/LicenseGen.swift" \
   -framework Foundation -framework AppKit \
   -o "$BUILD_DIR/LicenseGen"
 
 echo "=== [4/7] Compiling Universal KeyKey (IME) & KeyKeyPreferences (arm64 + x86_64) ==="
 for ARCH in arm64 x86_64; do
-  swiftc -O -target "${ARCH}-apple-macos${MIN_MACOS}" -sdk "$SDK_PATH" \
+  python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label "swiftc-ime-${ARCH}" --phase build \
+    --tier swift-build -- \
+    swiftc -O -target "${ARCH}-apple-macos${MIN_MACOS}" -sdk "$SDK_PATH" \
     -file-prefix-map "$ROOT_DIR"=keykeymac \
     -import-objc-header "$ROOT_DIR/include/keykey_engine_ffi.h" \
     "${SHARED_SRCS[@]}" "${IME_SRCS[@]}" \
@@ -169,7 +171,9 @@ for ARCH in arm64 x86_64; do
     -lsqlite3 -framework CoreFoundation -framework CoreText -framework Carbon -framework InputMethodKit -framework AppKit \
     -o "$BUILD_DIR/KeyKey-${ARCH}"
 
-  swiftc -O -target "${ARCH}-apple-macos${MIN_MACOS}" -sdk "$SDK_PATH" \
+  python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label "swiftc-prefs-${ARCH}" --phase build \
+    --tier swift-build -- \
+    swiftc -O -target "${ARCH}-apple-macos${MIN_MACOS}" -sdk "$SDK_PATH" \
     -file-prefix-map "$ROOT_DIR"=keykeymac \
     -import-objc-header "$ROOT_DIR/include/keykey_engine_ffi.h" \
     "${SHARED_SRCS[@]}" "${PREFS_SRCS[@]}" "$BUILD_CONFIG_SWIFT" \
@@ -248,27 +252,71 @@ echo "[PASS] Binary path hygiene verified: 0 '/Users/' host paths in KeyKey & Ke
 
 "$ROOT_DIR/Tools/run-c-abi-tests.sh"
 
-swiftc -O -sdk "$SDK_PATH" \
+# Test binaries compile the app UI without MacOS/IME/main.swift (top-level CLI entry).
+IME_TEST_SRCS=()
+for source_file in "${IME_SRCS[@]}"; do
+  if [[ "$(basename "$source_file")" != "main.swift" ]]; then
+    IME_TEST_SRCS+=("$source_file")
+  fi
+done
+
+LEGACY_TEST_SRCS=(
+  "$ROOT_DIR/MacOS/Tests/KeyKeyMacTests.swift"
+  "$ROOT_DIR/MacOS/Tests/KeyKeyUpdaterTests.swift"
+)
+if [[ -f "$ROOT_DIR/MacOS/Tests/KeyKeyTestIsolation.swift" ]]; then
+  LEGACY_TEST_SRCS+=("$ROOT_DIR/MacOS/Tests/KeyKeyTestIsolation.swift")
+fi
+
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label swiftc-golden-tests --phase build \
+  --tier swift-build -- \
+  swiftc -O -sdk "$SDK_PATH" \
   -D KEYKEY_SCREENSHOT_GEN \
   -import-objc-header "$ROOT_DIR/include/keykey_engine_ffi.h" \
   "${SHARED_SRCS[@]}" \
   "${PREFS_SRCS[@]}" \
   "$BUILD_CONFIG_SWIFT" \
-  "$ROOT_DIR/MacOS/IME/ToolTipAndToastPanel.swift" \
-  "$ROOT_DIR/MacOS/IME/CandidatePanel.swift" \
-  "$ROOT_DIR/MacOS/IME/FloatingInputBufferPanel.swift" \
-  "$ROOT_DIR/MacOS/IME/FloatingBarPanel.swift" \
-  "$ROOT_DIR/MacOS/IME/SymbolPanel.swift" \
-  "$ROOT_DIR/MacOS/IME/PunctuationKeyboardPanel.swift" \
-  "$ROOT_DIR/MacOS/IME/KeyKeyInputController.swift" \
-  "$ROOT_DIR/MacOS/IME/AppDelegate.swift" \
-  "$ROOT_DIR/MacOS/Tests/KeyKeyMacTests.swift" \
-  "$ROOT_DIR/MacOS/Tests/KeyKeyUpdaterTests.swift" \
+  "${IME_TEST_SRCS[@]}" \
+  "${LEGACY_TEST_SRCS[@]}" \
   "$UNIV_DIR/libkeykey_engine.a" \
   -lsqlite3 -framework CoreFoundation -framework CoreText -framework AppKit -framework Carbon -framework InputMethodKit -framework SwiftUI -framework CryptoKit \
   -o "$UNIV_DIR/KeyKeyMacTests"
 
-"$UNIV_DIR/KeyKeyMacTests" "$APP_BUNDLE/Contents/Resources" "$APP_BUNDLE"
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label run-golden-tests --phase test \
+  --tier swift-tests -- \
+  "$UNIV_DIR/KeyKeyMacTests" "$APP_BUNDLE/Contents/Resources" "$APP_BUNDLE"
+
+# Standalone M2 suites each define their own @main entry point and are compiled
+# into dedicated binaries. When none exist this loop is a clean no-op.
+while IFS= read -r M2_SUITE_SRC; do
+  [[ -n "$M2_SUITE_SRC" ]] || continue
+  M2_SUITE_NAME="$(basename "$M2_SUITE_SRC" .swift)"
+  M2_SUITE_SRCS=(
+    "${SHARED_SRCS[@]}"
+    "${PREFS_SRCS[@]}"
+    "$BUILD_CONFIG_SWIFT"
+    "${IME_TEST_SRCS[@]}"
+  )
+  if [[ -f "$ROOT_DIR/MacOS/Tests/KeyKeyTestIsolation.swift" ]]; then
+    M2_SUITE_SRCS+=("$ROOT_DIR/MacOS/Tests/KeyKeyTestIsolation.swift")
+  fi
+  M2_SUITE_SRCS+=("$M2_SUITE_SRC")
+
+  python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label "swiftc-${M2_SUITE_NAME}" --phase build \
+    --tier swift-build -- \
+    swiftc -O -sdk "$SDK_PATH" \
+    -D KEYKEY_SCREENSHOT_GEN \
+    -file-prefix-map "$ROOT_DIR"=keykeymac \
+    -import-objc-header "$ROOT_DIR/include/keykey_engine_ffi.h" \
+    "${M2_SUITE_SRCS[@]}" \
+    "$UNIV_DIR/libkeykey_engine.a" \
+    -lsqlite3 -framework CoreFoundation -framework CoreText -framework AppKit -framework Carbon -framework InputMethodKit -framework SwiftUI -framework CryptoKit \
+    -o "$UNIV_DIR/$M2_SUITE_NAME"
+
+  python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label "run-${M2_SUITE_NAME}" --phase test \
+    --tier swift-tests -- \
+    "$UNIV_DIR/$M2_SUITE_NAME" "$APP_BUNDLE/Contents/Resources" "$APP_BUNDLE"
+done < <(find "$ROOT_DIR/MacOS/Tests" -maxdepth 1 -type f -name 'KeyKeyM2*Tests.swift' | LC_ALL=C sort)
 
 if [[ "$INSTALL_USER" -eq 1 ]]; then
   echo "=== Installing KeyKey.app to ~/Library/Input Methods/KeyKey.app ==="

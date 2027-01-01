@@ -16,6 +16,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=Tools/ci-toolchains.env
 source "$ROOT_DIR/Tools/ci-toolchains.env"
+set -a
+# shellcheck source=Tools/test-timeouts.env
+source "$ROOT_DIR/Tools/test-timeouts.env"
+set +a
 
 CARGO_BIN="${CARGO_BIN:-cargo}"
 TARGET="${KEYKEY_SANITIZER_TARGET:-$(uname -m)-apple-darwin}"
@@ -78,6 +82,8 @@ run_asan() {
     ensure_nightly
     CARGO_TARGET_DIR="${KEYKEY_ASAN_TARGET_DIR:-$ROOT_DIR/build/asan-target}" \
         RUSTFLAGS="-Zsanitizer=address" \
+        python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label sanitizer-asan-rust \
+        --phase test --tier sanitizers -- \
         "$CARGO_BIN" +"$NIGHTLY" test \
         --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml" \
         --target "$TARGET" \
@@ -90,6 +96,8 @@ run_tsan() {
     ensure_nightly
     CARGO_TARGET_DIR="${KEYKEY_TSAN_TARGET_DIR:-$ROOT_DIR/build/tsan-target}" \
         RUSTFLAGS="-Zsanitizer=thread" \
+        python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label sanitizer-tsan-rust \
+        --phase test --tier sanitizers -- \
         "$CARGO_BIN" +"$NIGHTLY" test \
         --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml" \
         --target "$TARGET" \
