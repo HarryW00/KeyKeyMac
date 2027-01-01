@@ -25,7 +25,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/keithligh/KeyKeyMac/releases/latest"><img src="docs/assets/badge-release.svg" alt="最新版本 v1.1.3" height="24" /></a>
+    <a href="https://github.com/HarryW00/KeyKeyMac/releases/latest"><img src="docs/assets/badge-release.svg" alt="最新版本 v1.1.3" height="24" /></a>
     <a href="https://github.com/keithligh/KeyKeyMac"><img src="docs/assets/badge-star-zh.svg" alt="GitHub: 按 Star 支持專案" height="24" /></a>
     <a href="#下載及安裝"><img src="docs/assets/badge-platform.svg" alt="macOS 13+: Apple Silicon 與 Intel" height="24" /></a>
     <a href="#內建輸入法與常用快捷鍵"><img src="docs/assets/badge-hk.svg" alt="內建輸入法：粵、鬆、耶、速、倉、混、筆、拼、注、.cin" height="24" /></a>
@@ -45,6 +45,7 @@
     <a href="#為何選擇-keykeymac">為何選擇 KeyKeyMac</a> &nbsp;·&nbsp;
     <a href="#核心系統架構">系統架構</a> &nbsp;·&nbsp;
     <a href="#私隱保障與開源詞庫授權">開源授權</a> &nbsp;·&nbsp;
+    <a href="#發佈信任與簽署狀態release-trust--verification">信任與簽署</a> &nbsp;·&nbsp;
     <a href="#從原始碼編譯與測試">從原始碼編譯</a> &nbsp;·&nbsp;
     <a href="#支持與推廣">支持專案</a> &nbsp;·&nbsp;
     <a href="#作者">作者</a>
@@ -98,25 +99,46 @@ KeyKeyMac 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作為預設
 
 | 安裝檔案 | 說明 |
 | :--- | :--- |
-| **[`KeyKeyMac-1.1.3.pkg`](https://github.com/keithligh/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3.pkg)** | **推薦：** macOS 原生安裝程式（安裝至 `~/Library/Input Methods/KeyKey.app` 並自動註冊至 macOS 輸入來源） |
-| [`KeyKeyMac-1.1.3-Universal.dmg`](https://github.com/keithligh/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3-Universal.dmg) | 通用磁碟映像檔（內附 `KeyKeyMac-1.1.3.pkg`、`Uninstall KeyKeyMac.command` 解除安裝腳本與授權文件） |
-| [所有版本（`v1.1.3`）](https://github.com/keithligh/KeyKeyMac/releases/latest) | 版本更新紀錄與 [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyMac/releases/download/v1.1.3/SHA256SUMS.txt)（SHA-256 校驗值） |
+| **[`KeyKeyMac-1.1.3.pkg`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3.pkg)** | **推薦：** macOS 原生安裝程式（安裝至 `~/Library/Input Methods/KeyKey.app` 並自動註冊至 macOS 輸入來源） |
+| [`KeyKeyMac-1.1.3-Universal.dmg`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3-Universal.dmg) | 通用磁碟映像檔（內附 `KeyKeyMac-1.1.3.pkg`、`Uninstall KeyKeyMac.command` 解除安裝腳本與授權文件） |
+| [所有版本（`v1.1.3`）](https://github.com/HarryW00/KeyKeyMac/releases/latest) | 版本更新紀錄與 [`SHA256SUMS.txt`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/SHA256SUMS.txt)（SHA-256 校驗值） |
+
+> [!IMPORTANT]
+> **目前公開發佈檔案為未簽署／未公證（ad-hoc 簽署）。** 本分支現時發佈的 `KeyKeyMac-1.1.3.pkg` 與 `KeyKeyMac-1.1.3-Universal.dmg` 沒有 Apple Developer ID 簽名，亦未經 Apple 公證，因此 macOS Gatekeeper 會顯示警告，屬預期行為。信任錨點是**官方儲存庫**加上**您獨立核對的 SHA-256**；請先完成以下校驗再安裝，詳見[發佈信任與簽署狀態](#發佈信任與簽署狀態release-trust--verification)與 [`ReleaseNotes.md`](ReleaseNotes.md)。
+
+### 獨立核對 SHA-256（安裝前建議先做）
+
+```bash
+cd ~/Downloads
+REPO="HarryW00/KeyKeyMac"
+VERSION="1.1.3"
+curl -fsSLO "https://github.com/${REPO}/releases/download/v${VERSION}/SHA256SUMS.txt"
+shasum -a 256 -c SHA256SUMS.txt
+# 手動核對替代做法：
+shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
+```
+
+- **相符代表通過：** `shasum -a 256 -c SHA256SUMS.txt` 會逐行核對清單內檔案的實際摘要，全部顯示 `OK` 即表示下載檔與發佈清單一致。
+- **不符即不要安裝：** 若任何一行顯示 `FAILED`，請勿安裝該檔案；請刪除後重新由官方儲存庫的 Releases 頁面下載，並重新執行上述校驗。
+- 本文件針對 fork 發佈通道 `HarryW00/KeyKeyMac`；上游儲存庫 `keithligh/KeyKeyMac` 的建置會指向 `keithligh/KeyKeyMac`，請以您實際下載來源儲存庫的 `SHA256SUMS.txt` 為準（建置通道設定見[發佈信任與簽署狀態](#發佈信任與簽署狀態release-trust--verification)）。
+- 由原始碼自行編譯是無需信任預編譯檔案的替代路徑，詳見[從原始碼編譯與測試](#從原始碼編譯與測試)。
 
 ### 3 步完成 macOS 安裝
 
 1. **下載並執行 `KeyKeyMac-1.1.3.pkg`**（或開啟 `KeyKeyMac-1.1.3-Universal.dmg` 後雙擊 `KeyKeyMac-1.1.3.pkg`）。
-   > **macOS Gatekeeper 提示（未經付費 Apple Developer ID 公證之開源版本）：** 若系統顯示「無法驗證開發者」或「Apple 無法檢查是否包含惡意軟體」，只需：
+   > **macOS Gatekeeper 提示（未簽署／未公證之 ad-hoc 開源版本）：** 本版本沒有付費 Apple Developer ID 簽署與公證，若系統顯示「無法驗證開發者」或「Apple 無法檢查是否包含惡意軟體」，屬預期行為。**請先完成上方 SHA-256 校驗**，再選擇以下其中一種方式：
    > - **按右鍵（或按住 Control 點按）** `KeyKeyMac-1.1.3.pkg` → 選擇「**打開**」，或前往「**系統設定 → 隱私權與安全性**」點按「**強制打開**」；或
-   > - 於核對 `SHA256SUMS.txt` 後，在終端機移除瀏覽器下載隔離屬性：
+   > - **僅在核對 `SHA256SUMS.txt` 之後**，在終端機移除此下載檔的隔離屬性（不應作為預設做法）：
    >   ```bash
    >   xattr -dr com.apple.quarantine ~/Downloads/KeyKeyMac-1.1.3*
    >   ```
+   > - 請**不要**全域停用 Gatekeeper 或系統安全評估；上述步驟只針對此單一已核對的安裝檔。
 2. **依安裝精靈完成安裝：** 會將 `KeyKey.app` 安裝至 `~/Library/Input Methods/KeyKey.app`（並自動清理舊版 `/Library/Input Methods/KeyKey.app`）且自動註冊 **KeyKey** 輸入來源。
 3. **切換至 KeyKey：** 按 **`⌃Space`**（`Control + Space`）或地球儀鍵（`🌐`）。若選單列未即時顯示 **KeyKey**，請前往「**系統設定 → 鍵盤 → 文字輸入 → 輸入來源 → 編輯… → `+` → 繁體中文 → KeyKey**」手動勾選，或登出再登入一次。
 
 ### 更新與乾淨解除安裝
 
-- **應用程式內手動檢查更新：** 點按浮動語言列 `⚙`（或選單列輸入法選單）→ **檢查更新…**，或前往 **偏好設定 → 關於 → 立即檢查更新**。`KeyKeyPreferences.app` 僅於您主動點按時透過 HTTPS 查詢 GitHub Releases，並於開啟安裝包前嚴格驗證 `SHA256SUMS.txt`；升級完整保留 `~/Library/Application Support/KeyKey`。
+- **應用程式內手動檢查更新：** 點按浮動語言列 `⚙`（或選單列輸入法選單）→ **檢查更新…**，或前往 **偏好設定 → 關於 → 立即檢查更新**。`KeyKeyPreferences.app` 僅於您主動點按時透過 HTTPS 查詢 GitHub Releases（啟動與背景零聯網）；更新程式會嚴格核對 `SHA256SUMS.txt`、預期的 owner/repo/tag 下載路徑，並在 GitHub API 提供 `sha256` 資產摘要時交叉核對摘要一致；核對通過後會先顯示已驗證的檔名與 SHA-256，必須由您明確點按 **「開啟安裝程式」（Open Installer）** 才會開啟安裝檔（絕不自動開啟）。失敗時會以本地化訊息提示重試、前往發佈頁面手動核對或從原始碼編譯；升級完整保留 `~/Library/Application Support/KeyKey`。
 - **零殘留解除安裝：** 雙擊 `.dmg` 內的 **`Uninstall KeyKeyMac.command`**（或執行 `"./Packaging/macOS/Uninstall KeyKeyMac.command"`），即可自動停用並移除 `KeyKey.app` 與安裝收據，並預設安全保留 `~/Library/Application Support/KeyKey` 個人詞庫與自訂 `.cin` 表格（可於提示時選擇一併清除或加上 `--purge-user-data`）。
 
 ---
@@ -243,25 +265,63 @@ KeyKeyMac 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作為預設
 
 ---
 
+## 發佈信任與簽署狀態（Release Trust & Verification）
+
+- **目前公開發佈狀態：未簽署／未公證（ad-hoc 簽署）。** 本分支現時發佈的 `.pkg` 與 `.dmg` 沒有 Apple Developer ID 簽署，且未經 Apple 公證（Apple 並未驗證此版本）；macOS Gatekeeper 會顯示警告，屬預期行為。信任錨點是**官方原始碼儲存庫**加上**您獨立核對的 SHA-256**，請依[下載及安裝](#下載及安裝)的 `SHA256SUMS.txt` 校驗步驟自行確認後再安裝。
+- **信任模型的限制：** 現時沒有獨立的專案簽署金鑰，也沒有 Apple 身分驗證。更新程式（`KeyKeyPreferences.app`）會嚴格核對 `SHA256SUMS.txt`、預期的 owner/repo/tag 下載路徑，以及 GitHub API 提供的 `sha256` 資產摘要（若有提供）；但安裝檔與校驗清單同樣來自 GitHub Releases 的**同一發佈通道**，因此這屬於同一通道內的縱深防禦（defense-in-depth），**不等同**於獨立專案金鑰的真實性保證。獨立的分離式簽章（detached-signature）介面已預留但**尚未啟用**。
+- **更新程式行為：** 僅在使用者主動點按時於 `KeyKeyPreferences.app` 內透過 HTTPS 查詢；核對通過後先顯示已驗證的 SHA-256 與檔名，必須由您明確點按 **「開啟安裝程式」（Open Installer）** 才會開啟安裝檔，**絕不自動開啟**；任何失敗都會以本地化訊息說明並提供重試、開啟發佈頁面手動核對或從原始碼編譯的指引。
+- **建置時決定的發佈通道：** 更新通道於建置時由 `Tools/release-channel.conf` 決定，沒有執行期切換選項。本分支（fork）建置指向 `HarryW00/KeyKeyMac`；上游儲存庫 `keithligh/KeyKeyMac` 的建置則指向 `keithligh/KeyKeyMac`（上游匯出時會重設此設定）。實際生效通道會顯示於應用程式「關於」、更新介面與發佈說明文件。
+- **發佈說明流程：** 公開發佈的版本說明以人工整理的 [`ReleaseNotes.md`](ReleaseNotes.md) 為唯一來源，發佈工作流程會依實際建置模式（`dist/SIGNING_MODE`：`unsigned-unnotarized` 或 `signed-notarized`）在最前面加上產生的雙語簽署狀態提示，並可附加自動產生的版本比較頁尾；簽署版本不會保留過時的未簽署警告。
+- **未來簽署／公證啟用路徑：** 本機建置需同時設定 `APPLE_DEV_ID_APP`、`APPLE_DEV_ID_INSTALLER`、`APPLE_NOTARY_PROFILE`（可選 `APPLE_NOTARY_KEYCHAIN`）；三者必須完整一致，部分設定或缺漏會在建置前直接失敗，任何簽署／公證／裝訂／驗證失敗都會中止，**絕不靜默降級**為 ad-hoc。簽署模式下 `.pkg` 與 `.dmg` **兩者**都必須通過 Developer ID 簽名、公證狀態為 `Accepted`、`stapler validate` 裝訂驗證與 Gatekeeper `spctl` 評估後才可上載。
+- **Fork CI 憑證與發佈設定：** 憑證匯入與 fork 發佈通道接線由 fork 專屬的發佈工作流程負責，使用以下 GitHub Actions Secrets：`APPLE_DEV_ID_APP_CERT_P12_BASE64`、`APPLE_DEV_ID_APP_CERT_PASSWORD`、`APPLE_DEV_ID_INSTALLER_CERT_P12_BASE64`、`APPLE_DEV_ID_INSTALLER_CERT_PASSWORD`、`APPLE_NOTARY_APPLE_ID`、`APPLE_NOTARY_TEAM_ID`、`APPLE_NOTARY_PASSWORD`；fork 亦設定 Repo Variable `KEYKEY_EXTERNAL_RELEASE_WORKFLOW=true`，令通用未簽署工作流程略過重複的 tag 發佈，由 fork 工作流程主導發佈。上游 PR 只包含與儲存庫無關的輔助程式與驗證邏輯，沒有憑證時自動略過（no-op），不會帶入任何 fork 憑證名稱或通道設定。
+- 完整授權與語料出處見 [`LICENSE.txt`](LICENSE.txt)（MIT）與 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；發佈信任提示同時見於 [`ReleaseNotes.md`](ReleaseNotes.md) 與安裝程式畫面（Welcome／Conclusion）。
+
+---
+
 ## 從原始碼編譯與測試
 
-需求：macOS 13+、**Xcode Command Line Tools**（`xcode-select --install`）與 **Rust**（`aarch64-apple-darwin` + `x86_64-apple-darwin`）。
+需求：macOS 13+、**Xcode Command Line Tools**（`xcode-select --install`）與 **Rust**（`aarch64-apple-darwin` + `x86_64-apple-darwin`）。預設建置不需要任何簽署憑證，會產出未簽署／未公證（ad-hoc）檔案。
 
 ```bash
 # 0. 安裝 Apple Silicon 與 Intel Rust 目標
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
-# 1. 完整通用編譯 + Rust 單元測試 (107) + 離線與路徑稽核 + KeyKeyMacTests + .pkg/.dmg 打包
+# 1. 完整通用編譯 + Rust 測試 (126 單元 + 12 ABI + 5 Unicode) + C ABI 冒煙測試 + 私隱／授權來源稽核 + KeyKeyMacTests + .pkg/.dmg 打包
+#    預設未簽署模式：產出 ad-hoc 檔案，dist/SIGNING_MODE 記錄為 unsigned-unnotarized
 ./Tools/build-macos.sh --package
 
 # 2. 選用：同時安裝並註冊至 ~/Library/Input Methods/KeyKey.app 供本機測試
 ./Tools/build-macos.sh --install-user --package
 
-# 3. 選用：使用 Apple Developer ID 簽署與公證正式發佈包
+# 3. C ABI 正常快速驗證（使用 clang 連結 -lsqlite3 -framework CoreFoundation）
+./Tools/run-c-abi-tests.sh
+
+# 4. 阻塞式 AddressSanitizer 檢查（固定使用 nightly-2026-12-30 與 rust-src）
+rustup toolchain install nightly-2026-12-30 --profile minimal --component rust-src --target aarch64-apple-darwin
+./Tools/run-sanitizer-tests.sh asan
+
+# 5. 選用：排程淨化器檢查（與 .github/workflows/ci-sanitizers.yml 相同：TSan 與 Swift/Clang 檢查）
+./Tools/run-sanitizer-tests.sh scheduled
+
+# 6. 選用：使用 Apple Developer ID 簽署與公證正式發佈包
 APPLE_DEV_ID_APP="Developer ID Application: Your Name (TEAMID)" \
 APPLE_DEV_ID_INSTALLER="Developer ID Installer: Your Name (TEAMID)" \
 APPLE_NOTARY_PROFILE="keykey-notary-profile" \
   ./Tools/build-macos.sh --package
+# 簽署模式要求 .pkg 與 .dmg 兩者都通過簽名、公證 Accepted、stapler validate 與 Gatekeeper spctl 評估，否則失敗中止。
+
+# 7. 私隱／授權稽核：來源稽核（原始碼、文件與鎖定上游語料）
+python3 Tools/audit-privacy-license.py --repo-root . --source-only
+
+# 8. 私隱／授權稽核：打包後產物稽核（.pkg／.dmg／stage 套件）
+python3 Tools/audit-privacy-license.py --repo-root . --artifacts-only
+
+# 9. Python／shell 夾具測試與 KeyKeyWin 同步守門驗證器（與 CI 相同）
+for t in test_config_version test_audit_privacy_license test_render_notes test_release_docs test_ci_workflows test_sync_guards; do
+  python3 "Tools/tests/$t.py"
+done
+bash Tools/tests/test_release_pipeline.sh
+python3 Tools/verify-sync-guards.py --repo-root .
 ```
 
 ---

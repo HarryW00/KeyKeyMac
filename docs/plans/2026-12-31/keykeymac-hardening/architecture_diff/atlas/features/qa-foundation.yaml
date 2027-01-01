@@ -1,0 +1,34 @@
+slug: qa-foundation
+title: qa-foundation
+story: ''
+dependsOn: []
+submodules:
+  - slug: c-abi-tests
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: sanitizer-ci
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: text-boundary-audit
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: existing-qa-gate
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+edges: []

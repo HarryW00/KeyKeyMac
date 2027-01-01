@@ -301,7 +301,8 @@ public enum KeyKeyPlistStore {
     public static func writeDataAtomic(
         path: String,
         data: Data,
-        requireNonEmpty: Bool = true
+        requireNonEmpty: Bool = true,
+        newFileMode: mode_t? = nil
     ) throws {
         guard !path.isEmpty else {
             throw NSError(
@@ -349,8 +350,9 @@ public enum KeyKeyPlistStore {
         }
 
         // Start restrictive (0600) when replacing an existing file so private modes (e.g. 0600)
-        // never experience a broader-permission exposure window before rename.
-        let createMode: mode_t = (existingMode != nil) ? mode_t(0o600) : mode_t(0o644)
+        // never experience a broader-permission exposure window before rename. New files default
+        // to 0644 unless the caller requests a stricter mode (e.g. updater staging uses 0600).
+        let createMode: mode_t = (existingMode != nil) ? mode_t(0o600) : (newFileMode ?? mode_t(0o644))
         fd = Darwin.open(tmpPath, O_WRONLY | O_CREAT | O_EXCL, createMode)
         guard fd >= 0 else {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))

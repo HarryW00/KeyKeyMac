@@ -7,13 +7,20 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      allow_signing_mode_change:
+        description: 'Allow --clobber to replace a published release with a different signing mode'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build-and-test:
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always
 
@@ -26,7 +33,7 @@ jobs:
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
-      - name: Build Universal KeyKeyMac, run Rust & Golden tests, and package .pkg/.dmg
+      - name: Build Universal KeyKeyMac, run Rust & Golden tests, and package .pkg/.dmg (unsigned fallback)
         run: |
           CARGO_BIN="$(which cargo)" ./Tools/build-macos.sh --package
 
@@ -57,6 +64,19 @@ jobs:
           "./Packaging/macOS/Uninstall KeyKeyMac.command" --self-test "$RUNNER_TEMP/kk-uninst"
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
 
+      - name: Audit privacy, licenses and upstream split (artifacts)
+        run: |
+          python3 Tools/audit-privacy-license.py --repo-root . --artifacts-only \
+            --stage-dir build/stage --dist-dir dist
+
+      - name: Run Python/shell fixture test suites and sync guard verifier
+        run: |
+          for t in test_config_version test_audit_privacy_license test_render_notes test_release_docs test_ci_workflows test_sync_guards; do
+            python3 "Tools/tests/$t.py"
+          done
+          bash Tools/tests/test_release_pipeline.sh
+          python3 Tools/verify-sync-guards.py --repo-root .
+
       - name: Upload macOS release artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -65,30 +85,119 @@ jobs:
             dist/KeyKeyMac-*.pkg
             dist/KeyKeyMac-*-Universal.dmg
             dist/SHA256SUMS.txt
+            dist/SIGNING_MODE
+
+  asan-c-abi:
+    name: Blocking AddressSanitizer gate (Rust engine + C ABI)
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run blocking ASan gate with pinned nightly
+        run: |
+          chmod +x Tools/run-sanitizer-tests.sh Tools/run-c-abi-tests.sh
+          ./Tools/run-sanitizer-tests.sh asan
+
+  privacy-license-audit:
+    name: Privacy, license and upstream split audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Audit privacy and licenses (source)
+        run: python3 Tools/audit-privacy-license.py --repo-root . --source-only
+
+      - name: Audit fork/upstream token split
+        run: python3 Tools/audit-privacy-license.py --repo-root . --upstream-mode
 
   publish-release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build-and-test
+    if: startsWith(github.ref, 'refs/tags/v') && vars.KEYKEY_EXTERNAL_RELEASE_WORKFLOW != 'true'
+    needs: [ build-and-test, asan-c-abi, privacy-license-audit ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
           name: KeyKeyMac-macOS-Universal
           path: dist
 
-      - name: Create or update GitHub Release
+      - name: Render curated release notes and publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          ALLOW_SIGNING_MODE_CHANGE: ${{ inputs.allow_signing_mode_change || 'false' }}
         run: |
+          set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          MODE="$(tr -d '[:space:]' < dist/SIGNING_MODE)"
+          case "$MODE" in
+            unsigned-unnotarized|signed-notarized) ;;
+            *)
+              echo "[ERROR] Invalid build signing mode: $MODE" >&2
+              exit 1
+              ;;
+          esac
+
+          git fetch --tags --force >/dev/null 2>&1 || true
+          PREV_TAG="$(git tag --sort=-v:refname | grep '^v' | grep -vx "$TAG" | head -n 1 || true)"
+
+          note_args=(
+            --release-notes ReleaseNotes.md
+            --version "$VERSION"
+            --tag "$TAG"
+            --signing-mode "$MODE"
+            --owner "${GITHUB_REPOSITORY_OWNER}"
+            --repo "${GITHUB_REPOSITORY#*/}"
+            --output release-notes.md
+          )
+          if [[ -n "$PREV_TAG" ]]; then
+            note_args+=(--previous-tag "$PREV_TAG")
+          fi
+          python3 Tools/release/render-release-notes.py "${note_args[@]}"
+
+          if [[ ! -s release-notes.md ]]; then
+            echo "[ERROR] Rendered release notes are empty" >&2
+            exit 1
+          fi
+
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+            PREV_BODY="$(gh release view "$TAG" --json body --jq .body 2>/dev/null || true)"
+            PREV_MODE=""
+            if [[ "$PREV_BODY" == *"Release status: SIGNED & NOTARIZED"* ]]; then
+              PREV_MODE="signed-notarized"
+            elif [[ "$PREV_BODY" == *"Release status: UNSIGNED / UNNOTARIZED"* ]]; then
+              PREV_MODE="unsigned-unnotarized"
+            fi
+            if [[ -n "$PREV_MODE" && "$PREV_MODE" != "$MODE" && "${ALLOW_SIGNING_MODE_CHANGE:-false}" != "true" ]]; then
+              echo "[ERROR] Refusing --clobber replacement: existing release is $PREV_MODE, build is $MODE. Re-run with allow_signing_mode_change=true to replace explicitly." >&2
+              exit 1
+            fi
+            gh release upload "$TAG" \
+              dist/KeyKeyMac-*.pkg \
+              dist/KeyKeyMac-*-Universal.dmg \
+              dist/SHA256SUMS.txt \
+              --clobber
+            gh release edit "$TAG" --notes-file release-notes.md
           else
-            gh release create "$TAG" dist/* \
+            gh release create "$TAG" \
+              dist/KeyKeyMac-*.pkg \
+              dist/KeyKeyMac-*-Universal.dmg \
+              dist/SHA256SUMS.txt \
               --title "KeyKey for macOS ${TAG}" \
-              --generate-notes
+              --notes-file release-notes.md \
+              --verify-tag
           fi

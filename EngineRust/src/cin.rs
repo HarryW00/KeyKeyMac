@@ -191,7 +191,12 @@ fn format_cin_localized_name(
         return scname.to_string();
     }
     if id.len() > 12 && id.starts_with("Generic-") && id.ends_with("-cin") {
-        return id[8..id.len() - 4].to_string();
+        // ASCII prefix/suffix guarantee these byte offsets are char boundaries, and the
+        // checked get keeps that invariant explicit for multibyte middle segments.
+        let end = id.len() - 4;
+        if let Some(middle) = id.get(8..end) {
+            return middle.to_string();
+        }
     }
     id.to_string()
 }
@@ -230,8 +235,8 @@ fn contains_cjk_ideograph(s: &str) -> bool {
 }
 
 fn split_cin_key_val(line: &str) -> (&str, &str) {
-    if let Some(pos) = line.find(|c: char| c == ' ' || c == '\t') {
-        (&line[..pos], line[pos..].trim())
+    if let Some((key, rest)) = line.split_once(|c: char| c == ' ' || c == '\t') {
+        (key, rest.trim())
     } else {
         (line, "")
     }
@@ -395,7 +400,7 @@ impl CinTable {
             return Err("empty .cin file".to_string());
         }
         if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-            let rest = &bytes[3..];
+            let rest = bytes.get(3..).unwrap_or(&[]);
             if rest.contains(&0) {
                 return Err("binary NUL byte in UTF-8 .cin file".to_string());
             }
@@ -407,7 +412,9 @@ impl CinTable {
             if bytes.len() % 2 != 0 {
                 return Err("truncated UTF-16LE .cin file".to_string());
             }
-            let units: Vec<u16> = bytes[2..]
+            let units: Vec<u16> = bytes
+                .get(2..)
+                .unwrap_or(&[])
                 .chunks_exact(2)
                 .map(|c| u16::from_le_bytes([c[0], c[1]]))
                 .collect();
@@ -421,7 +428,9 @@ impl CinTable {
             if bytes.len() % 2 != 0 {
                 return Err("truncated UTF-16BE .cin file".to_string());
             }
-            let units: Vec<u16> = bytes[2..]
+            let units: Vec<u16> = bytes
+                .get(2..)
+                .unwrap_or(&[])
                 .chunks_exact(2)
                 .map(|c| u16::from_be_bytes([c[0], c[1]]))
                 .collect();
@@ -1361,4 +1370,72 @@ mod tests {
         assert!(!offline_cj.keynames.contains_key(","));
         assert!(!offline_cj.keynames.contains_key("."));
     }
+
+    #[test]
+    fn test_unicode_boundary_cin_localized_name_and_decoding() {
+        // `format_cin_localized_name` / `CinTable::localized_name` fallback with multibyte IDs.
+        for (id, want) in [
+            ("Generic-𨋢-cin", "𨋢"),
+            ("Generic-測試-cin", "測試"),
+            ("Generic-e\u{0301}-cin", "e\u{0301}"),
+            ("Generic-😀-cin", "😀"),
+            ("Generic-香ABC港-cin", "香ABC港"),
+            ("Generic--cin", "Generic--cin"),
+            ("Generic-測-cin", "測"),
+            ("Generic-𨋢", "Generic-𨋢"),
+            ("𨋢", "𨋢"),
+            ("", ""),
+        ] {
+            let tbl = CinTable::parse_str(id, "%gen_inp\n%chardef begin\na 日\n%chardef end\n")
+                .expect("minimal cin parses");
+            assert_eq!(tbl.localized_name("en"), want, "id={id:?}");
+        }
+        // Header localized name too.
+        let mut hdr_tbl = CinTable::parse_str(
+            "Generic-😀-cin",
+            "%gen_inp\n%chardef begin\na 日\n%chardef end\n",
+        )
+        .expect("parse");
+        hdr_tbl.id = "Generic-😀-cin".to_string();
+        assert_eq!(hdr_tbl.localized_name("en"), "😀");
+
+        // Decoding edge cases: BOM-only, truncated UTF-16, invalid UTF-8, CJK/emoji/HKSCS.
+        assert_eq!(CinTable::decode_cin_bytes(&[0xEF, 0xBB, 0xBF]).unwrap(), "");
+        assert_eq!(CinTable::decode_cin_bytes(&[0xFF, 0xFE]).unwrap(), "");
+        assert_eq!(CinTable::decode_cin_bytes(&[0xFE, 0xFF]).unwrap(), "");
+        assert!(CinTable::decode_cin_bytes(&[0xFF, 0xFE, 0x41]).is_err());
+        assert!(CinTable::decode_cin_bytes(&[0xFE, 0xFF, 0x00]).is_err());
+        assert!(CinTable::decode_cin_bytes(&[0xEF, 0xBB, 0xBF, 0xE9]).is_err());
+        assert!(CinTable::decode_cin_bytes(&[]).is_err());
+
+        let unicode = "%gen_inp\n%ename 測試𨋢😀\n%keyname begin\na 日\n%keyname end\n%chardef begin\na 香港測試\nb 𨋢\nc 😀\nd e\u{0301}\n%chardef end\n";
+        let decoded = CinTable::decode_cin_bytes(unicode.as_bytes()).expect("utf8 decode");
+        assert_eq!(decoded, unicode);
+        let tbl = CinTable::parse_str("Generic-測試-𨋢-cin", &decoded).expect("unicode cin parse");
+        assert_eq!(tbl.lookup_exact("a"), vec!["香港測試"]);
+        assert_eq!(tbl.lookup_exact("b"), vec!["𨋢"]);
+        assert_eq!(tbl.lookup_exact("c"), vec!["😀"]);
+        assert_eq!(tbl.lookup_exact("d"), vec!["e\u{0301}"]);
+        assert_eq!(tbl.localized_name("en"), "測試𨋢😀");
+
+        // UTF-16LE / BE round-trip with CJK + HKSCS + emoji (surrogate pair).
+        let sample = "%gen_inp\n%ename HK\n%chardef begin\na 香𨋢😀\n%chardef end\n";
+        let mut le = vec![0xFFu8, 0xFE];
+        for u in sample.encode_utf16() {
+            le.extend_from_slice(&u.to_le_bytes());
+        }
+        assert_eq!(CinTable::decode_cin_bytes(&le).unwrap(), sample);
+        let mut be = vec![0xFEu8, 0xFF];
+        for u in sample.encode_utf16() {
+            be.extend_from_slice(&u.to_be_bytes());
+        }
+        assert_eq!(CinTable::decode_cin_bytes(&be).unwrap(), sample);
+
+        // Malformed UTF-16 lone surrogate units must fail, not panic.
+        let lone_le = [0xFFu8, 0xFE, 0x00, 0xD8];
+        assert!(CinTable::decode_cin_bytes(&lone_le).is_err());
+        let lone_be = [0xFEu8, 0xFF, 0xD8, 0x00];
+        assert!(CinTable::decode_cin_bytes(&lone_be).is_err());
+    }
+
 }

@@ -25,7 +25,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/keithligh/KeyKeyMac/releases/latest"><img src="docs/assets/badge-release.svg" alt="Release v1.1.3" height="24" /></a>
+    <a href="https://github.com/HarryW00/KeyKeyMac/releases/latest"><img src="docs/assets/badge-release.svg" alt="Release v1.1.3" height="24" /></a>
     <a href="https://github.com/keithligh/KeyKeyMac"><img src="docs/assets/badge-star-en.svg" alt="GitHub: Star This Project" height="24" /></a>
     <a href="#download-and-install"><img src="docs/assets/badge-platform.svg" alt="macOS 13+: Apple Silicon and Intel" height="24" /></a>
     <a href="#input-methods-and-everyday-shortcuts"><img src="docs/assets/badge-hk.svg" alt="Input Methods: Cantonese, Quick, Cangjie, Mixed, 5-Stroke, Hanyu Pinyin, Phonetic, .cin" height="24" /></a>
@@ -45,6 +45,7 @@
     <a href="#why-keykeymac-stands-apart">Why KeyKeyMac</a> &nbsp;·&nbsp;
     <a href="#under-the-hood-systems-architecture">Architecture</a> &nbsp;·&nbsp;
     <a href="#privacy-and-clean-room-mit-licensing">Licensing</a> &nbsp;·&nbsp;
+    <a href="#release-trust--verification">Trust &amp; Signing</a> &nbsp;·&nbsp;
     <a href="#building-and-testing-from-source">Build</a> &nbsp;·&nbsp;
     <a href="#support-keykeymac">Support</a> &nbsp;·&nbsp;
     <a href="#author">Author</a>
@@ -98,25 +99,46 @@ While KeyKeyMac remains Cantonese-first with **Smart Cantonese (`NewYale`)** unt
 
 | Package | Description |
 | :--- | :--- |
-| **[`KeyKeyMac-1.1.3.pkg`](https://github.com/keithligh/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3.pkg)** | **Recommended:** Native macOS Installer package (installs to `~/Library/Input Methods/KeyKey.app` and auto-registers `KeyKey` in Input Sources) |
-| [`KeyKeyMac-1.1.3-Universal.dmg`](https://github.com/keithligh/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3-Universal.dmg) | Universal Disk Image bundling `KeyKeyMac-1.1.3.pkg`, `Uninstall KeyKeyMac.command`, `README`, and License Notices |
-| [All Releases (`v1.1.3`)](https://github.com/keithligh/KeyKeyMac/releases/latest) | Release notes & [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyMac/releases/download/v1.1.3/SHA256SUMS.txt) (SHA-256 verification digests) |
+| **[`KeyKeyMac-1.1.3.pkg`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3.pkg)** | **Recommended:** Native macOS Installer package (installs to `~/Library/Input Methods/KeyKey.app` and auto-registers `KeyKey` in Input Sources) |
+| [`KeyKeyMac-1.1.3-Universal.dmg`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3-Universal.dmg) | Universal Disk Image bundling `KeyKeyMac-1.1.3.pkg`, `Uninstall KeyKeyMac.command`, `README`, and License Notices |
+| [All Releases (`v1.1.3`)](https://github.com/HarryW00/KeyKeyMac/releases/latest) | Release notes & [`SHA256SUMS.txt`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/SHA256SUMS.txt) (SHA-256 verification digests) |
+
+> [!IMPORTANT]
+> **Currently published artifacts are UNSIGNED and NOT NOTARIZED (ad-hoc signed).** The `KeyKeyMac-1.1.3.pkg` and `KeyKeyMac-1.1.3-Universal.dmg` published from this branch carry no Apple Developer ID signature and have not been notarized by Apple, so a macOS Gatekeeper warning is expected. The trust anchor is the **official source repository** plus a **SHA-256 you verify independently**; please complete the verification below before installing, and read [Release Trust &amp; Verification](#release-trust--verification) and [`ReleaseNotes.md`](ReleaseNotes.md).
+
+### Verify SHA-256 Independently (Recommended Before Installing)
+
+```bash
+cd ~/Downloads
+REPO="HarryW00/KeyKeyMac"
+VERSION="1.1.3"
+curl -fsSLO "https://github.com/${REPO}/releases/download/v${VERSION}/SHA256SUMS.txt"
+shasum -a 256 -c SHA256SUMS.txt
+# Manual alternative:
+shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
+```
+
+- **Match means verified:** `shasum -a 256 -c SHA256SUMS.txt` checks each listed artifact's computed digest against the manifest; every `OK` line means your download matches the published manifest.
+- **Mismatch means do NOT install:** if any line reports `FAILED`, do not install the file; delete it, re-download from the official repository's Releases page, and verify again.
+- These instructions target the fork release channel `HarryW00/KeyKeyMac`; builds from the upstream repository `keithligh/KeyKeyMac` target `keithligh/KeyKeyMac`, so always use the `SHA256SUMS.txt` from the repository you actually downloaded from (see [Release Trust &amp; Verification](#release-trust--verification) for the build-time channel).
+- Building from source is the alternative that requires no trust in prebuilt artifacts; see [Building and Testing from Source](#building-and-testing-from-source).
 
 ### 3-Step macOS Setup
 
 1. **Download & run `KeyKeyMac-1.1.3.pkg`** (or open `KeyKeyMac-1.1.3-Universal.dmg` and double-click `KeyKeyMac-1.1.3.pkg`).
-   > **Note on macOS Gatekeeper (Unsigned Open-Source Builds):** Community builds compiled without a paid Apple Developer ID certificate are ad-hoc signed. If macOS displays *"cannot be opened because Apple cannot check it for malicious software"* or *"cannot verify developer"*, either:
+   > **Note on macOS Gatekeeper (UNSIGNED / UNNOTARIZED ad-hoc open-source build):** This build has no paid Apple Developer ID signature or notarization, so macOS showing *"cannot be opened because Apple cannot check it for malicious software"* or *"cannot verify developer"* is expected. **Verify SHA-256 above first**, then choose one of:
    > - **Right-click (Control-click)** `KeyKeyMac-1.1.3.pkg` → **Open**, or click **Open Anyway** in **System Settings → Privacy & Security**, or
-   > - Clear the browser download quarantine flag in Terminal after verifying `SHA256SUMS.txt`:
+   > - **Only after verifying `SHA256SUMS.txt`**, clear the browser download quarantine flag in Terminal (this should not be the default approach):
    >   ```bash
    >   xattr -dr com.apple.quarantine ~/Downloads/KeyKeyMac-1.1.3*
    >   ```
+   > - Do **not** disable Gatekeeper or system security assessment globally; the steps above apply only to this single verified installer.
 2. **Complete the Installer Wizard:** Installs `KeyKey.app` into `~/Library/Input Methods/KeyKey.app` (cleaning any legacy `/Library/Input Methods/KeyKey.app`) and automatically registers **KeyKey** in your macOS Input Sources.
 3. **Switch to KeyKey:** Press **`⌃Space`** (`Control + Space`) or the **Globe (`🌐`)** key. If **KeyKey** does not appear immediately in the menu bar, add it once under **System Settings → Keyboard → Text Input → Input Sources → Edit… → `+` → Chinese, Traditional → KeyKey**, or log out and back in once.
 
 ### How to Update & Clean Uninstall
 
-- **In-App Update Check:** Click `⚙` on the Floating Status Bar (or the menu bar Input Menu) → **Check for Updates…**, or open **Preferences → About → Check for Updates**. `KeyKeyPreferences.app` queries GitHub Releases over HTTPS only when clicked, strictly verifies `SHA256SUMS.txt` before opening the installer, and preserves 100% of `~/Library/Application Support/KeyKey`.
+- **In-App Update Check:** Click `⚙` on the Floating Status Bar (or the menu bar Input Menu) → **Check for Updates…**, or open **Preferences → About → Check for Updates**. `KeyKeyPreferences.app` queries GitHub Releases over HTTPS only when clicked (zero startup or background requests). The updater strictly verifies `SHA256SUMS.txt`, the expected owner/repo/tag download path, and cross-checks the GitHub API `sha256` asset digest when supplied; on success it first displays the verified asset name and SHA-256, and an explicit **Open Installer** click is required to open the installer (it never auto-opens). Failures are localized with guidance to retry, open the release page to verify manually, or build from source; upgrades preserve 100% of `~/Library/Application Support/KeyKey`.
 - **Clean Uninstall:** Double-click **`Uninstall KeyKeyMac.command`** inside the `.dmg` (or run `"./Packaging/macOS/Uninstall KeyKeyMac.command"`). It unregisters `KeyKey` from Carbon Text Input Sources, removes `~/Library/Input Methods/KeyKey.app` (and any legacy `/Library/Input Methods/KeyKey.app`), forgets the installer receipt, and preserves `~/Library/Application Support/KeyKey` by default unless you confirm deletion (or pass `--purge-user-data`).
 
 ---
@@ -245,28 +267,66 @@ Every screenshot below is captured directly from KeyKeyMac's production **AppKit
 
 ---
 
+## Release Trust & Verification
+
+- **Current public release status: UNSIGNED / UNNOTARIZED (ad-hoc signed).** The `.pkg` and `.dmg` published from this branch carry no Apple Developer ID signature and have not been notarized by Apple (Apple has not validated this build); a macOS Gatekeeper warning is expected. The trust anchor is the **official source repository** plus a **SHA-256 you verify independently** in [Download and Install](#download-and-install) before installing.
+- **Trust-model limits:** there is no separate project signing key and no Apple identity validation today. The updater (`KeyKeyPreferences.app`) strictly checks `SHA256SUMS.txt`, the expected owner/repo/tag download path, and cross-checks GitHub API `sha256` asset digests when supplied; however the installer and checksum manifest come from the **same GitHub release channel**, so this is defense-in-depth on one channel rather than independent project-key authenticity. A future detached-signature hook is documented but **inactive**.
+- **Updater behavior:** user-initiated HTTPS only inside `KeyKeyPreferences.app` (no startup or background networking); after verification it displays the verified SHA-256 and asset name first, and an explicit **Open Installer** click is required (it **never auto-opens**). Every failure is localized with guidance to retry, check the release page manually, or build from source.
+- **Build-time channel provenance:** the update channel is fixed at build time by `Tools/release-channel.conf` with no runtime selector. This fork's builds target `HarryW00/KeyKeyMac`; builds from the upstream repository `keithligh/KeyKeyMac` target `keithligh/KeyKeyMac` (upstream export resets this setting). The effective channel is visible in the app's About/update UI and in release documentation.
+- **Release notes process:** published notes come from the curated [`ReleaseNotes.md`](ReleaseNotes.md) only; the release workflow prepends a generated bilingual signing-status notice derived from the actual build mode (`dist/SIGNING_MODE`: `unsigned-unnotarized` or `signed-notarized`) and may append an auto-generated comparison footer. Signed releases never carry stale unsigned warnings.
+- **Future signed/notarized enablement path:** local builds require the complete consistent set `APPLE_DEV_ID_APP`, `APPLE_DEV_ID_INSTALLER`, and `APPLE_NOTARY_PROFILE` (optional `APPLE_NOTARY_KEYCHAIN`); partial or missing configuration fails before the build, and any signing/notarization/stapling/verification failure aborts instead of silently degrading to ad-hoc. In signed mode **both** `.pkg` and `.dmg` must pass Developer ID signature, notarization status `Accepted`, `stapler validate`, and Gatekeeper `spctl` assessment before upload.
+- **Fork CI credentials and publish wiring:** certificate/secret import and fork publish-channel wiring belong to the fork-only release workflow, which uses these GitHub Actions secrets: `APPLE_DEV_ID_APP_CERT_P12_BASE64`, `APPLE_DEV_ID_APP_CERT_PASSWORD`, `APPLE_DEV_ID_INSTALLER_CERT_P12_BASE64`, `APPLE_DEV_ID_INSTALLER_CERT_PASSWORD`, `APPLE_NOTARY_APPLE_ID`, `APPLE_NOTARY_TEAM_ID`, `APPLE_NOTARY_PASSWORD`. The fork also sets the repository variable `KEYKEY_EXTERNAL_RELEASE_WORKFLOW=true` so the generic unsigned workflow skips duplicate tag publishing and the fork workflow owns publishing. Upstream PRs carry only repository-agnostic helpers and verification that no-op without credentials, with no fork secret names or channel wiring.
+- Full licensing and corpus provenance remain in [`LICENSE.txt`](LICENSE.txt) (MIT) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); trust notices also appear in [`ReleaseNotes.md`](ReleaseNotes.md) and the installer Welcome/Conclusion screens.
+
+---
+
 ## Building and Testing from Source
 
 ### Prerequisites
-- macOS 13+ with **Xcode Command Line Tools** (`xcode-select --install`) and **Rust** (`aarch64-apple-darwin` + `x86_64-apple-darwin`).
+- macOS 13+ with **Xcode Command Line Tools** (`xcode-select --install`) and **Rust** (`aarch64-apple-darwin` + `x86_64-apple-darwin`). The default build needs no signing credentials and produces unsigned/unnotarized (ad-hoc signed) artifacts.
 
 ```bash
 # 0. Install Apple Silicon & Intel Rust targets
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
-# 1. Full Universal build + Rust unit tests (107) + Offline/Path audits + Golden KeyKeyMacTests + .pkg/.dmg packaging
+# 1. Full Universal build + Rust tests (126 unit + 12 ABI + 5 Unicode) + C ABI harness + privacy/license source audit + Golden KeyKeyMacTests + .pkg/.dmg packaging
+#    Default unsigned mode: ad-hoc artifacts, dist/SIGNING_MODE records unsigned-unnotarized
 ./Tools/build-macos.sh --package
 
 # 2. Optional: also install & register in ~/Library/Input Methods/KeyKey.app for local testing
 ./Tools/build-macos.sh --install-user --package
 
-# 3. Optional: signed & notarized distribution (for maintainers with Apple Developer ID certificates)
+# 3. C ABI normal smoke harness (clang link with -lsqlite3 -framework CoreFoundation)
+./Tools/run-c-abi-tests.sh
+
+# 4. Blocking AddressSanitizer gate (pinned nightly-2026-12-30 with rust-src)
+rustup toolchain install nightly-2026-12-30 --profile minimal --component rust-src --target aarch64-apple-darwin
+./Tools/run-sanitizer-tests.sh asan
+
+# 5. Optional: scheduled sanitizer set (same as .github/workflows/ci-sanitizers.yml: TSan + Swift/Clang checks)
+./Tools/run-sanitizer-tests.sh scheduled
+
+# 6. Optional: signed & notarized distribution
 APPLE_DEV_ID_APP="Developer ID Application: Your Name (TEAMID)" \
 APPLE_DEV_ID_INSTALLER="Developer ID Installer: Your Name (TEAMID)" \
 APPLE_NOTARY_PROFILE="keykey-notary-profile" \
   ./Tools/build-macos.sh --package
+# Signed mode requires BOTH .pkg and .dmg to pass signature, notarization Accepted, stapler validate, and Gatekeeper spctl checks, or it fails closed.
 
-# 4. Optional: reproduce KeyKeyLexicon.klm from the 27 pinned upstream corpora (or pass --from-source-only offline)
+# 7. Privacy/license audit: source audit (source, docs, pinned upstream corpora)
+python3 Tools/audit-privacy-license.py --repo-root . --source-only
+
+# 8. Privacy/license audit: post-packaging artifact audit (.pkg/.dmg/stage bundles)
+python3 Tools/audit-privacy-license.py --repo-root . --artifacts-only
+
+# 9. Python/shell fixture test suites and KeyKeyWin sync guard verifier (same as CI)
+for t in test_config_version test_audit_privacy_license test_render_notes test_release_docs test_ci_workflows test_sync_guards; do
+  python3 "Tools/tests/$t.py"
+done
+bash Tools/tests/test_release_pipeline.sh
+python3 Tools/verify-sync-guards.py --repo-root .
+
+# 10. Optional: reproduce KeyKeyLexicon.klm from the 27 pinned upstream corpora (or pass --from-source-only offline)
 python3 Tools/BuildDatabase.py --cooker build/universal/KeyKeyDbCooker --repo-root . --output build/data/Databases/KeyKey.db
 ```
 

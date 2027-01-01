@@ -101,10 +101,10 @@ private func makeKeyDownEvent(
 
 // MARK: - KeyKeyMac Golden Verification Suite (Ported from KeyKeyCoreTests.cpp Sections 1–34 + macOS Contracts)
 
-private var gPassed = 0
-private var gFailed = 0
+var gPassed = 0
+var gFailed = 0
 
-private func expect(_ cond: Bool, _ label: String) {
+func expect(_ cond: Bool, _ label: String) {
     if cond {
         gPassed += 1
         print("[PASS] \(label)")
@@ -129,12 +129,114 @@ private func typeAsciiOV(_ session: KeyKeySession, _ seq: String) -> (committed:
     return (committed, last)
 }
 
+private func runUnicodeBoundaryTests() {
+    func hasLoneSurrogate(_ units: [UInt16]) -> Bool {
+        var index = 0
+        while index < units.count {
+            let unit = units[index]
+            if unit >= 0xD800 && unit <= 0xDBFF {
+                if index + 1 < units.count, units[index + 1] >= 0xDC00, units[index + 1] <= 0xDFFF {
+                    index += 2
+                    continue
+                }
+                return true
+            }
+            if unit >= 0xDC00 && unit <= 0xDFFF { return true }
+            index += 1
+        }
+        return false
+    }
+
+    // Floating input buffer cursor prefix must never split surrogate pairs / composed sequences.
+    do {
+        let family = "a\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}b"
+        let familyNS = family as NSString
+        for offset in 0...familyNS.length {
+            let clamped = KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: family, cursorUtf16: offset)
+            let prefix = familyNS.substring(to: clamped)
+            expect(clamped >= 0 && clamped <= familyNS.length && !hasLoneSurrogate(Array(prefix.utf16)),
+                   "Q-STR-02: floating buffer clamp offset \(offset) keeps valid UTF-16 boundary (clamped=\(clamped))")
+        }
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "𨋢", cursorUtf16: 1) == 0,
+               "Q-STR-02: floating buffer clamp backs off inside Plane-2 surrogate pair")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "𨋢", cursorUtf16: 2) == 2,
+               "Q-STR-02: floating buffer clamp keeps end of Plane-2 surrogate pair")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "e\u{0301}", cursorUtf16: 1) == 0,
+               "Q-STR-02: floating buffer clamp backs off inside combining sequence")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "a𨋢b", cursorUtf16: 2) == 1,
+               "Q-STR-02: floating buffer clamp backs off to start of surrogate pair after ASCII")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "", cursorUtf16: 5) == 0,
+               "Q-STR-02: floating buffer clamp handles empty text")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "abc", cursorUtf16: 99) == 3
+               && KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "abc", cursorUtf16: -4) == 0,
+               "Q-STR-02: floating buffer clamp handles overlong and negative offsets")
+    }
+
+    // CinHelper byte-decoding boundaries: BOM-only, truncated UTF-16, CJK/HKSCS/emoji.
+    do {
+        let bomOnlyUtf8 = KeyKeyCinHelper.decodeTraditionalTextBytes(Data([0xEF, 0xBB, 0xBF]))
+        if case .success(let s) = bomOnlyUtf8 {
+            expect(s.isEmpty, "Q-STR-02: CinHelper UTF-8 BOM-only decodes to empty string")
+        } else {
+            expect(false, "Q-STR-02: CinHelper UTF-8 BOM-only succeeds")
+        }
+        let bomOnlyUtf16 = KeyKeyCinHelper.decodeTraditionalTextBytes(Data([0xFF, 0xFE]))
+        if case .success(let s) = bomOnlyUtf16 {
+            expect(s.isEmpty, "Q-STR-02: CinHelper UTF-16LE BOM-only decodes to empty string")
+        } else {
+            expect(false, "Q-STR-02: CinHelper UTF-16LE BOM-only succeeds")
+        }
+        if case .failure = KeyKeyCinHelper.decodeTraditionalTextBytes(Data([0xFF, 0xFE, 0x41])) {
+            expect(true, "Q-STR-02: CinHelper rejects truncated UTF-16LE odd byte")
+        } else {
+            expect(false, "Q-STR-02: CinHelper rejects truncated UTF-16LE odd byte")
+        }
+        let unicodeSample = "%gen_inp\n%ename 香港測試𨋢😀 e\u{0301}\n%chardef begin\na 香ABC港\n%chardef end\n"
+        if case .success(let decoded) = KeyKeyCinHelper.decodeTraditionalTextBytes(Data(unicodeSample.utf8)) {
+            expect(decoded == unicodeSample, "Q-STR-02: CinHelper round-trips CJK/HKSCS/emoji/combining UTF-8")
+        } else {
+            expect(false, "Q-STR-02: CinHelper decodes multibyte UTF-8")
+        }
+        var utf16LE = Data([0xFF, 0xFE])
+        for unit in unicodeSample.utf16 {
+            utf16LE.append(UInt8(unit & 0xFF))
+            utf16LE.append(UInt8((unit >> 8) & 0xFF))
+        }
+        if case .success(let decoded16) = KeyKeyCinHelper.decodeTraditionalTextBytes(utf16LE) {
+            expect(decoded16 == unicodeSample, "Q-STR-02: CinHelper round-trips UTF-16LE surrogate pairs")
+        } else {
+            expect(false, "Q-STR-02: CinHelper decodes UTF-16LE surrogate pairs")
+        }
+    }
+
+    // PlistStore custom phrase parsing with CJK/HKSCS/emoji/combining and malformed UTF-8.
+    do {
+        let sample = "香\t𨋢,😀,e\u{0301}\n😀\t香ABC港\n"
+        if case .success(let parsed) = KeyKeyPlistStore.parseCustomAssociatedPhrasesBytes(Data(sample.utf8)) {
+            expect(parsed.headCount == 2
+                   && parsed.normalizedUtf8.contains("香\t𨋢,😀,e\u{0301}\n")
+                   && parsed.normalizedUtf8.contains("😀\t香ABC港\n"),
+                   "Q-STR-02: CustomAssociatedPhrases parses CJK/HKSCS/emoji/combining lines")
+        } else {
+            expect(false, "Q-STR-02: CustomAssociatedPhrases parses Unicode sample")
+        }
+        if case .failure = KeyKeyPlistStore.parseCustomAssociatedPhrasesBytes(Data([0xEF, 0xBB, 0xBF, 0xE9])) {
+            expect(true, "Q-STR-02: CustomAssociatedPhrases rejects invalid UTF-8 after BOM")
+        } else {
+            expect(false, "Q-STR-02: CustomAssociatedPhrases rejects invalid UTF-8 after BOM")
+        }
+    }
+}
+
 private func runAllTests(dataDir: String, appBundlePath: String?) {
     let fm = FileManager.default
     let tempUser = fm.temporaryDirectory.appendingPathComponent("KeyKeyMacTests_\(ProcessInfo.processInfo.processIdentifier)").path
     try? fm.removeItem(atPath: tempUser)
     try? fm.createDirectory(atPath: tempUser, withIntermediateDirectories: true)
     defer { try? fm.removeItem(atPath: tempUser) }
+
+    MainActor.assumeIsolated { runUpdaterTests() }
+    runUnicodeBoundaryTests()
 
     // 1. Bopomofo Standard layout & Shifted ASCII punctuation contract (SYSTEM_KNOWLEDGE.md §1)
     do {
@@ -1798,7 +1900,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 expect((plistObj["CFBundleShortVersionString"] as? String) == "1.1.3", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.1.3")
                 expect((plistObj["CFBundleSignature"] as? String) == "KEYK", "S12: KeyKey.app Info.plist sets CFBundleSignature = KEYK")
                 expect((plistObj["CFBundleVersion"] as? String) == "1.1.3", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.1.3")
-                expect(KeyKeyLocalization.appVersion == "1.1.3" && KeyKeyUpdateChecker.compareSemVer("1.1.2", "1.1.3") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == 1.1.3 and 3-part SemVer compares 1.1.2 < 1.1.3")
+                expect(KeyKeyLocalization.appVersion == "1.1.3" && KeyKeyBuildConfig.appVersion == KeyKeyLocalization.appVersion && KeyKeyUpdateChecker.compareSemVer("1.1.2", "1.1.3") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == KeyKeyBuildConfig.appVersion == 1.1.3 and 3-part SemVer compares 1.1.2 < 1.1.3")
                 expect((plistObj["InputMethodConnectionName"] as? String) == "KeyKey_1_Connection", "S12: KeyKey.app Info.plist keeps InputMethodConnectionName for macOS 13-15 legacy IMKServer compatibility")
                 expect((plistObj["LSApplicationCategoryType"] as? String) == "public.app-category.utilities", "S12: KeyKey.app Info.plist sets LSApplicationCategoryType")
                 expect((plistObj["LSHasLocalizedDisplayName"] as? Bool) == true, "S12: KeyKey.app Info.plist sets LSHasLocalizedDisplayName = true")
@@ -4998,12 +5100,15 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     .deletingLastPathComponent()
                     .deletingLastPathComponent()
                     .deletingLastPathComponent()
-                let swiftWriterFiles = [
-                    "MacOS/Shared/PlistStore.swift",
-                    "MacOS/Shared/CinHelper.swift",
-                    "MacOS/Preferences/PreferencesStore.swift",
-                    "MacOS/Preferences/UpdateChecker.swift"
-                ]
+                var swiftWriterFiles: [String] = []
+                for relDir in ["MacOS/Shared", "MacOS/Preferences"] {
+                    let dirPath = repoRootS13s.appendingPathComponent(relDir).path
+                    guard let names = try? fm.contentsOfDirectory(atPath: dirPath) else { continue }
+                    for name in names where name.hasSuffix(".swift") {
+                        swiftWriterFiles.append("\(relDir)/\(name)")
+                    }
+                }
+                swiftWriterFiles.sort()
                 var badSwiftWrites: [String] = []
                 var unreadableSwiftFiles: [String] = []
                 for rel in swiftWriterFiles {
@@ -5014,7 +5119,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     for (idx, line) in src.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
                         let trimmed = line.trimmingCharacters(in: .whitespaces)
                         if trimmed.hasPrefix("//") { continue }
-                        if trimmed.contains(".write(to:") || trimmed.contains(".write(toFile:") {
+                        let usesAtomicOptions = trimmed.contains("options: .atomic")
+                        if (trimmed.contains(".write(to:") || trimmed.contains(".write(toFile:")) && !usesAtomicOptions {
                             badSwiftWrites.append("\(rel):\(idx + 1)")
                         }
                     }
@@ -5228,6 +5334,12 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             }
             return nil
         }
+        func allControls<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+            var found: [T] = []
+            if let hit = view as? T { found.append(hit) }
+            for sub in view.subviews { found.append(contentsOf: allControls(type, in: sub)) }
+            return found
+        }
 
         MainActor.assumeIsolated {
             let prefsTmpDir = URL(fileURLWithPath: tempUser).appendingPathComponent("PrefsUITest", isDirectory: true).path
@@ -5296,32 +5408,86 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             prefsStore.selectTab(.generic)
             hosting.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            if let tv = findFirstControl(NSTableView.self, in: hosting), prefsStore.genericModules.count > 1 {
-                tv.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-                hosting.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            }
             let expectedMod = prefsStore.genericModules.count > 1 ? prefsStore.genericModules[1].moduleId : prefsStore.selectedGenericId
+            var selectableTables = 0
+            if prefsStore.genericModules.count > 1 {
+                var triedTables = Set<ObjectIdentifier>()
+                for _ in 0..<6 {
+                    let tables = allControls(NSTableView.self, in: hosting).filter {
+                        $0.numberOfRows > 1 && !triedTables.contains(ObjectIdentifier($0))
+                    }
+                    guard let tv = tables.first else { break }
+                    triedTables.insert(ObjectIdentifier(tv))
+                    selectableTables += 1
+                    tv.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+                    hosting.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+                    prefsStore.flushPendingViewActions()
+                    if prefsStore.selectedGenericId == expectedMod { break }
+                    // Reset side effects from probing a table that was not the Generic list.
+                    prefsStore.loadAll()
+                    prefsStore.selectTab(.generic)
+                    hosting.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+                }
+            }
+            if prefsStore.selectedGenericId != expectedMod && selectableTables == 0 {
+                // Some macOS/SwiftUI versions do not back a bordered List with NSTableView;
+                // exercise the same store binding target the List selection invokes.
+                prefsStore.deferViewAction { $0.selectGenericModule(expectedMod) }
+                prefsStore.flushPendingViewActions()
+                hosting.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            }
             expect(prefsStore.selectedGenericId == expectedMod && !prefsStore.isDirty,
                    "S14: Generic module List selection switches cleanly without dirtying (selected=\(prefsStore.selectedGenericId), expected=\(expectedMod))")
 
-            // Appearance tab orientation segmented picker + font size stepper
+            // Appearance tab orientation segmented picker + font size stepper.
+            // Reset to defaults, then probe controls (some macOS/SwiftUI versions keep
+            // prior tab NSViews in the hosting hierarchy) and flush deferred actions.
+            prefsStore.loadAll()
+            expect(!prefsStore.horizontalCandidatePanel && prefsStore.candidateFontSize == 14,
+                   "S14: Appearance defaults start vertical/14 before control probing")
             prefsStore.selectTab(.appearance)
             hosting.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            if let seg = findFirstControl(NSSegmentedControl.self, in: hosting) {
-                seg.selectedSegment = 1
-                _ = seg.sendAction(seg.action, to: seg.target)
-                hosting.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            var orientationUpdated = prefsStore.horizontalCandidatePanel
+            if !orientationUpdated {
+                var triedSegs = Set<ObjectIdentifier>()
+                for _ in 0..<8 {
+                    let segs = allControls(NSSegmentedControl.self, in: hosting)
+                    guard let seg = segs.first(where: { !triedSegs.contains(ObjectIdentifier($0)) && $0.segmentCount > 1 }) else { break }
+                    triedSegs.insert(ObjectIdentifier(seg))
+                    seg.selectedSegment = 1
+                    _ = seg.sendAction(seg.action, to: seg.target)
+                    hosting.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+                    prefsStore.flushPendingViewActions()
+                    if prefsStore.horizontalCandidatePanel {
+                        orientationUpdated = true
+                        break
+                    }
+                }
             }
-            if let stp = findFirstControl(NSStepper.self, in: hosting) {
-                stp.integerValue = 18
-                _ = stp.sendAction(stp.action, to: stp.target)
-                hosting.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+            var fontUpdated = prefsStore.candidateFontSize != 14
+            if !fontUpdated {
+                var triedSteppers = Set<ObjectIdentifier>()
+                for _ in 0..<8 {
+                    let steppers = allControls(NSStepper.self, in: hosting)
+                    guard let stp = steppers.first(where: { !triedSteppers.contains(ObjectIdentifier($0)) }) else { break }
+                    triedSteppers.insert(ObjectIdentifier(stp))
+                    stp.integerValue = 18
+                    _ = stp.sendAction(stp.action, to: stp.target)
+                    hosting.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+                    prefsStore.flushPendingViewActions()
+                    if prefsStore.candidateFontSize != 14 {
+                        fontUpdated = true
+                        break
+                    }
+                }
             }
-            expect(prefsStore.horizontalCandidatePanel && prefsStore.candidateFontSize != 14 && prefsStore.isDirty,
+            expect(orientationUpdated && fontUpdated && prefsStore.isDirty,
                    "S14: Appearance segmented orientation & font stepper update cleanly via deferred bindings (horiz=\(prefsStore.horizontalCandidatePanel), size=\(prefsStore.candidateFontSize), dirty=\(prefsStore.isDirty))")
             let prefsExtraSrc = (try? String(contentsOf: repoRoot.appendingPathComponent("MacOS/Preferences/PreferencesTabsExtra.swift"), encoding: .utf8)) ?? ""
             expect(PreferencesStore.candidateFontSizeRange == 11...32

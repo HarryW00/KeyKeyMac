@@ -133,6 +133,7 @@ final class KeyKeyPreferencesAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories()
         NSApp.applicationIconImage = KeyKeyIconRenderer.renderAppEmblem(size: 128)
 
         let st = PreferencesStore()
@@ -174,6 +175,10 @@ final class KeyKeyPreferencesAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories()
     }
 
     @objc private func handleOpenTab(_ note: Notification) {

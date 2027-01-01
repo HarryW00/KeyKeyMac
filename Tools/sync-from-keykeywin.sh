@@ -373,6 +373,10 @@ if updated_udb != norm_udb:
 PY
 
 echo ""
+echo "=== Applying KeyKeyMac sync guards ==="
+python3 "$ROOT_DIR/Tools/sync-guards.py" --repo-root "$ROOT_DIR"
+
+echo ""
 echo "=== Checking extern \"C\" FFI Header Parity (EngineRust/src/ffi.rs vs include/keykey_engine_ffi.h) ==="
 MISSING_FFI=()
 FFI_TOTAL=0
@@ -418,6 +422,7 @@ version_files = [
     "docs/assets/badge-release.svg",
     "README.md",
     "README.en.md",
+    "ReleaseNotes.md",
 ]
 
 for rel in version_files:
@@ -497,6 +502,10 @@ elif [[ -n "$BASE_COMMIT" && "$BASE_COMMIT" != "$TARGET_COMMIT" ]]; then
     echo "       Re-run with --recook to regenerate Databases/KeyKeyLexicon.klm."
   fi
 fi
+
+echo ""
+echo "=== Verifying KeyKeyMac sync guards ==="
+python3 "$ROOT_DIR/Tools/verify-sync-guards.py" --repo-root "$ROOT_DIR"
 
 echo ""
 echo "=== Sync Complete ==="

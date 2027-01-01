@@ -709,6 +709,27 @@ struct NewYaleSylHit {
     is_jyutping_last: bool,
 }
 
+/// Largest char boundary `<= idx` (clamped to `s.len()`), used at defensive slice sites
+/// where a byte offset may come from stale spans, malformed pins, or non-ASCII test data.
+fn floor_char_boundary(s: &str, idx: usize) -> usize {
+    let mut i = idx.min(s.len());
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+/// Inserts every non-empty char-boundary prefix of `k` plus `k` itself.
+fn insert_char_boundary_prefixes(prefixes: &mut HashSet<String>, k: &str) {
+    if k.is_empty() {
+        return;
+    }
+    for (end, _) in k.char_indices().skip(1) {
+        prefixes.insert(k[..end].to_string());
+    }
+    prefixes.insert(k.to_string());
+}
+
 struct NewYaleIndex {
     entries: HashMap<String, Vec<NewYaleSylHit>>,
     prefixes: HashSet<String>,
@@ -1380,9 +1401,7 @@ fn get_newyale_index() -> &'static NewYaleIndex {
                     })
                     .then_with(|| a.base.cmp(&b.base))
             });
-            for end in 1..=k.len() {
-                prefixes.insert(k[..end].to_string());
-            }
+            insert_char_boundary_prefixes(&mut prefixes, k);
             if hits.iter().any(|h| !h.is_jyutping_last) {
                 non_jyutping_keys.push(k.clone());
             } else {
@@ -2457,8 +2476,8 @@ impl SmartCantoneseComposer {
                     entry_pins.sort_by_key(|p| p.raw_start);
                     let mut pos = 0usize;
                     for p in entry_pins {
-                        let ps = p.raw_start.min(run.len());
-                        let pe = p.raw_end.min(run.len());
+                        let ps = floor_char_boundary(run, p.raw_start);
+                        let pe = floor_char_boundary(run, p.raw_end);
                         if pe <= ps || ps < pos {
                             continue;
                         }
@@ -2470,6 +2489,7 @@ impl SmartCantoneseComposer {
                         last_emitted_explicit_pin = true;
                     }
                     if pos < run.len() {
+                        let pos = floor_char_boundary(run, pos);
                         let tail = &run[pos..run.len()];
                         out.push_str(tail);
                         if tail.bytes().any(|b| b != b'\'') {
@@ -2581,12 +2601,16 @@ impl SmartCantoneseComposer {
             };
             let use_whole_slice = seg.is_incomplete || seg.slot_raw_spans.is_empty();
             if use_whole_slice {
-                let rs = seg.raw_start.min(run.len());
-                let re = seg.raw_end.min(run.len());
+                let rs = floor_char_boundary(run, seg.raw_start);
+                let re = floor_char_boundary(run, seg.raw_end);
                 if re > rs {
                     let has_apos = prev_entry_raw_end
-                        .filter(|&(pe, pre)| pe == seg.entry_idx && pre < rs)
-                        .map(|(_, pre)| run[pre..rs].contains('\''))
+                        .filter(|&(pe, pre)| {
+                            pe == seg.entry_idx && floor_char_boundary(run, pre) < rs
+                        })
+                        .map(|(_, pre)| {
+                            run[floor_char_boundary(run, pre)..rs].contains('\'')
+                        })
                         .unwrap_or(false);
                     if !out.is_empty() && !out.ends_with(' ') && !out.ends_with('|') {
                         if has_apos {
@@ -2611,14 +2635,18 @@ impl SmartCantoneseComposer {
                             &mut prev_was_pinned_cjk,
                         );
                     }
-                    let rs = rs_raw.min(run.len());
-                    let re = re_raw.min(run.len());
+                    let rs = floor_char_boundary(run, rs_raw);
+                    let re = floor_char_boundary(run, re_raw);
                     if re <= rs {
                         continue;
                     }
                     let has_apos = prev_entry_raw_end
-                        .filter(|&(pe, pre)| pe == seg.entry_idx && pre < rs)
-                        .map(|(_, pre)| run[pre..rs].contains('\''))
+                        .filter(|&(pe, pre)| {
+                            pe == seg.entry_idx && floor_char_boundary(run, pre) < rs
+                        })
+                        .map(|(_, pre)| {
+                            run[floor_char_boundary(run, pre)..rs].contains('\'')
+                        })
                         .unwrap_or(false);
                     if !out.is_empty() && !out.ends_with(' ') && !out.ends_with('|') {
                         if has_apos {
@@ -3397,6 +3425,11 @@ impl SmartCantoneseComposer {
 
     fn build_syllable_dag(&self, eidx: usize, run: &str) -> Vec<Vec<SylEdge>> {
         let n = run.len();
+        // All DAG offsets are byte offsets with one byte per slot; reject non-ASCII data
+        // defensively so no byte-index slice can ever split a multibyte scalar.
+        if !run.is_ascii() {
+            return vec![Vec::new(); n];
+        }
         let bytes = run.as_bytes();
         let mut edges = vec![Vec::new(); n];
         for i in 0..n {
@@ -4732,6 +4765,26 @@ impl SmartCantoneseComposer {
         let n = run.len();
         if n == 0 {
             return Vec::new();
+        }
+        if !run.is_ascii() {
+            // Defensive fail-safe: a phonetic run is ASCII-only by construction. If
+            // non-ASCII data reaches it (stale/manual state), preserve it verbatim as a
+            // single literal-like segment instead of slicing inside a UTF-8 scalar.
+            return vec![DecodedCantoneseSegment {
+                entry_idx: eidx,
+                raw_start: 0,
+                raw_end: n,
+                start_slot: 0,
+                end_slot: 0,
+                qstring: String::new(),
+                text: run.to_string(),
+                backoff: 0.0,
+                is_incomplete: true,
+                is_literal: true,
+                is_punctuation: false,
+                slot_bases: Vec::new(),
+                slot_raw_spans: vec![(0, n)],
+            }];
         }
         let bytes = run.as_bytes();
         let syl_edges = self.build_syllable_dag(eidx, run);
@@ -8147,6 +8200,10 @@ impl SmartCantoneseComposer {
             return eidx;
         }
         if let Some(CantoneseEntry::Phonetic(run)) = self.entries.get_mut(eidx) {
+            let rs = floor_char_boundary(run, rs);
+            if rs == 0 {
+                return eidx;
+            }
             if rs < run.len() {
                 let tail = run.split_off(rs);
                 self.entries.insert(eidx + 1, CantoneseEntry::Phonetic(tail));
@@ -8319,7 +8376,7 @@ impl SmartCantoneseComposer {
                 let mut empty_after = false;
                 let mut dropped_bytes = 0usize;
                 if let Some(CantoneseEntry::Phonetic(run)) = self.entries.get_mut(first.entry_idx) {
-                    let mut drop_bytes = first.raw_end.min(run.len());
+                    let mut drop_bytes = floor_char_boundary(run, first.raw_end);
                     run.drain(0..drop_bytes);
                     while run.starts_with('\'') {
                         run.remove(0);
@@ -10520,4 +10577,170 @@ mod tests {
             "NewYale `j` must retain Yale `j -> z` (`枝`)"
         );
     }
+
+    #[test]
+    fn test_unicode_boundary_newyale_prefix_helper() {
+        let mut prefixes = HashSet::new();
+        for k in ["abc", "香", "𨋢", "香a港", "e\u{0301}"] {
+            insert_char_boundary_prefixes(&mut prefixes, k);
+        }
+        for want in ["a", "ab", "abc", "香", "𨋢", "香a", "香a港", "e", "e\u{0301}"] {
+            assert!(prefixes.contains(want), "missing prefix {want:?}");
+        }
+        assert!(!prefixes.contains("香A"));
+        assert!(!prefixes.contains(""));
+    }
+
+    #[test]
+    fn test_unicode_boundary_shift_toggle_and_preedit_never_panic() {
+        let mut comp = SmartCantoneseComposer::default();
+        comp.entries = vec![CantoneseEntry::Phonetic("a𨋢b".to_string())];
+        comp.pins = vec![CantonesePin {
+            entry_idx: 0,
+            raw_start: 2,
+            raw_end: 3,
+            text: "香".to_string(),
+            qstring: "@C:hoeng".to_string(),
+            slot_bases: vec![],
+            slot_raw_spans: vec![],
+        }];
+        let out = comp.shift_toggle_raw_text(|s| s.to_string());
+        assert_eq!(out, "a𨋢b");
+
+        comp.segments = vec![DecodedCantoneseSegment {
+            entry_idx: 0,
+            raw_start: 2,
+            raw_end: 3,
+            start_slot: 0,
+            end_slot: 1,
+            qstring: String::new(),
+            text: "香".to_string(),
+            backoff: 0.0,
+            is_incomplete: true,
+            is_literal: false,
+            is_punctuation: false,
+            slot_bases: vec![],
+            slot_raw_spans: vec![],
+        }];
+        comp.total_slots = 1;
+        comp.cursor = 1;
+        let preedit = comp.formatted_preedit();
+        assert!(preedit.is_char_boundary(0));
+    }
+
+    #[test]
+    fn test_unicode_boundary_split_entry_at_cursor_never_panics() {
+        let mut comp = SmartCantoneseComposer::default();
+        comp.entries = vec![CantoneseEntry::Phonetic("a𨋢b".to_string())];
+        comp.segments = vec![DecodedCantoneseSegment {
+            entry_idx: 0,
+            raw_start: 2,
+            raw_end: 3,
+            start_slot: 0,
+            end_slot: 1,
+            qstring: String::new(),
+            text: "香".to_string(),
+            backoff: 0.0,
+            is_incomplete: false,
+            is_literal: false,
+            is_punctuation: false,
+            slot_bases: vec![],
+            slot_raw_spans: vec![(2, 3)],
+        }];
+        comp.total_slots = 1;
+        comp.cursor = 0;
+        let inserted = comp.split_entry_at_cursor_for_literal();
+        assert_eq!(inserted, 1);
+        assert_eq!(comp.entries.len(), 2);
+        match (&comp.entries[0], &comp.entries[1]) {
+            (CantoneseEntry::Phonetic(a), CantoneseEntry::Phonetic(b)) => {
+                assert_eq!(a, "a");
+                assert_eq!(b, "𨋢b");
+            }
+            _ => panic!("expected two phonetic entries"),
+        }
+    }
+
+    #[test]
+    fn test_unicode_boundary_enforce_overflow_never_panics() {
+        let store = build_mini_cantonese_store();
+        let cache = UserLearningCache::default();
+        let mut comp = SmartCantoneseComposer::default();
+        comp.max_buffer_len = 1;
+        comp.entries = vec![CantoneseEntry::Phonetic("a𨋢b".to_string())];
+        comp.segments = vec![DecodedCantoneseSegment {
+            entry_idx: 0,
+            raw_start: 0,
+            raw_end: 2,
+            start_slot: 0,
+            end_slot: 2,
+            qstring: String::new(),
+            text: "a".to_string(),
+            backoff: 0.0,
+            is_incomplete: false,
+            is_literal: false,
+            is_punctuation: false,
+            slot_bases: vec![],
+            slot_raw_spans: vec![(0, 2)],
+        }];
+        comp.total_slots = 2;
+        comp.cursor = 2;
+        let overflow = comp.enforce_overflow(&store, &cache);
+        assert_eq!(overflow, "a");
+        assert_eq!(comp.entries.len(), 1);
+        match &comp.entries[0] {
+            CantoneseEntry::Phonetic(run) => assert_eq!(run, "𨋢b"),
+            _ => panic!("expected remaining phonetic entry"),
+        }
+    }
+
+
+    #[test]
+    fn test_unicode_boundary_literal_pin_and_qstring_mixing() {
+        let store = build_mini_cantonese_store();
+        let mut cache = UserLearningCache::default();
+        let mut comp = SmartCantoneseComposer::default();
+        for ch in "nei".chars() {
+            comp.insert_key_char(ch, &store, &cache);
+        }
+        let pin_choice = comp
+            .collect_candidates(&store, &cache)
+            .into_iter()
+            .find(|c| c.text == "你")
+            .expect("mini store has 你 for nei");
+        comp.apply_candidate_choice(&pin_choice, false, &store, &mut cache);
+        comp.insert_literal_slot(
+            "@X:emoji".to_string(),
+            "😀".to_string(),
+            "😀".to_string(),
+            false,
+            &store,
+            &cache,
+        );
+        comp.insert_key_char('a', &store, &cache);
+        let out = comp.shift_toggle_raw_text(|s| s.to_string());
+        assert_eq!(out, "你😀a");
+        let (text, cursor, _highlights) = comp.build_utf16_view();
+        assert!(text.contains("你") && text.contains("😀"));
+        assert!(cursor <= text.encode_utf16().count());
+        assert!(cursor <= text.chars().map(|c| c.len_utf16()).sum::<usize>());
+
+        for raw in [
+            "粵:𨋢",
+            "粵:😀",
+            "𨋢",
+            "👨‍👩‍👧‍👦😀",
+            "e\u{0301}",
+            "香ABC港",
+            "",
+        ] {
+            let _ = parse_user_cantonese_qstring(raw, 3, true);
+            let _ = cantonese_qstring_to_user_reading(raw);
+            let _ = split_jyutping_syllable(raw);
+            let _ = parse_cantonese_syllable(CantoneseScheme::NewYale, raw);
+            let _ = parse_cantonese_syllable(CantoneseScheme::Jyutping, raw);
+            let _ = is_valid_cantonese_prefix(CantoneseScheme::Jyutping, raw);
+        }
+    }
+
 }

@@ -1,0 +1,29 @@
+slug: updater-hardening
+title: updater-hardening
+story: ''
+dependsOn:
+  - release-trust
+  - privacy-and-upstream
+submodules:
+  - slug: update-verifier
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: update-channel-config
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: update-ui
+    kind: ui
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+edges: []

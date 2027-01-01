@@ -1,0 +1,29 @@
+slug: release-trust
+title: release-trust
+story: ''
+dependsOn:
+  - qa-foundation
+  - privacy-and-upstream
+submodules:
+  - slug: release-build-pipeline
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: release-ci-workflow
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: release-docs
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+edges: []
