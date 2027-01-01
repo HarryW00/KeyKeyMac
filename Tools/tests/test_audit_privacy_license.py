@@ -275,6 +275,44 @@ class SourceModeTests(AuditFixtureBase):
         )
         self.assertEqual(audit.audit_source(self.repo), [])
 
+    def test_prefs_non_updater_stray_url_fails(self) -> None:
+        self.make_valid_repo()
+        self.write(
+            "MacOS/Preferences/PreferencesStore.swift",
+            'import Foundation\nlet bad = "https://evil.example/collect"\n',
+        )
+        violations = audit.audit_source(self.repo)
+        self.assertTrue(
+            any("unexpected URL in Preferences file" in reason for _, reason in violations),
+            violations,
+        )
+        self.write(
+            "MacOS/Preferences/PreferencesStore.swift",
+            "import Foundation\n"
+            'let linkedin = "https://www.linkedin.com/in/keithlihk/"\n'
+            'let site = "https://keithli.com/"\n',
+        )
+        self.assertEqual(audit.audit_source(self.repo), [])
+
+    def test_updater_url_wildcard_subdomain_and_allowed_cdn(self) -> None:
+        self.make_valid_repo()
+        self.write(
+            "MacOS/Preferences/UpdateChecker.swift",
+            "import Foundation\n"
+            'let cdn = "https://objects.githubusercontent.com/asset"\n',
+        )
+        self.assertEqual(audit.audit_source(self.repo), [])
+        self.write(
+            "MacOS/Preferences/UpdateChecker.swift",
+            "import Foundation\n"
+            'let bad = "https://foo.githubusercontent.com/asset"\n',
+        )
+        violations = audit.audit_source(self.repo)
+        self.assertTrue(
+            any("updater URL host not allowlisted" in reason for _, reason in violations),
+            violations,
+        )
+
     def test_prefs_missing_updatechecker_fails(self) -> None:
         self.make_valid_repo()
         self.write_build_script(prefs=["MacOS/Preferences/PreferencesStore.swift"])

@@ -11,6 +11,15 @@ on:
       tag:
         description: 'Existing release tag to build and publish (e.g. v1.2.3)'
         required: true
+      allow_signing_mode_change:
+        description: 'Allow --clobber to replace a published release with a different signing mode'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: fork-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -18,6 +27,7 @@ permissions:
 jobs:
   fork-release:
     runs-on: macos-15
+    timeout-minutes: 60
     permissions:
       contents: write
 
@@ -26,6 +36,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
           ref: ${{ inputs.tag || github.ref }}
 
       - name: Install Rust toolchains (arm64 & x86_64 Darwin)
@@ -145,6 +156,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag || github.ref_name }}
+          ALLOW_SIGNING_MODE_CHANGE: ${{ inputs.allow_signing_mode_change || 'false' }}
         run: |
           set -euo pipefail
           VERSION="${TAG#v}"
@@ -184,6 +196,17 @@ jobs:
           fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
+            PREV_BODY="$(gh release view "$TAG" --json body --jq .body 2>/dev/null || true)"
+            PREV_MODE=""
+            if [[ "$PREV_BODY" == *"Release status: SIGNED & NOTARIZED"* ]]; then
+              PREV_MODE="signed-notarized"
+            elif [[ "$PREV_BODY" == *"Release status: UNSIGNED / UNNOTARIZED"* ]]; then
+              PREV_MODE="unsigned-unnotarized"
+            fi
+            if [[ -n "$PREV_MODE" && "$PREV_MODE" != "$MODE" && "${ALLOW_SIGNING_MODE_CHANGE:-false}" != "true" ]]; then
+              echo "[ERROR] Refusing --clobber replacement: existing release is $PREV_MODE, build is $MODE. Re-run with allow_signing_mode_change=true to replace explicitly." >&2
+              exit 1
+            fi
             gh release upload "$TAG" \
               dist/KeyKeyMac-*.pkg \
               dist/KeyKeyMac-*-Universal.dmg \

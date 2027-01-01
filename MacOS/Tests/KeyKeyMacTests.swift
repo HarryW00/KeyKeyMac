@@ -5119,7 +5119,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     for (idx, line) in src.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
                         let trimmed = line.trimmingCharacters(in: .whitespaces)
                         if trimmed.hasPrefix("//") { continue }
-                        if trimmed.contains(".write(to:") || trimmed.contains(".write(toFile:") {
+                        let usesAtomicOptions = trimmed.contains("options: .atomic")
+                        if (trimmed.contains(".write(to:") || trimmed.contains(".write(toFile:")) && !usesAtomicOptions {
                             badSwiftWrites.append("\(rel):\(idx + 1)")
                         }
                     }
@@ -5411,7 +5412,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             var selectableTables = 0
             if prefsStore.genericModules.count > 1 {
                 var triedTables = Set<ObjectIdentifier>()
-                for _ in 0..<10 {
+                for _ in 0..<6 {
                     let tables = allControls(NSTableView.self, in: hosting).filter {
                         $0.numberOfRows > 1 && !triedTables.contains(ObjectIdentifier($0))
                     }
@@ -5420,14 +5421,14 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     selectableTables += 1
                     tv.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
                     hosting.layoutSubtreeIfNeeded()
-                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
                     prefsStore.flushPendingViewActions()
                     if prefsStore.selectedGenericId == expectedMod { break }
                     // Reset side effects from probing a table that was not the Generic list.
                     prefsStore.loadAll()
                     prefsStore.selectTab(.generic)
                     hosting.layoutSubtreeIfNeeded()
-                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
                 }
             }
             if prefsStore.selectedGenericId != expectedMod && selectableTables == 0 {
@@ -5442,22 +5443,25 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                    "S14: Generic module List selection switches cleanly without dirtying (selected=\(prefsStore.selectedGenericId), expected=\(expectedMod))")
 
             // Appearance tab orientation segmented picker + font size stepper.
-            // Some macOS/SwiftUI versions keep prior tab NSViews in the hosting hierarchy,
-            // so probe controls until the Appearance-bound ones update store state.
+            // Reset to defaults, then probe controls (some macOS/SwiftUI versions keep
+            // prior tab NSViews in the hosting hierarchy) and flush deferred actions.
+            prefsStore.loadAll()
+            expect(!prefsStore.horizontalCandidatePanel && prefsStore.candidateFontSize == 14,
+                   "S14: Appearance defaults start vertical/14 before control probing")
             prefsStore.selectTab(.appearance)
             hosting.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
             var orientationUpdated = prefsStore.horizontalCandidatePanel
             if !orientationUpdated {
                 var triedSegs = Set<ObjectIdentifier>()
-                for _ in 0..<16 {
+                for _ in 0..<8 {
                     let segs = allControls(NSSegmentedControl.self, in: hosting)
                     guard let seg = segs.first(where: { !triedSegs.contains(ObjectIdentifier($0)) && $0.segmentCount > 1 }) else { break }
                     triedSegs.insert(ObjectIdentifier(seg))
                     seg.selectedSegment = 1
                     _ = seg.sendAction(seg.action, to: seg.target)
                     hosting.layoutSubtreeIfNeeded()
-                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
                     prefsStore.flushPendingViewActions()
                     if prefsStore.horizontalCandidatePanel {
                         orientationUpdated = true
@@ -5468,14 +5472,14 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             var fontUpdated = prefsStore.candidateFontSize != 14
             if !fontUpdated {
                 var triedSteppers = Set<ObjectIdentifier>()
-                for _ in 0..<16 {
+                for _ in 0..<8 {
                     let steppers = allControls(NSStepper.self, in: hosting)
                     guard let stp = steppers.first(where: { !triedSteppers.contains(ObjectIdentifier($0)) }) else { break }
                     triedSteppers.insert(ObjectIdentifier(stp))
                     stp.integerValue = 18
                     _ = stp.sendAction(stp.action, to: stp.target)
                     hosting.layoutSubtreeIfNeeded()
-                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
                     prefsStore.flushPendingViewActions()
                     if prefsStore.candidateFontSize != 14 {
                         fontUpdated = true

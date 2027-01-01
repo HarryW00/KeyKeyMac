@@ -7,6 +7,12 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      allow_signing_mode_change:
+        description: 'Allow --clobber to replace a published release with a different signing mode'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,6 +20,7 @@ permissions:
 jobs:
   build-and-test:
     runs-on: macos-15
+    timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always
 
@@ -83,6 +90,7 @@ jobs:
   asan-c-abi:
     name: Blocking AddressSanitizer gate (Rust engine + C ABI)
     runs-on: macos-15
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -130,6 +138,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          ALLOW_SIGNING_MODE_CHANGE: ${{ inputs.allow_signing_mode_change || 'false' }}
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
@@ -166,6 +175,17 @@ jobs:
           fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
+            PREV_BODY="$(gh release view "$TAG" --json body --jq .body 2>/dev/null || true)"
+            PREV_MODE=""
+            if [[ "$PREV_BODY" == *"Release status: SIGNED & NOTARIZED"* ]]; then
+              PREV_MODE="signed-notarized"
+            elif [[ "$PREV_BODY" == *"Release status: UNSIGNED / UNNOTARIZED"* ]]; then
+              PREV_MODE="unsigned-unnotarized"
+            fi
+            if [[ -n "$PREV_MODE" && "$PREV_MODE" != "$MODE" && "${ALLOW_SIGNING_MODE_CHANGE:-false}" != "true" ]]; then
+              echo "[ERROR] Refusing --clobber replacement: existing release is $PREV_MODE, build is $MODE. Re-run with allow_signing_mode_change=true to replace explicitly." >&2
+              exit 1
+            fi
             gh release upload "$TAG" \
               dist/KeyKeyMac-*.pkg \
               dist/KeyKeyMac-*-Universal.dmg \

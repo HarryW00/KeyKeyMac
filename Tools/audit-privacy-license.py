@@ -113,6 +113,13 @@ UPSTREAM_SCANNED_EXTENSIONS = {
 REQUIRED_LEGAL_FILES = ("LICENSE.txt", "THIRD_PARTY_NOTICES.md")
 
 
+# Non-updater Preferences files may keep only these documented author/profile links.
+ALLOWED_PREFS_STATIC_URLS = {
+    "https://www.linkedin.com/in/keithlihk/",
+    "https://keithli.com/",
+}
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -145,9 +152,7 @@ def _is_allowed_updater_url(url: str) -> bool:
         return False
     if not host:
         return False
-    if host in ALLOWED_UPDATER_HOSTS:
-        return True
-    return host.endswith(".githubusercontent.com")
+    return host in ALLOWED_UPDATER_HOSTS
 
 
 # ---------------------------------------------------------------------------
@@ -756,8 +761,14 @@ def audit_source(repo_root: Path) -> list[tuple[str, str]]:
                         )
                     )
             elif is_prefs_file:
-                # Other Preferences files keep existing user-facing author links.
-                continue
+                # Other Preferences files may contain only the documented author links.
+                if url not in ALLOWED_PREFS_STATIC_URLS:
+                    violations.append(
+                        (
+                            f"{rel}:{line}",
+                            f"unexpected URL in Preferences file: {url}",
+                        )
+                    )
             else:
                 violations.append(
                     (f"{rel}:{line}", f"active URL not allowed in offline source: {url}")

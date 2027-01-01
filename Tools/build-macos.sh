@@ -298,90 +298,23 @@ if [[ "$INSTALL_USER" -eq 1 ]]; then
   echo "Installed, registered, and launched $HOME/Library/Input Methods/KeyKey.app"
 fi
 
-# Failure-closed notarization helper for a single final artifact.
-# Requires notarytool JSON status == "Accepted" (not just exit code), stapled
-# ticket validation, and aborts on any failure without printing secret values.
+# Failure-closed notarization helper for a single final artifact (implemented in
+# Tools/release/notarize-and-staple.sh so its accept/reject/staple paths are fixture-tested).
 notarize_and_staple() {
   local artifact="$1"
-  local base json errlog log_json log_err sid submit_rc=0 accepted=0
-  base="$(basename "$artifact")"
-  json="$BUILD_DIR/notary-${base}.json"
-  errlog="$BUILD_DIR/notary-${base}.stderr"
-  log_json="$BUILD_DIR/notary-${base}-log.json"
-  log_err="$BUILD_DIR/notary-${base}-log.stderr"
-  local -a nargs=(notarytool submit "$artifact" --keychain-profile "$APPLE_NOTARY_PROFILE" --wait --timeout 1h --output-format json)
+  local -a args=(--artifact "$artifact" --profile "$APPLE_NOTARY_PROFILE" --work-dir "$BUILD_DIR")
   if [[ -n "${APPLE_NOTARY_KEYCHAIN:-}" ]]; then
-    nargs+=(--keychain "$APPLE_NOTARY_KEYCHAIN")
+    args+=(--keychain "$APPLE_NOTARY_KEYCHAIN")
   fi
-  echo "Submitting $artifact for Apple Notarization (profile: $APPLE_NOTARY_PROFILE)..."
-  xcrun "${nargs[@]}" > "$json" 2> "$errlog" || submit_rc=$?
-
-  if [[ "$submit_rc" -eq 0 ]]; then
-    if python3 - "$json" <<'PY'
-import json, sys
-
-try:
-    with open(sys.argv[1], encoding="utf-8") as handle:
-        data = json.load(handle)
-except Exception as exc:  # noqa: BLE001 - diagnostics only
-    print(f"[ERROR] Unable to parse notarization response {sys.argv[1]}: {exc}", file=sys.stderr)
-    sys.exit(1)
-status = str(data.get("status", ""))
-submission_id = data.get("id") or data.get("submissionId") or ""
-if status != "Accepted":
-    print(
-        f"[ERROR] Notarization not accepted for submission {submission_id}: status={status}",
-        file=sys.stderr,
-    )
-    sys.exit(1)
-print(f"[PASS] Notarization accepted: {submission_id}")
-PY
-    then
-      accepted=1
-    fi
-  fi
-
-  sid="$(python3 - "$json" <<'PY' 2>/dev/null || true
-import json, sys
-
-try:
-    with open(sys.argv[1], encoding="utf-8") as handle:
-        data = json.load(handle)
-except Exception:  # noqa: BLE001 - best effort only
-    sys.exit(0)
-print(data.get("id") or data.get("submissionId") or "")
-PY
-)"
-
-  if [[ -n "$sid" ]]; then
-    local -a largs=(notarytool log "$sid" --keychain-profile "$APPLE_NOTARY_PROFILE" "$log_json")
-    if [[ -n "${APPLE_NOTARY_KEYCHAIN:-}" ]]; then
-      largs+=(--keychain "$APPLE_NOTARY_KEYCHAIN")
-    fi
-    if xcrun "${largs[@]}" > /dev/null 2> "$log_err"; then
-      echo "[PASS] Notarization log saved: $log_json"
-    else
-      echo "[WARN] Could not fetch notarization log for submission $sid (see $log_err)" >&2
-    fi
-  fi
-
-  if [[ "$accepted" -ne 1 ]]; then
-    if [[ "$submit_rc" -ne 0 ]]; then
-      echo "[ERROR] notarytool submit failed for $artifact (exit $submit_rc)" >&2
-    fi
-    if [[ -s "$errlog" ]]; then
-      echo "[ERROR] notarytool stderr:" >&2
-      tail -n 10 "$errlog" >&2 || true
-    fi
-    return 1
-  fi
-
-  xcrun stapler staple "$artifact"
-  xcrun stapler validate "$artifact"
+  bash "$ROOT_DIR/Tools/release/notarize-and-staple.sh" "${args[@]}"
 }
 
 if [[ "$MAKE_PACKAGES" -eq 1 ]]; then
   echo "=== [7/7] Packaging Production Distribution .pkg, Slim .dmg & SHA256SUMS.txt ==="
+  # Remove stale artifacts from earlier/other versions before packaging so dist/
+  # only ever contains the current release's pkg/dmg/sums/mode.
+  rm -f "$DIST_DIR"/KeyKeyMac-*.pkg "$DIST_DIR"/KeyKeyMac-*.dmg \
+    "$DIST_DIR"/SHA256SUMS.txt "$DIST_DIR"/SIGNING_MODE
   PKG_COMP="$BUILD_DIR/KeyKeyMac-component.pkg"
   PKG_UNSIGNED="$BUILD_DIR/KeyKeyMac-${VERSION}-unsigned.pkg"
   PKG_OUT="$DIST_DIR/KeyKeyMac-${VERSION}.pkg"
@@ -425,8 +358,10 @@ if [[ "$MAKE_PACKAGES" -eq 1 ]]; then
     "$PKG_UNSIGNED"
 
   if [[ "$SIGNED_MODE" -eq 1 ]]; then
-    echo "Signing installer package with Developer ID Installer"
-    productsign --timestamp --sign "$APPLE_DEV_ID_INSTALLER" "$PKG_UNSIGNED" "$PKG_OUT"
+    bash "$ROOT_DIR/Tools/release/sign-installer.sh" \
+      --identity "$APPLE_DEV_ID_INSTALLER" \
+      --input "$PKG_UNSIGNED" \
+      --output "$PKG_OUT"
     rm -f "$PKG_UNSIGNED"
     notarize_and_staple "$PKG_OUT"
   else

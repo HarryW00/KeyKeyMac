@@ -25,7 +25,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/keithligh/KeyKeyMac/releases/latest"><img src="docs/assets/badge-release.svg" alt="最新版本 v1.1.3" height="24" /></a>
+    <a href="https://github.com/HarryW00/KeyKeyMac/releases/latest"><img src="docs/assets/badge-release.svg" alt="最新版本 v1.1.3" height="24" /></a>
     <a href="https://github.com/keithligh/KeyKeyMac"><img src="docs/assets/badge-star-zh.svg" alt="GitHub: 按 Star 支持專案" height="24" /></a>
     <a href="#下載及安裝"><img src="docs/assets/badge-platform.svg" alt="macOS 13+: Apple Silicon 與 Intel" height="24" /></a>
     <a href="#內建輸入法與常用快捷鍵"><img src="docs/assets/badge-hk.svg" alt="內建輸入法：粵、鬆、耶、速、倉、混、筆、拼、注、.cin" height="24" /></a>
@@ -99,9 +99,9 @@ KeyKeyMac 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作為預設
 
 | 安裝檔案 | 說明 |
 | :--- | :--- |
-| **[`KeyKeyMac-1.1.3.pkg`](https://github.com/keithligh/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3.pkg)** | **推薦：** macOS 原生安裝程式（安裝至 `~/Library/Input Methods/KeyKey.app` 並自動註冊至 macOS 輸入來源） |
-| [`KeyKeyMac-1.1.3-Universal.dmg`](https://github.com/keithligh/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3-Universal.dmg) | 通用磁碟映像檔（內附 `KeyKeyMac-1.1.3.pkg`、`Uninstall KeyKeyMac.command` 解除安裝腳本與授權文件） |
-| [所有版本（`v1.1.3`）](https://github.com/keithligh/KeyKeyMac/releases/latest) | 版本更新紀錄與 [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyMac/releases/download/v1.1.3/SHA256SUMS.txt)（SHA-256 校驗值） |
+| **[`KeyKeyMac-1.1.3.pkg`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3.pkg)** | **推薦：** macOS 原生安裝程式（安裝至 `~/Library/Input Methods/KeyKey.app` 並自動註冊至 macOS 輸入來源） |
+| [`KeyKeyMac-1.1.3-Universal.dmg`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3-Universal.dmg) | 通用磁碟映像檔（內附 `KeyKeyMac-1.1.3.pkg`、`Uninstall KeyKeyMac.command` 解除安裝腳本與授權文件） |
+| [所有版本（`v1.1.3`）](https://github.com/HarryW00/KeyKeyMac/releases/latest) | 版本更新紀錄與 [`SHA256SUMS.txt`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/SHA256SUMS.txt)（SHA-256 校驗值） |
 
 > [!IMPORTANT]
 > **目前公開發佈檔案為未簽署／未公證（ad-hoc 簽署）。** 本分支現時發佈的 `KeyKeyMac-1.1.3.pkg` 與 `KeyKeyMac-1.1.3-Universal.dmg` 沒有 Apple Developer ID 簽名，亦未經 Apple 公證，因此 macOS Gatekeeper 會顯示警告，屬預期行為。信任錨點是**官方儲存庫**加上**您獨立核對的 SHA-256**；請先完成以下校驗再安裝，詳見[發佈信任與簽署狀態](#發佈信任與簽署狀態release-trust--verification)與 [`ReleaseNotes.md`](ReleaseNotes.md)。
@@ -286,7 +286,7 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 # 0. 安裝 Apple Silicon 與 Intel Rust 目標
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
-# 1. 完整通用編譯 + Rust 單元測試 (114) + C ABI 冒煙測試 + 私隱／授權來源稽核 + KeyKeyMacTests + .pkg/.dmg 打包
+# 1. 完整通用編譯 + Rust 測試 (126 單元 + 12 ABI + 5 Unicode) + C ABI 冒煙測試 + 私隱／授權來源稽核 + KeyKeyMacTests + .pkg/.dmg 打包
 #    預設未簽署模式：產出 ad-hoc 檔案，dist/SIGNING_MODE 記錄為 unsigned-unnotarized
 ./Tools/build-macos.sh --package
 

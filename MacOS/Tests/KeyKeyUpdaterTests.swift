@@ -7,46 +7,91 @@ import CryptoKit
 // digest validation, build-time channel configuration, fail-closed staging/cleanup,
 // trilingual failure guidance, and explicit "Open Installer" behavior.
 
-private final class UpdaterMockTransport: KeyKeyHTTPTransport {
-    typealias Handler = (URL, Bool) throws -> (Data, HTTPURLResponse)
+private final class UpdaterMockTransport: KeyKeyHTTPTransport, @unchecked Sendable {
+    typealias Handler = (URL, Bool) async throws -> (Data, HTTPURLResponse)
 
     var handler: Handler
-    private(set) var requests: [(url: URL, acceptJSON: Bool)] = []
+    private let lock = NSLock()
+    private var recordedRequests: [(url: URL, acceptJSON: Bool)] = []
+
+    var requests: [(url: URL, acceptJSON: Bool)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedRequests
+    }
 
     init(handler: @escaping Handler) {
         self.handler = handler
     }
 
     func get(_ url: URL, acceptJSON: Bool) async throws -> (Data, HTTPURLResponse) {
-        requests.append((url, acceptJSON))
-        return try handler(url, acceptJSON)
+        lock.lock()
+        recordedRequests.append((url, acceptJSON))
+        lock.unlock()
+        return try await handler(url, acceptJSON)
     }
 }
 
-private final class UpdaterResultBox<T> {
-    var value: T?
+private final class UpdaterResultBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storedValue: T?
+    private var finished = false
+
+    func set(_ value: T) {
+        lock.lock()
+        storedValue = value
+        finished = true
+        lock.unlock()
+    }
+
+    var isFinished: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return finished
+    }
+
+    var value: T? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedValue
+    }
 }
 
-private final class UpdaterTestGate {
-    private let semaphore = DispatchSemaphore(value: 0)
+private final class UpdaterTestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    func wait() {
-        semaphore.wait()
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if isOpen {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                waiters.append(continuation)
+                lock.unlock()
+            }
+        }
     }
 
     func open() {
-        semaphore.signal()
+        lock.lock()
+        isOpen = true
+        let pending = waiters
+        waiters.removeAll()
+        lock.unlock()
+        for waiter in pending { waiter.resume() }
     }
 }
 
 private func updaterAwait<T>(_ operation: @escaping () async -> T, timeout: TimeInterval = 10.0) -> T? {
     let box = UpdaterResultBox<T>()
-    var finished = false
     Task {
-        box.value = await operation()
-        finished = true
+        let value = await operation()
+        box.set(value)
     }
-    let completed = updaterWaitUntil(timeout: timeout) { finished }
+    let completed = updaterWaitUntil(timeout: timeout) { box.isFinished }
     return completed ? box.value : nil
 }
 
@@ -581,6 +626,16 @@ func runUpdaterTests() {
             expect(updaterFailureCategory(status) == .malformedChecksum, "U-META-03: malformed API digest variant \(idx) rejected")
         }
 
+        // Malformed digest on the SHA256SUMS.txt asset itself is rejected too.
+        let badSumsDigestData = updaterReleaseJSON(sumsDigest: "sha256:nothex")
+        let badSumsDigestStatus = updaterStatusFor {
+            await KeyKeyUpdateChecker.checkLatestRelease(transport: UpdaterMockTransport { _, _ in
+                (badSumsDigestData, updaterHTTPResponse(badSumsDigestData, status: 200))
+            })
+        }
+        expect(updaterFailureCategory(badSumsDigestStatus) == .malformedChecksum,
+               "U-META-03: malformed checksum asset API digest rejected")
+
         // .dmg fallback when no pkg
         let dmgData = updaterReleaseJSON(includePkg: false, includeDMG: true)
         let dmgStatus = updaterStatusFor {
@@ -716,20 +771,29 @@ func runUpdaterTests() {
         }
         expect(updaterFailureCategory(wrongVersionStatus) == .invalidMetadata, "U-META-04: wrong-version installer asset rejected")
 
-        // Redirect policy pure checks
+        // Redirect policy pure checks (each hop validated against the initial request URL)
         let allowedURL = URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg")!
-        expect(KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: allowedURL), "U-META-05: redirect hop 1 allowed")
-        expect(KeyKeyRedirectPolicy.allowsRedirect(nextHops: 5, to: allowedURL), "U-META-05: redirect hop 5 allowed (per-transfer cap)")
-        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 6, to: allowedURL), "U-META-05: redirect hop 6 rejected")
-        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 0, to: allowedURL), "U-META-05: redirect hop 0 rejected")
-        expect(KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://objects.githubusercontent.com/asset")!), "U-META-05: GitHub objects host allowed")
-        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://foo.githubusercontent.com/asset")!), "U-META-05: arbitrary githubusercontent subdomain rejected (exact allowlist)")
-        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://githubusercontent.com/asset")!), "U-META-05: bare githubusercontent domain rejected")
-        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "http://github.com/\(ch.owner)/\(ch.repo)")!), "U-META-05: plain HTTP redirect rejected")
-        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://evil.example/x")!), "U-META-05: off-host redirect rejected")
-        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://user:pass@github.com/x")!), "U-META-05: userinfo redirect rejected")
-        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://github.com:8443/x")!), "U-META-05: non-443 port redirect rejected")
-        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "file:///tmp/x")!), "U-META-05: file scheme redirect rejected")
+        let otherRepoURL = URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.1/KeyKeyMac-1.2.1.pkg")!
+        let otherOwnerURL = URL(string: "https://github.com/other-org/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg")!
+        let cdnURL = URL(string: "https://objects.githubusercontent.com/asset?sig=1")!
+        let apiURL = ch.apiURL!
+        expect(KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: allowedURL, from: allowedURL), "U-META-05: redirect hop 1 allowed")
+        expect(KeyKeyRedirectPolicy.allowsRedirect(nextHops: 5, to: allowedURL, from: allowedURL), "U-META-05: redirect hop 5 allowed (per-transfer cap)")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 6, to: allowedURL, from: allowedURL), "U-META-05: redirect hop 6 rejected")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 0, to: allowedURL, from: allowedURL), "U-META-05: redirect hop 0 rejected")
+        expect(KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: cdnURL, from: allowedURL), "U-META-05: allowlisted GitHub CDN host allowed")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://foo.githubusercontent.com/asset")!, from: allowedURL), "U-META-05: arbitrary githubusercontent subdomain rejected (exact allowlist)")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://githubusercontent.com/asset")!, from: allowedURL), "U-META-05: bare githubusercontent domain rejected")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: otherRepoURL, from: allowedURL), "U-META-05: github.com redirect to different tag/asset rejected")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: otherOwnerURL, from: allowedURL), "U-META-05: github.com redirect to different owner/repo rejected")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "http://github.com/\(ch.owner)/\(ch.repo)")!, from: allowedURL), "U-META-05: plain HTTP redirect rejected")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://evil.example/x")!, from: allowedURL), "U-META-05: off-host redirect rejected")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://user:pass@github.com/x")!, from: allowedURL), "U-META-05: userinfo redirect rejected")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://github.com:8443/x")!, from: allowedURL), "U-META-05: non-443 port redirect rejected")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "file:///tmp/x")!, from: allowedURL), "U-META-05: file scheme redirect rejected")
+        expect(KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: apiURL, from: apiURL), "U-META-05: API request kept on same URL")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: otherOwnerURL, from: apiURL), "U-META-05: API redirect to a different URL rejected")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: cdnURL, from: apiURL), "U-META-05: API redirect to CDN host rejected")
         expect(KeyKeyRedirectPolicy.isAllowedURL(URL(string: "https://github.com:443/x")!), "U-META-05: explicit port 443 allowed")
     }
 
@@ -829,12 +893,69 @@ func runUpdaterTests() {
             await KeyKeyUpdateChecker.downloadAndVerifyInstaller(candidate: apiMismatchCandidate, transport: apiMismatchTransport)
         }
         if case .failed(.checksumMismatch(let expected, let actual)) = apiMismatchStatus {
-            expect(expected == "sha256:" + zeroHex && actual == pkgHex, "U-DL-02: API digest mismatch reports expected/actual")
+            expect(expected == zeroHex && actual == pkgHex, "U-DL-02: API digest mismatch reports expected/actual")
         } else {
             expect(false, "U-DL-02: API digest mismatch fails")
         }
         expect(apiMismatchTransport.requests.count == 1 && updaterStagingDirs().isEmpty,
                "U-DL-02: API digest mismatch fails before installer fetch with no staging")
+
+        // Valid GitHub API installer digest must equal the manifest digest (sha256: prefix stripped).
+        let sumsHex = updaterSHA256Hex(manifest)
+        let apiMatchCandidate = updaterCandidate(apiDigest: "sha256:" + pkgHex.uppercased())
+        expect(apiMatchCandidate.checksum.apiDigest == nil, "U-DL-02: candidate checksum digest absent by default")
+        let apiMatchTransport = updaterDownloadTransport(manifestData: manifest, installerData: pkgData)
+        let apiMatchStatus = updaterStatusFor {
+            await KeyKeyUpdateChecker.downloadAndVerifyInstaller(candidate: apiMatchCandidate, transport: apiMatchTransport)
+        }
+        if case .verifiedReady(_, let assetName, let sha256) = apiMatchStatus {
+            expect(assetName == installerAssetName && sha256 == pkgHex,
+                   "U-DL-01: valid GitHub API installer digest matching manifest verifies")
+        } else {
+            expect(false, "U-DL-01: valid GitHub API installer digest matching manifest verifies (got \(apiMatchStatus))")
+        }
+
+        // Checksum asset API digest: valid matching digest succeeds; mismatch fails before installer fetch.
+        let sumsDigestHex = sumsHex
+        let checksumDigestCandidate = KeyKeyReleaseCandidate(
+            rawTag: candidate.rawTag,
+            version: candidate.version,
+            releasePageURL: candidate.releasePageURL,
+            installer: candidate.installer,
+            checksum: KeyKeyReleaseAsset(
+                name: candidate.checksum.name,
+                downloadURL: candidate.checksum.downloadURL,
+                apiDigest: "sha256:" + sumsDigestHex
+            )
+        )
+        let checksumDigestTransport = updaterDownloadTransport(manifestData: manifest, installerData: pkgData)
+        let checksumDigestStatus = updaterStatusFor {
+            await KeyKeyUpdateChecker.downloadAndVerifyInstaller(candidate: checksumDigestCandidate, transport: checksumDigestTransport)
+        }
+        if case .verifiedReady = checksumDigestStatus {
+            expect(checksumDigestTransport.requests.count == 2, "U-DL-01: matching checksum asset API digest verifies manifest")
+        } else {
+            expect(false, "U-DL-01: matching checksum asset API digest verifies manifest (got \(checksumDigestStatus))")
+        }
+        let badChecksumDigestCandidate = KeyKeyReleaseCandidate(
+            rawTag: candidate.rawTag,
+            version: candidate.version,
+            releasePageURL: candidate.releasePageURL,
+            installer: candidate.installer,
+            checksum: KeyKeyReleaseAsset(
+                name: candidate.checksum.name,
+                downloadURL: candidate.checksum.downloadURL,
+                apiDigest: "sha256:" + zeroHex
+            )
+        )
+        let badChecksumDigestTransport = updaterDownloadTransport(manifestData: manifest, installerData: pkgData)
+        let badChecksumDigestStatus = updaterStatusFor {
+            await KeyKeyUpdateChecker.downloadAndVerifyInstaller(candidate: badChecksumDigestCandidate, transport: badChecksumDigestTransport)
+        }
+        expect(updaterFailureCategory(badChecksumDigestStatus) == .checksumMismatch
+               && badChecksumDigestTransport.requests.count == 1
+               && updaterStagingDirs().isEmpty,
+               "U-DL-02: checksum asset API digest mismatch fails before installer fetch with no staging")
 
         // Installer hash mismatch
         let mismatchedManifest = Data(updaterManifestLine(zeroHex, installerAssetName).utf8)
@@ -1208,7 +1329,7 @@ func runUpdaterTests() {
                 if url.lastPathComponent == "SHA256SUMS.txt" {
                     return (raceManifest, updaterHTTPResponse(raceManifest, status: 200))
                 }
-                raceGate.wait()
+                await raceGate.wait()
                 return (racePkg, updaterHTTPResponse(racePkg, status: 200))
             }
             let raceCoordinator = KeyKeyUpdateCoordinator(

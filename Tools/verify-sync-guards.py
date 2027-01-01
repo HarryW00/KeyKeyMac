@@ -166,7 +166,10 @@ def verify(repo_root: Path) -> int:
         reported_missing: set[str] = set()
         for guard in sync_guards.GUARDS:
             if guard.file not in guard_texts:
-                guard_texts[guard.file] = read_text(repo_root / guard.file)
+                raw_text = read_text(repo_root / guard.file)
+                guard_texts[guard.file] = (
+                    raw_text.replace("\r\n", "\n") if raw_text is not None else None
+                )
             text = guard_texts[guard.file]
             if text is None:
                 if guard.file not in reported_missing:

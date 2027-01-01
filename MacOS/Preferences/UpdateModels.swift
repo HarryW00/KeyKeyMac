@@ -387,12 +387,27 @@ public enum KeyKeyChecksumManifest {
 
 // MARK: - Redirect Policy
 
+/// Error thrown when a streamed/fetched response would exceed the caller's byte cap.
+public struct KeyKeyUpdateSizeLimitError: Error, Equatable {
+    public let message: String
+
+    public init(message: String) {
+        self.message = message
+    }
+}
+
 public struct KeyKeyRedirectPolicy {
     public static let maxHops = 5
 
     public static let allowedHosts: Set<String> = [
         "api.github.com",
         "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com"
+    ]
+
+    private static let cdnHosts: Set<String> = [
         "objects.githubusercontent.com",
         "release-assets.githubusercontent.com",
         "github-releases.githubusercontent.com"
@@ -416,9 +431,37 @@ public struct KeyKeyRedirectPolicy {
         return allowedHosts.contains(host)
     }
 
-    public static func allowsRedirect(nextHops: Int, to url: URL) -> Bool {
+    /// Validates a redirect hop or final URL against the request's initial validated URL.
+    ///
+    /// - Release downloads from `github.com/<owner>/<repo>/releases/download/<tag>/<asset>`
+    ///   may redirect only to the allowlisted GitHub CDN asset hosts or stay on the exact
+    ///   same github.com asset path; redirects to another repo/tag/asset are rejected.
+    /// - API / other requests may not redirect to a different URL at all.
+    public static func isAllowedTarget(_ url: URL, from initialURL: URL) -> Bool {
+        guard isAllowedURL(url),
+              let initialComps = URLComponents(url: initialURL, resolvingAgainstBaseURL: false),
+              let targetComps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let initialHost = initialComps.host?.lowercased(),
+              let targetHost = targetComps.host?.lowercased() else {
+            return false
+        }
+        if initialHost == "github.com" {
+            if cdnHosts.contains(targetHost) { return true }
+            if targetHost == "github.com" {
+                return targetComps.query == nil
+                    && targetComps.fragment == nil
+                    && targetComps.percentEncodedQuery == nil
+                    && targetComps.percentEncodedFragment == nil
+                    && targetComps.percentEncodedPath == initialComps.percentEncodedPath
+            }
+            return false
+        }
+        return url == initialURL
+    }
+
+    public static func allowsRedirect(nextHops: Int, to url: URL, from initialURL: URL) -> Bool {
         guard nextHops >= 1 && nextHops <= maxHops else { return false }
-        return isAllowedURL(url)
+        return isAllowedTarget(url, from: initialURL)
     }
 }
 

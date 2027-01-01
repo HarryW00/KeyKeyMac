@@ -89,6 +89,36 @@ if [[ -n "${STUB_LOG:-}" ]]; then printf 'xcrun %s\n' "$*" >> "$STUB_LOG"; fi
 if [[ "${1:-}" == "stapler" ]]; then
   exit "${STUB_STAPLER_RC:-0}"
 fi
+if [[ "${1:-}" == "notarytool" ]]; then
+  case "${2:-}" in
+    submit)
+      if [[ "${STUB_NOTARY_SUBMIT_RC:-0}" != "0" ]]; then
+        echo "notarytool submit failed" >&2
+        exit "${STUB_NOTARY_SUBMIT_RC}"
+      fi
+      if [[ "${STUB_NOTARY_STATUS:-Accepted}" == "Accepted" ]]; then
+        echo '{"status":"Accepted","id":"sub-123"}'
+      else
+        echo '{"status":"Invalid","id":"sub-123"}'
+      fi
+      exit 0
+      ;;
+    log)
+      echo '{"issues":[]}'
+      exit "${STUB_NOTARY_LOG_RC:-0}"
+      ;;
+  esac
+fi
+exit 0
+EOF
+
+cat > "$STUB_BIN/productsign" <<'EOF'
+#!/usr/bin/env bash
+if [[ -n "${STUB_LOG:-}" ]]; then printf 'productsign %s\n' "$*" >> "$STUB_LOG"; fi
+if [[ "${STUB_PRODUCTSIGN_RC:-0}" != "0" ]]; then exit "${STUB_PRODUCTSIGN_RC}"; fi
+out="${@: -1}"
+in="${@: -2:1}"
+cp "$in" "$out"
 exit 0
 EOF
 
@@ -98,7 +128,7 @@ if [[ -n "${STUB_LOG:-}" ]]; then printf 'spctl %s\n' "$*" >> "$STUB_LOG"; fi
 exit "${STUB_SPCTL_RC:-0}"
 EOF
 
-chmod +x "$STUB_BIN/codesign" "$STUB_BIN/pkgutil" "$STUB_BIN/xcrun" "$STUB_BIN/spctl"
+chmod +x "$STUB_BIN/codesign" "$STUB_BIN/pkgutil" "$STUB_BIN/xcrun" "$STUB_BIN/spctl" "$STUB_BIN/productsign"
 
 ART_DIR="$TMP_DIR/artifacts"
 mkdir -p "$ART_DIR/KeyKey.app" "$ART_DIR/KeyKeyPreferences.app"
@@ -208,6 +238,133 @@ if "$VERIFY_HELPER" --mode unsigned --pkg "$ART_DIR/empty.pkg" --dmg "$DMG" >/de
   fail "empty pkg unexpectedly succeeded"
 else
   pass "empty pkg fails validation"
+fi
+
+
+# ---------------------------------------------------------------------------
+# 3. sign-installer.sh and notarize-and-staple.sh fail-closed helper tests
+# ---------------------------------------------------------------------------
+SIGN_HELPER="$ROOT_DIR/Tools/release/sign-installer.sh"
+NOTARY_HELPER="$ROOT_DIR/Tools/release/notarize-and-staple.sh"
+
+# Static wiring checks: build-macos.sh uses the helpers and cleans stale dist artifacts.
+if grep -q 'Tools/release/sign-installer.sh' "$BUILD_SCRIPT" &&
+   grep -q 'Tools/release/notarize-and-staple.sh' "$BUILD_SCRIPT" &&
+   grep -q 'rm -f "$DIST_DIR"/KeyKeyMac-\*.pkg' "$BUILD_SCRIPT"; then
+  pass "build-macos.sh wires signing helpers and pre-package dist cleanup"
+else
+  fail "build-macos.sh missing helper wiring or stale dist cleanup"
+fi
+
+HELPER_IN="$TMP_DIR/helper-unsigned.pkg"
+HELPER_OUT="$TMP_DIR/helper-signed.pkg"
+HELPER_WORK="$TMP_DIR/notary-work"
+printf 'unsigned-pkg-bytes' > "$HELPER_IN"
+rm -f "$HELPER_OUT"
+LOG="$TMP_DIR/productsign-success.log"
+if STUB_LOG="$LOG" PATH="$STUB_BIN:$PATH" bash "$SIGN_HELPER" \
+     --identity "Developer ID Installer: Test (TEAM)" \
+     --input "$HELPER_IN" --output "$HELPER_OUT" > "$TMP_DIR/sign.out" 2>&1 &&
+   [[ -s "$HELPER_OUT" ]] &&
+   cmp -s "$HELPER_IN" "$HELPER_OUT" &&
+   grep -q "productsign --timestamp --sign Developer ID Installer: Test (TEAM) $HELPER_IN $HELPER_OUT" "$LOG"; then
+  pass "sign-installer signs package and preserves payload"
+else
+  cat "$TMP_DIR/sign.out" >&2
+  fail "sign-installer success path"
+fi
+
+rm -f "$HELPER_OUT"
+if STUB_PRODUCTSIGN_RC=1 PATH="$STUB_BIN:$PATH" bash "$SIGN_HELPER" \
+     --identity "Developer ID Installer: Test (TEAM)" \
+     --input "$HELPER_IN" --output "$HELPER_OUT" >/dev/null 2>&1 || [[ -e "$HELPER_OUT" ]]; then
+  fail "sign-installer productsign failure did not fail closed"
+else
+  pass "sign-installer productsign failure fails closed with no output"
+fi
+
+if PATH="$STUB_BIN:$PATH" bash "$SIGN_HELPER" \
+     --identity "Developer ID Installer: Test (TEAM)" \
+     --input "$TMP_DIR/missing.pkg" --output "$TMP_DIR/never.pkg" >/dev/null 2>&1; then
+  fail "sign-installer missing input unexpectedly succeeded"
+else
+  pass "sign-installer missing input fails closed"
+fi
+
+NOTARY_ART="$TMP_DIR/notary-artifact.pkg"
+printf 'artifact-bytes' > "$NOTARY_ART"
+
+run_notary() {
+  local out="$1"
+  shift
+  env PATH="$STUB_BIN:$PATH" "$@" bash "$NOTARY_HELPER" \
+    --artifact "$NOTARY_ART" --profile "test-profile" --work-dir "$HELPER_WORK" \
+    > "$out" 2>&1
+}
+
+LOG="$TMP_DIR/notary-success.log"
+: > "$LOG"
+if STUB_LOG="$LOG" run_notary "$TMP_DIR/notary-ok.out" && \
+   grep -q "xcrun notarytool submit $NOTARY_ART --keychain-profile test-profile --wait --timeout 1h --output-format json" "$LOG" && \
+   grep -q "xcrun stapler staple $NOTARY_ART" "$LOG" && \
+   grep -q "xcrun stapler validate $NOTARY_ART" "$LOG" && \
+   grep -q "\[PASS\] Notarization stapled and validated" "$TMP_DIR/notary-ok.out"; then
+  pass "notarize-and-staple accepted path submits, staples, and validates"
+else
+  cat "$TMP_DIR/notary-ok.out" >&2
+  cat "$LOG" >&2
+  fail "notarize-and-staple accepted path"
+fi
+
+LOG="$TMP_DIR/notary-keychain.log"
+: > "$LOG"
+if STUB_LOG="$LOG" PATH="$STUB_BIN:$PATH" bash "$NOTARY_HELPER" \
+     --artifact "$NOTARY_ART" --profile "test-profile" --work-dir "$HELPER_WORK" \
+     --keychain "/tmp/test-keychain-db" > "$TMP_DIR/notary-kc.out" 2>&1 &&
+   grep -q -- "--keychain /tmp/test-keychain-db" "$LOG"; then
+  pass "notarize-and-staple forwards optional --keychain"
+else
+  cat "$TMP_DIR/notary-kc.out" >&2
+  fail "notarize-and-staple --keychain forwarding"
+fi
+
+if STUB_NOTARY_STATUS=Invalid run_notary "$TMP_DIR/notary-reject.out"; then
+  fail "notarize-and-staple Invalid status unexpectedly succeeded"
+elif grep -q "Notarization not accepted" "$TMP_DIR/notary-reject.out"; then
+  pass "notarize-and-staple rejects non-Accepted status"
+else
+  cat "$TMP_DIR/notary-reject.out" >&2
+  fail "notarize-and-staple rejection missing diagnostic"
+fi
+
+if STUB_NOTARY_SUBMIT_RC=7 run_notary "$TMP_DIR/notary-submit-rc.out"; then
+  fail "notarize-and-staple submit rc failure unexpectedly succeeded"
+elif grep -q "notarytool submit failed" "$TMP_DIR/notary-submit-rc.out"; then
+  pass "notarize-and-staple fails on notarytool submit exit error"
+else
+  cat "$TMP_DIR/notary-submit-rc.out" >&2
+  fail "notarize-and-staple submit failure missing diagnostic"
+fi
+
+if STUB_STAPLER_RC=1 run_notary "$TMP_DIR/notary-staple.out"; then
+  fail "notarize-and-staple missing staple unexpectedly succeeded"
+else
+  pass "notarize-and-staple fails closed when stapling/validation fails"
+fi
+
+if STUB_NOTARY_LOG_RC=1 run_notary "$TMP_DIR/notary-log-warn.out" &&
+   grep -q "Could not fetch notarization log" "$TMP_DIR/notary-log-warn.out"; then
+  pass "notarize-and-staple log retrieval failure warns without blocking accepted staple"
+else
+  cat "$TMP_DIR/notary-log-warn.out" >&2
+  fail "notarize-and-staple log warning path"
+fi
+
+if PATH="$STUB_BIN:$PATH" bash "$NOTARY_HELPER" \
+     --artifact "$TMP_DIR/missing-artifact.pkg" --profile p --work-dir "$HELPER_WORK" >/dev/null 2>&1; then
+  fail "notarize-and-staple missing artifact unexpectedly succeeded"
+else
+  pass "notarize-and-staple missing artifact fails closed"
 fi
 
 if [[ "$FAILURES" -gt 0 ]]; then

@@ -103,6 +103,13 @@ public final class KeyKeyUpdateCoordinator {
     public func openVerifiedInstaller() -> KeyKeyUpdateStatus? {
         guard let verified = lastVerified else { return nil }
         if opener(verified.url) {
+            // Keep the staged installer available while Installer.app launches/reads it,
+            // then remove the app-owned staging directory after a bounded grace period.
+            let stagedURL = verified.url
+            Task.detached {
+                try? await Task.sleep(nanoseconds: 300_000_000_000)
+                KeyKeyUpdateChecker.cleanupStagingDirectory(containing: stagedURL)
+            }
             return nil
         }
         clearLastVerified()

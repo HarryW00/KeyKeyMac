@@ -92,6 +92,10 @@ if ! rustup component add rust-src --toolchain "$RUST_NIGHTLY" >/dev/null 2>&1; 
     echo "  rustup component add rust-src --toolchain \"$RUST_NIGHTLY\"" >&2
     exit 1
 fi
+if ! rustup target add --toolchain "$RUST_NIGHTLY" "$TARGET" >/dev/null 2>&1; then
+    echo "[FAIL] C ABI smoke (ASan): failed to install target $TARGET for toolchain $RUST_NIGHTLY" >&2
+    exit 1
+fi
 
 TARGET_DIR="$ROOT_DIR/build/c-abi-asan"
 CARGO_TARGET_DIR="$TARGET_DIR" RUSTFLAGS="-Zsanitizer=address" \

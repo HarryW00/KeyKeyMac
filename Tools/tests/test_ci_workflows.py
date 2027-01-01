@@ -61,6 +61,10 @@ def test_release_workflow() -> None:
         "test_sync_guards",
         "test_release_pipeline.sh",
         "verify-sync-guards.py",
+        "allow_signing_mode_change",
+        "ALLOW_SIGNING_MODE_CHANGE",
+        "Refusing --clobber replacement",
+        "timeout-minutes:",
     ]:
         require(text, needle, label)
 
@@ -112,6 +116,12 @@ def test_fork_workflow() -> None:
         "test_sync_guards",
         "test_release_pipeline.sh",
         "verify-sync-guards.py",
+        "allow_signing_mode_change",
+        "ALLOW_SIGNING_MODE_CHANGE",
+        "Refusing --clobber replacement",
+        "persist-credentials: false",
+        "timeout-minutes:",
+        "concurrency:",
         "render-release-notes.py",
         "--notes-file",
     ]:

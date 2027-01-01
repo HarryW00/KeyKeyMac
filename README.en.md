@@ -25,7 +25,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/keithligh/KeyKeyMac/releases/latest"><img src="docs/assets/badge-release.svg" alt="Release v1.1.3" height="24" /></a>
+    <a href="https://github.com/HarryW00/KeyKeyMac/releases/latest"><img src="docs/assets/badge-release.svg" alt="Release v1.1.3" height="24" /></a>
     <a href="https://github.com/keithligh/KeyKeyMac"><img src="docs/assets/badge-star-en.svg" alt="GitHub: Star This Project" height="24" /></a>
     <a href="#download-and-install"><img src="docs/assets/badge-platform.svg" alt="macOS 13+: Apple Silicon and Intel" height="24" /></a>
     <a href="#input-methods-and-everyday-shortcuts"><img src="docs/assets/badge-hk.svg" alt="Input Methods: Cantonese, Quick, Cangjie, Mixed, 5-Stroke, Hanyu Pinyin, Phonetic, .cin" height="24" /></a>
@@ -99,9 +99,9 @@ While KeyKeyMac remains Cantonese-first with **Smart Cantonese (`NewYale`)** unt
 
 | Package | Description |
 | :--- | :--- |
-| **[`KeyKeyMac-1.1.3.pkg`](https://github.com/keithligh/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3.pkg)** | **Recommended:** Native macOS Installer package (installs to `~/Library/Input Methods/KeyKey.app` and auto-registers `KeyKey` in Input Sources) |
-| [`KeyKeyMac-1.1.3-Universal.dmg`](https://github.com/keithligh/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3-Universal.dmg) | Universal Disk Image bundling `KeyKeyMac-1.1.3.pkg`, `Uninstall KeyKeyMac.command`, `README`, and License Notices |
-| [All Releases (`v1.1.3`)](https://github.com/keithligh/KeyKeyMac/releases/latest) | Release notes & [`SHA256SUMS.txt`](https://github.com/keithligh/KeyKeyMac/releases/download/v1.1.3/SHA256SUMS.txt) (SHA-256 verification digests) |
+| **[`KeyKeyMac-1.1.3.pkg`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3.pkg)** | **Recommended:** Native macOS Installer package (installs to `~/Library/Input Methods/KeyKey.app` and auto-registers `KeyKey` in Input Sources) |
+| [`KeyKeyMac-1.1.3-Universal.dmg`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3-Universal.dmg) | Universal Disk Image bundling `KeyKeyMac-1.1.3.pkg`, `Uninstall KeyKeyMac.command`, `README`, and License Notices |
+| [All Releases (`v1.1.3`)](https://github.com/HarryW00/KeyKeyMac/releases/latest) | Release notes & [`SHA256SUMS.txt`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/SHA256SUMS.txt) (SHA-256 verification digests) |
 
 > [!IMPORTANT]
 > **Currently published artifacts are UNSIGNED and NOT NOTARIZED (ad-hoc signed).** The `KeyKeyMac-1.1.3.pkg` and `KeyKeyMac-1.1.3-Universal.dmg` published from this branch carry no Apple Developer ID signature and have not been notarized by Apple, so a macOS Gatekeeper warning is expected. The trust anchor is the **official source repository** plus a **SHA-256 you verify independently**; please complete the verification below before installing, and read [Release Trust &amp; Verification](#release-trust--verification) and [`ReleaseNotes.md`](ReleaseNotes.md).
@@ -289,7 +289,7 @@ Every screenshot below is captured directly from KeyKeyMac's production **AppKit
 # 0. Install Apple Silicon & Intel Rust targets
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
-# 1. Full Universal build + Rust unit tests (114) + C ABI smoke + privacy/license source audit + Golden KeyKeyMacTests + .pkg/.dmg packaging
+# 1. Full Universal build + Rust tests (126 unit + 12 ABI + 5 Unicode) + C ABI harness + privacy/license source audit + Golden KeyKeyMacTests + .pkg/.dmg packaging
 #    Default unsigned mode: ad-hoc artifacts, dist/SIGNING_MODE records unsigned-unnotarized
 ./Tools/build-macos.sh --package
 

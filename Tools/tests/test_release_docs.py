@@ -86,7 +86,7 @@ def check_readme_common(rel: str, text: str, *, zh: bool) -> None:
             "./Tools/run-sanitizer-tests.sh asan",
             "Tools/audit-privacy-license.py --repo-root . --source-only",
             "Tools/audit-privacy-license.py --repo-root . --artifacts-only",
-            "114",
+            "12 ABI + 5 Unicode",
             "ReleaseNotes.md",
             "LICENSE.txt",
             "THIRD_PARTY_NOTICES.md",
@@ -108,13 +108,13 @@ def check_readme_common(rel: str, text: str, *, zh: bool) -> None:
                 "同一發佈通道",
                 "`.pkg` 與 `.dmg`",
                 "兩者",
-                "Rust 單元測試 (114)",
+                "Rust 測試 (126 單元 + 12 ABI + 5 Unicode)",
             ],
             "Traditional Chinese trust",
         )
         check(
-            "Rust 單元測試 (107)" not in text and "(107)" not in text,
-            f"{rel}: stale Rust unit test count 107 still present",
+            "Rust 單元測試 (107)" not in text and "(107)" not in text and "(114)" not in text,
+            f"{rel}: stale Rust unit test count still present",
         )
     else:
         lower = text.lower()
@@ -128,7 +128,7 @@ def check_readme_common(rel: str, text: str, *, zh: bool) -> None:
                 "never auto-opens",
                 "same GitHub release channel",
                 "`.pkg` and `.dmg` must pass",
-                "Rust unit tests (114)",
+                "Rust tests (126 unit + 12 ABI + 5 Unicode)",
             ],
             "English trust",
         )
@@ -137,8 +137,8 @@ def check_readme_common(rel: str, text: str, *, zh: bool) -> None:
             f"{rel}: missing 'unsigned and not notarized' statement",
         )
         check(
-            "unit tests (107)" not in text and "(107)" not in text,
-            f"{rel}: stale Rust unit test count 107 still present",
+            "unit tests (107)" not in text and "(107)" not in text and "(114)" not in text,
+            f"{rel}: stale Rust unit test count still present",
         )
 
     check(

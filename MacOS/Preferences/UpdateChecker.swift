@@ -29,50 +29,148 @@ public enum KeyKeyUpdateStatus: Equatable {
 
 public protocol KeyKeyHTTPTransport {
     func get(_ url: URL, acceptJSON: Bool) async throws -> (Data, HTTPURLResponse)
+    func get(_ url: URL, acceptJSON: Bool, maxBytes: Int) async throws -> (Data, HTTPURLResponse)
 }
 
-/// Per-task redirect guard: hop accounting is keyed by `URLSessionTask.taskIdentifier`
-/// so each transfer gets an independent 5-hop budget rather than sharing one counter.
-public final class GitHubRedirectGuard: NSObject, URLSessionTaskDelegate {
+public extension KeyKeyHTTPTransport {
+    /// Bounded fetch used by the updater. Custom transports that implement only
+    /// `get(_:acceptJSON:)` still fail closed via this post-fetch byte cap.
+    func get(_ url: URL, acceptJSON: Bool, maxBytes: Int) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await get(url, acceptJSON: acceptJSON)
+        if data.count > maxBytes {
+            throw KeyKeyUpdateSizeLimitError(message: "Response exceeded the \(maxBytes)-byte size limit.")
+        }
+        return (data, response)
+    }
+}
+
+/// Bounded HTTP delegate: enforces per-transfer redirect scope (see
+/// `KeyKeyRedirectPolicy.isAllowedTarget`) and aborts the transfer as soon as the
+/// response body exceeds `maxBytes`, so oversized payloads are never fully buffered.
+private final class KeyKeyBoundedHTTPDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let initialURL: URL
+    private let maxBytes: Int
     private let lock = NSLock()
-    private var hopCounts: [Int: Int] = [:]
+    private var buffer = Data()
+    private var response: HTTPURLResponse?
+    private var finished = false
+    private var continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
+    private var hopCount = 0
+    private weak var session: URLSession?
 
-    public override init() {
-        super.init()
+    init(initialURL: URL, maxBytes: Int) {
+        self.initialURL = initialURL
+        self.maxBytes = maxBytes
     }
 
-    private func nextHopCount(for taskIdentifier: Int) -> Int {
+    func run(request: URLRequest, configuration: URLSessionConfiguration) async throws -> (Data, HTTPURLResponse) {
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        let task = session.dataTask(with: request)
+        self.session = session
+        defer { session.finishTasksAndInvalidate() }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.lock()
+                self.continuation = continuation
+                lock.unlock()
+                task.resume()
+            }
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func finish(_ result: Result<(Data, HTTPURLResponse), Error>) {
         lock.lock()
-        defer { lock.unlock() }
-        let next = (hopCounts[taskIdentifier] ?? 0) + 1
-        hopCounts[taskIdentifier] = next
-        return next
+        guard !finished else {
+            lock.unlock()
+            return
+        }
+        finished = true
+        let continuation = self.continuation
+        self.continuation = nil
+        buffer.removeAll(keepingCapacity: false)
+        lock.unlock()
+        continuation?.resume(with: result)
     }
 
-    public func urlSession(
+    private func sizeLimitError() -> KeyKeyUpdateSizeLimitError {
+        KeyKeyUpdateSizeLimitError(message: "Response exceeded the \(maxBytes)-byte size limit.")
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        guard let http = response as? HTTPURLResponse else {
+            finish(.failure(URLError(.badServerResponse)))
+            completionHandler(.cancel)
+            return
+        }
+        if http.expectedContentLength > 0, http.expectedContentLength > Int64(maxBytes) {
+            finish(.failure(sizeLimitError()))
+            completionHandler(.cancel)
+            return
+        }
+        lock.lock()
+        self.response = http
+        lock.unlock()
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        lock.lock()
+        if buffer.count + data.count > maxBytes {
+            lock.unlock()
+            finish(.failure(sizeLimitError()))
+            dataTask.cancel()
+            return
+        }
+        buffer.append(data)
+        lock.unlock()
+    }
+
+    func urlSession(
         _ session: URLSession,
         task: URLSessionTask,
         willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        let next = nextHopCount(for: task.taskIdentifier)
+        lock.lock()
+        hopCount += 1
+        let nextHop = hopCount
+        lock.unlock()
         guard let url = request.url,
-              KeyKeyRedirectPolicy.allowsRedirect(nextHops: next, to: url) else {
+              KeyKeyRedirectPolicy.allowsRedirect(nextHops: nextHop, to: url, from: initialURL) else {
+            finish(.failure(URLError(.badServerResponse)))
             completionHandler(nil)
+            task.cancel()
             return
         }
         completionHandler(request)
     }
 
-    public func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        didCompleteWithError error: Error?
-    ) {
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            finish(.failure(error))
+            return
+        }
         lock.lock()
-        hopCounts.removeValue(forKey: task.taskIdentifier)
+        let http = response
+        let data = buffer
         lock.unlock()
+        guard let http else {
+            finish(.failure(URLError(.badServerResponse)))
+            return
+        }
+        if let finalURL = http.url, !KeyKeyRedirectPolicy.isAllowedTarget(finalURL, from: initialURL) {
+            finish(.failure(URLError(.badServerResponse)))
+            return
+        }
+        finish(.success((data, http)))
     }
 }
 
@@ -80,16 +178,17 @@ public final class KeyKeyURLSessionTransport: KeyKeyHTTPTransport {
     public init() {}
 
     public func get(_ url: URL, acceptJSON: Bool) async throws -> (Data, HTTPURLResponse) {
+        try await get(url, acceptJSON: acceptJSON, maxBytes: Int.max)
+    }
+
+    public func get(_ url: URL, acceptJSON: Bool, maxBytes: Int) async throws -> (Data, HTTPURLResponse) {
         guard KeyKeyRedirectPolicy.isAllowedURL(url) else {
             throw URLError(.badURL)
         }
-        let guardDelegate = GitHubRedirectGuard()
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 180
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        let session = URLSession(configuration: config, delegate: guardDelegate, delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
 
         var req = URLRequest(url: url)
         req.setValue("KeyKeyMac/\(KeyKeyBuildConfig.appVersion)", forHTTPHeaderField: "User-Agent")
@@ -97,14 +196,8 @@ public final class KeyKeyURLSessionTransport: KeyKeyHTTPTransport {
             req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         }
 
-        let (data, response) = try await session.data(for: req)
-        guard let http = response as? HTTPURLResponse else {
-            throw URLError(.badServerResponse)
-        }
-        if let finalURL = http.url, !KeyKeyRedirectPolicy.isAllowedURL(finalURL) {
-            throw URLError(.badServerResponse)
-        }
-        return (data, http)
+        let delegate = KeyKeyBoundedHTTPDelegate(initialURL: url, maxBytes: maxBytes)
+        return try await delegate.run(request: req, configuration: config)
     }
 }
 
@@ -150,6 +243,9 @@ public enum KeyKeyUpdateChecker {
     }
 
     private static func networkFailure(for error: Error) -> KeyKeyUpdateFailure {
+        if let sizeError = error as? KeyKeyUpdateSizeLimitError {
+            return .sizeLimitExceeded(sizeError.message)
+        }
         if let urlError = error as? URLError, urlError.code == .cancelled {
             return .network(statusCode: nil, detail: "Cancelled")
         }
@@ -182,7 +278,7 @@ public enum KeyKeyUpdateChecker {
         }
 
         do {
-            let (data, http) = try await transport.get(apiURL, acceptJSON: true)
+            let (data, http) = try await transport.get(apiURL, acceptJSON: true, maxBytes: maxMetadataBytes)
             guard http.statusCode == 200 else {
                 return .failed(.network(statusCode: http.statusCode, detail: "HTTP \(http.statusCode)"))
             }
@@ -280,7 +376,7 @@ public enum KeyKeyUpdateChecker {
                 expectedName: checksumName,
                 channel: channel,
                 rawTag: rawTag,
-                parseDigest: false
+                parseDigest: true
             )
             let checksumAsset: KeyKeyReleaseAsset
             switch checksumResult {
@@ -357,6 +453,14 @@ public enum KeyKeyUpdateChecker {
         return .success(digest.lowercased())
     }
 
+    /// Extracts the lowercase 64-hex digest from a validated `sha256:<64 hex>` API value.
+    private static func apiDigestHex(_ digest: String) -> String? {
+        guard digest.hasPrefix("sha256:") else { return nil }
+        let hex = String(digest.dropFirst("sha256:".count)).lowercased()
+        guard KeyKeyUpdateValidation.isValidDigestHex(hex) else { return nil }
+        return hex
+    }
+
     /// Downloads and verifies the release checksum manifest and installer, then stages
     /// the verified installer atomically with 0600 permissions. Never opens the installer.
     public static func downloadAndVerifyInstaller(
@@ -400,6 +504,13 @@ public enum KeyKeyUpdateChecker {
             }
             normalizedAPIDigest = rawDigest.lowercased()
         }
+        var normalizedChecksumAPIDigest: String? = nil
+        if let rawChecksumDigest = candidate.checksum.apiDigest {
+            guard KeyKeyUpdateValidation.isValidAPIDigest(rawChecksumDigest) else {
+                return .failed(.malformedChecksum("Malformed GitHub asset digest."))
+            }
+            normalizedChecksumAPIDigest = rawChecksumDigest.lowercased()
+        }
 
         // Best-effort cleanup of stale app-owned staging directories before downloading.
         cleanupStaleStagingDirectories()
@@ -407,7 +518,11 @@ public enum KeyKeyUpdateChecker {
         var createdStagingDir: URL? = nil
         do {
             // 1. Download mandatory SHA256SUMS.txt and parse strictly.
-            let (sumsData, sumsHTTP) = try await transport.get(candidate.checksum.downloadURL, acceptJSON: false)
+            let (sumsData, sumsHTTP) = try await transport.get(
+                candidate.checksum.downloadURL,
+                acceptJSON: false,
+                maxBytes: KeyKeyChecksumManifest.maxBytes
+            )
             guard sumsHTTP.statusCode == 200 else {
                 return .failed(.network(statusCode: sumsHTTP.statusCode, detail: "HTTP \(sumsHTTP.statusCode)"))
             }
@@ -418,6 +533,17 @@ public enum KeyKeyUpdateChecker {
             guard sumsData.count <= KeyKeyChecksumManifest.maxBytes else {
                 return .failed(.sizeLimitExceeded("SHA256SUMS.txt exceeds 1 MiB."))
             }
+            if let checksumAPIDigest = normalizedChecksumAPIDigest {
+                let manifestFileDigest = SHA256.hash(data: sumsData)
+                    .map { String(format: "%02x", $0) }
+                    .joined()
+                guard let checksumAPIHex = apiDigestHex(checksumAPIDigest) else {
+                    return .failed(.malformedChecksum("Malformed GitHub asset digest."))
+                }
+                guard checksumAPIHex == manifestFileDigest else {
+                    return .failed(.checksumMismatch(expected: checksumAPIHex, actual: manifestFileDigest))
+                }
+            }
 
             let manifestDigest: String
             switch KeyKeyChecksumManifest.digest(for: candidate.installer.name, from: sumsData) {
@@ -427,13 +553,22 @@ public enum KeyKeyUpdateChecker {
                 return .failed(failure)
             }
 
-            if let apiDigest = normalizedAPIDigest, apiDigest != manifestDigest {
-                return .failed(.checksumMismatch(expected: apiDigest, actual: manifestDigest))
+            if let apiDigest = normalizedAPIDigest {
+                guard let apiHex = apiDigestHex(apiDigest) else {
+                    return .failed(.malformedChecksum("Malformed GitHub asset digest."))
+                }
+                guard apiHex == manifestDigest else {
+                    return .failed(.checksumMismatch(expected: apiHex, actual: manifestDigest))
+                }
             }
             let expectedDigest = manifestDigest
 
             // 2. Download installer bytes (strict cap enforced before/after fetch).
-            let (pkgData, pkgHTTP) = try await transport.get(candidate.installer.downloadURL, acceptJSON: false)
+            let (pkgData, pkgHTTP) = try await transport.get(
+                candidate.installer.downloadURL,
+                acceptJSON: false,
+                maxBytes: maxInstallerBytes
+            )
             guard pkgHTTP.statusCode == 200 else {
                 return .failed(.network(statusCode: pkgHTTP.statusCode, detail: "HTTP \(pkgHTTP.statusCode)"))
             }
