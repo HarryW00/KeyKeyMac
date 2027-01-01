@@ -16,6 +16,30 @@ private func withUtf8Bytes<R>(_ s: String, _ body: (UnsafePointer<UInt8>?, Int) 
     }
 }
 
+/// Non-fatal owner-only tightening hook for the user phrase DB + SQLite sidecars. The shared
+/// Rust engine creates sidecars with the process umask, so the macOS wrapper tightens them after
+/// engine calls; the `OVIMMandarinPackage` parent directory is `0700` first so another local
+/// account cannot traverse it during the create->chmod window. Never pre-creates sidecars.
+private func kkTightenUserPhraseDBArtifacts(_ dbPath: String) {
+    guard !dbPath.isEmpty else { return }
+    let report = KeyKeyUserDataPermissions.tightenSQLiteArtifacts(dbPath: dbPath)
+    if !report.isClean {
+        NSLog("[KeyKey] %@", KeyKeyUserDataPermissions.logSummary(for: report))
+    }
+}
+
+/// Tightens every SQLite artifact the shared engine can create under the user data root:
+/// `OVIMMandarinPackage/SmartMandarinUserData.db` and the canned-message cache `UserData.db`
+/// (each with `-wal`/`-shm`/`-journal`/`.epoch` sidecars when present). Existence is never
+/// pre-created; missing directories are prepared `0700`.
+private func kkTightenUserArtifactDatabases(_ userDirectory: String) {
+    guard !userDirectory.isEmpty else { return }
+    let phraseDB = KeyKeyPlistStore.resolveUserPhraseDbPath(userDir: userDirectory)
+    let cannedDB = (userDirectory as NSString).appendingPathComponent("UserData.db")
+    kkTightenUserPhraseDBArtifacts(phraseDB)
+    kkTightenUserPhraseDBArtifacts(cannedDB)
+}
+
 public final class KeyKeyPlistHandle {
     private var raw: OpaquePointer?
 
@@ -85,47 +109,57 @@ public enum KeyKeyPhraseBridge {
 
     @discardableResult
     public static func addOrUpdate(dbPath: String, phrase: String, reading: String) -> Bool {
-        return withUtf8Bytes(dbPath) { dp, dl in
+        let ok = withUtf8Bytes(dbPath) { dp, dl in
             withUtf8Bytes(phrase) { pp, pl in
                 withUtf8Bytes(reading) { rp, rl in
                     kk_phrase_add_or_update(dp, dl, pp, pl, rp, rl)
                 }
             }
         } != 0
+        kkTightenUserPhraseDBArtifacts(dbPath)
+        return ok
     }
 
     @discardableResult
     public static func deleteRow(dbPath: String, index: Int) -> Bool {
-        return withUtf8Bytes(dbPath) { dp, dl in
+        let ok = withUtf8Bytes(dbPath) { dp, dl in
             kk_phrase_delete_row(dp, dl, Int32(index))
         } != 0
+        kkTightenUserPhraseDBArtifacts(dbPath)
+        return ok
     }
 
     @discardableResult
     public static func deletePhrase(dbPath: String, phrase: String, reading: String) -> Bool {
-        return withUtf8Bytes(dbPath) { dp, dl in
+        let ok = withUtf8Bytes(dbPath) { dp, dl in
             withUtf8Bytes(phrase) { pp, pl in
                 withUtf8Bytes(reading) { rp, rl in
                     kk_phrase_delete_phrase(dp, dl, pp, pl, rp, rl)
                 }
             }
         } != 0
+        kkTightenUserPhraseDBArtifacts(dbPath)
+        return ok
     }
 
     public static func importFile(dbPath: String, filePath: String) -> Int {
-        return Int(withUtf8Bytes(dbPath) { dp, dl in
+        let count = Int(withUtf8Bytes(dbPath) { dp, dl in
             withUtf8Bytes(filePath) { fp, fl in
                 kk_phrase_import_file(dp, dl, fp, fl)
             }
         })
+        kkTightenUserPhraseDBArtifacts(dbPath)
+        return count
     }
 
     public static func exportFile(dbPath: String, filePath: String) -> Int {
-        return Int(withUtf8Bytes(dbPath) { dp, dl in
+        let count = Int(withUtf8Bytes(dbPath) { dp, dl in
             withUtf8Bytes(filePath) { fp, fl in
                 kk_phrase_export_file(dp, dl, fp, fl)
             }
         })
+        kkTightenUserPhraseDBArtifacts(dbPath)
+        return count
     }
 
     public static func getExclusionCount(dbPath: String) -> Int {
@@ -139,24 +173,28 @@ public enum KeyKeyPhraseBridge {
 
     @discardableResult
     public static func addExclusion(dbPath: String, phrase: String, reading: String) -> Bool {
-        return withUtf8Bytes(dbPath) { dp, dl in
+        let ok = withUtf8Bytes(dbPath) { dp, dl in
             withUtf8Bytes(phrase) { pp, pl in
                 withUtf8Bytes(reading) { rp, rl in
                     kk_phrase_add_exclusion(dp, dl, pp, pl, rp, rl)
                 }
             }
         } != 0
+        kkTightenUserPhraseDBArtifacts(dbPath)
+        return ok
     }
 
     @discardableResult
     public static func removeExclusion(dbPath: String, phrase: String, reading: String) -> Bool {
-        return withUtf8Bytes(dbPath) { dp, dl in
+        let ok = withUtf8Bytes(dbPath) { dp, dl in
             withUtf8Bytes(phrase) { pp, pl in
                 withUtf8Bytes(reading) { rp, rl in
                     kk_phrase_remove_exclusion(dp, dl, pp, pl, rp, rl)
                 }
             }
         } != 0
+        kkTightenUserPhraseDBArtifacts(dbPath)
+        return ok
     }
 }
 
@@ -208,11 +246,15 @@ public final class KeyKeyRuntime {
         if let rt = rawRuntime {
             kk_runtime_destroy(rt)
             rawRuntime = nil
+            kkTightenUserArtifactDatabases(userDirectory)
         }
         lock.unlock()
     }
 
     private func initializeLocked() {
+        // Prepare the owner-only DB parent directories (0700) and tighten any existing DB/sidecar
+        // artifacts before the shared Rust engine opens SQLite; nothing is pre-created.
+        kkTightenUserArtifactDatabases(userDirectory)
         var errBytes = KkBytes(ptr: nil, len: 0, cap: 0)
         let rt = withUtf8Bytes(dataDirectory) { dp, dl in
             withUtf8Bytes(userDirectory) { up, ul in
@@ -230,6 +272,8 @@ public final class KeyKeyRuntime {
         } else {
             self.lastError = kkConsumeBytesToString(errBytes)
         }
+        // Tighten any DB/sidecar the engine may have created during initialization.
+        kkTightenUserArtifactDatabases(userDirectory)
     }
 
     public var isInitialized: Bool {
@@ -280,6 +324,7 @@ public final class KeyKeyRuntime {
             effectiveSignaled = true
         }
         let changed = kk_runtime_check_reload(rt, force ? 1 : 0, effectiveSignaled ? 1 : 0) != 0
+        kkTightenUserArtifactDatabases(userDirectory)
         if changed {
             refreshAppearanceLocked()
             cachedSymbolCategories = nil
@@ -299,6 +344,7 @@ public final class KeyKeyRuntime {
             effectiveSignaled = true
         }
         let changed = kk_runtime_check_reload(rt, 2, effectiveSignaled ? 1 : 0) != 0
+        kkTightenUserArtifactDatabases(userDirectory)
         if changed {
             refreshAppearanceLocked()
             cachedSymbolCategories = nil
@@ -417,6 +463,8 @@ public final class KeyKeyRuntime {
         }
         guard let rt = rawRuntime else { return [] }
         let cats = KeyKeySymbolCategory.decodeList(kk_runtime_symbol_categories(rt))
+        // symbol-category lookup can seed the shared engine's `UserData.db` canned-message cache.
+        kkTightenUserArtifactDatabases(userDirectory)
         cachedSymbolCategories = cats
         return cats
     }

@@ -5060,13 +5060,34 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
                     emptyRejected = true
                 }
 
-                // Private 0600 file mode preservation on atomic replacement
+                // Owner-only atomic write contract (M2 data permissions): fresh files are 0600,
+                // replacement keeps 0600, existing broad 0644/0666/0755 modes are tightened to
+                // 0600, and setuid/setgid/sticky special bits are stripped.
                 let privatePath = (tempUser as NSString).appendingPathComponent("private_mode_test.plist")
                 try? KeyKeyPlistStore.writeTextAtomic(path: privatePath, utf8Content: "v1", requireNonEmpty: true)
+                var privSt = stat()
+                let fresh0600 = (Darwin.lstat(privatePath, &privSt) == 0) && ((privSt.st_mode & 0o7777) == 0o600)
                 _ = Darwin.chmod(privatePath, mode_t(0o600))
                 try? KeyKeyPlistStore.writeTextAtomic(path: privatePath, utf8Content: "v2", requireNonEmpty: true)
-                var privSt = stat()
-                let preserved0600 = (Darwin.lstat(privatePath, &privSt) == 0) && ((privSt.st_mode & 0o777) == 0o600)
+                let preserved0600 = (Darwin.lstat(privatePath, &privSt) == 0)
+                    && ((privSt.st_mode & 0o7777) == 0o600)
+                    && ((try? String(contentsOfFile: privatePath, encoding: .utf8)) == "v2")
+                var broadTightened = true
+                for broadMode in [mode_t(0o644), mode_t(0o666), mode_t(0o755)] {
+                    _ = Darwin.chmod(privatePath, broadMode)
+                    try? KeyKeyPlistStore.writeTextAtomic(path: privatePath, utf8Content: "broad", requireNonEmpty: true)
+                    broadTightened = broadTightened && (Darwin.lstat(privatePath, &privSt) == 0)
+                        && ((privSt.st_mode & 0o7777) == 0o600)
+                }
+                var specialBitsStripped = true
+                for specialMode in [mode_t(0o4755), mode_t(0o2755), mode_t(0o1755)] {
+                    _ = Darwin.chmod(privatePath, specialMode)
+                    try? KeyKeyPlistStore.writeTextAtomic(path: privatePath, utf8Content: "special", requireNonEmpty: true)
+                    specialBitsStripped = specialBitsStripped && (Darwin.lstat(privatePath, &privSt) == 0)
+                        && ((privSt.st_mode & 0o7777) == 0o600)
+                        && ((privSt.st_mode & 0o7000) == 0)
+                }
+                let ownerOnlyWrites = fresh0600 && preserved0600 && broadTightened && specialBitsStripped
                 try? fm.removeItem(atPath: privatePath)
 
                 // Verify zero leftover .tmp files after installCinHeadless (including valid 'custom.tmp.cin' name)
@@ -5122,9 +5143,9 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
                 }
 
                 expect(stayedOnDisp2 && flippedAboveUncovered && rejectsDummyZero && rejectsNaN && acceptsReal
-                       && candPanelResilient && cinTmpSuffixOK && emptyRejected && preserved0600
+                       && candPanelResilient && cinTmpSuffixOK && emptyRejected && ownerOnlyWrites
                        && installedCleanly && unreadableSwiftFiles.isEmpty && badSwiftWrites.isEmpty,
-                       "S13s(4): v1.1.1 multi-display clamping (disp2=\(stayedOnDisp2), flip=\(flippedAboveUncovered)), caret/panel guards (zero=\(rejectsDummyZero), nan=\(rejectsNaN), real=\(acceptsReal), panel=\(candPanelResilient)), and Swift SSOT atomic persistence (cinTmp=\(cinTmpSuffixOK), emptyRej=\(emptyRejected), mode0600=\(preserved0600), installed=\(installedCleanly), unreadable=\(unreadableSwiftFiles), badWrites=\(badSwiftWrites))")
+                       "S13s(4): v1.1.1 multi-display clamping (disp2=\(stayedOnDisp2), flip=\(flippedAboveUncovered)), caret/panel guards (zero=\(rejectsDummyZero), nan=\(rejectsNaN), real=\(acceptsReal), panel=\(candPanelResilient)), and Swift SSOT atomic persistence (cinTmp=\(cinTmpSuffixOK), emptyRej=\(emptyRejected), ownerOnly=\(ownerOnlyWrites), installed=\(installedCleanly), unreadable=\(unreadableSwiftFiles), badWrites=\(badSwiftWrites))")
             }
 
             // 13t. v1.1.2 upstream sync: ToggleFullWidthWithShiftSpace FFI trailing byte decode,

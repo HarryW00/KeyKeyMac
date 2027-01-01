@@ -159,21 +159,39 @@ public enum KeyKeyPlistStore {
     public static func resolveUserConfigDir(overrideDir: String? = nil) -> String {
         let fm = FileManager.default
         if let dir = overrideDir, !dir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            ensureAppOwnedRootDirectory(path: dir)
             return dir
         }
         let env = ProcessInfo.processInfo.environment
         for key in ["KEYKEY_USER_DIR", "KEYKEYWIN_USER_DIR"] {
             if let dir = env[key], !dir.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                try? fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+                ensureAppOwnedRootDirectory(path: dir)
                 return dir
             }
         }
         let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         let keyKeyDir = appSupport.appendingPathComponent("KeyKey", isDirectory: true).path
-        try? fm.createDirectory(atPath: keyKeyDir, withIntermediateDirectories: true)
+        ensureAppOwnedRootDirectory(path: keyKeyDir)
         return keyKeyDir
+    }
+
+    /// Creates/tightens the app-owned user data root to `0700` without modifying any parent
+    /// directory above it (e.g. `~/Library` or `~/Library/Application Support`). Missing parent
+    /// levels are created with system defaults only so the final root can be created `0700`.
+    private static func ensureAppOwnedRootDirectory(path: String) {
+        let fm = FileManager.default
+        let parent = (path as NSString).deletingLastPathComponent
+        if !parent.isEmpty && !fm.fileExists(atPath: parent) {
+            try? fm.createDirectory(atPath: parent, withIntermediateDirectories: true)
+        }
+        if let failure = KeyKeyUserDataPermissions.ensureOwnerOnlyDirectory(path: path) {
+            // Best-effort fallback for unusual parent layouts (never follows symlinks).
+            if failure.step == "lstat" || failure.step == "mkdir" {
+                try? fm.createDirectory(atPath: path, withIntermediateDirectories: true)
+                _ = KeyKeyUserDataPermissions.ensureOwnerOnlyDirectory(path: path)
+            }
+        }
     }
 
     public static func resolveDataDir(overrideDir: String? = nil) -> String {
@@ -319,7 +337,6 @@ public enum KeyKeyPlistStore {
             )
         }
         var targetStat = stat()
-        var existingMode: mode_t? = nil
         if Darwin.lstat(path, &targetStat) == 0 {
             if (targetStat.st_mode & S_IFMT) == S_IFDIR {
                 throw NSError(
@@ -328,14 +345,17 @@ public enum KeyKeyPlistStore {
                     userInfo: [NSLocalizedDescriptionKey: "Target path is a directory."]
                 )
             }
-            if (targetStat.st_mode & S_IFMT) == S_IFREG {
-                existingMode = targetStat.st_mode & 0o777
-            }
         }
 
         let url = URL(fileURLWithPath: path)
         let dirURL = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+        if let failure = ensureOwnerOnlyParentDirectory(parentPath: dirURL.path) {
+            throw NSError(
+                domain: NSPOSIXErrorDomain,
+                code: Int(failure.errno),
+                userInfo: [NSLocalizedDescriptionKey: "Cannot prepare owner-only parent directory (\(failure.step))."]
+            )
+        }
 
         let tmpPath = buildAtomicSiblingTempPath(for: path)
         var fd: Int32 = -1
@@ -349,19 +369,18 @@ public enum KeyKeyPlistStore {
             }
         }
 
-        // Start restrictive (0600) when replacing an existing file so private modes (e.g. 0600)
-        // never experience a broader-permission exposure window before rename. New files default
-        // to 0644 unless the caller requests a stricter mode (e.g. updater staging uses 0600).
-        let createMode: mode_t = (existingMode != nil) ? mode_t(0o600) : (newFileMode ?? mode_t(0o644))
-        fd = Darwin.open(tmpPath, O_WRONLY | O_CREAT | O_EXCL, createMode)
+        // Owner-only creation from the first instant: the staging temp is opened O_CREAT|O_EXCL
+        // with mode 0600 (umask can only remove bits, never add group/other access) and then
+        // explicitly fchmod'd to 0600 before any payload is written. Final destinations are always
+        // 0600 (existing broad modes are tightened, never widened; special bits stripped).
+        // `newFileMode` is retained for source compatibility and is intentionally ignored.
+        _ = newFileMode
+        fd = Darwin.open(tmpPath, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
-
-        if let preserveMode = existingMode, preserveMode != mode_t(0o600) {
-            guard Darwin.fchmod(fd, preserveMode) == 0 else {
-                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-            }
+        guard Darwin.fchmod(fd, 0o600) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
 
         if !data.isEmpty {
@@ -398,11 +417,37 @@ public enum KeyKeyPlistStore {
         renamed = true
 
         let dirPath = dirURL.path.isEmpty ? "." : dirURL.path
-        let dirFd = Darwin.open(dirPath, O_RDONLY)
+        var dirFd = Darwin.open(dirPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        if dirFd < 0 {
+            dirFd = Darwin.open(dirPath, O_RDONLY)
+        }
         if dirFd >= 0 {
             _ = Darwin.fsync(dirFd)
             _ = Darwin.close(dirFd)
         }
+    }
+
+    /// Ensures the immediate parent directory of an app-managed target path exists and is `0700`.
+    /// Missing components are created owner-only from the nearest existing ancestor down; existing
+    /// ancestors above the parent (e.g. `~/Library`, `/tmp`) are never modified, and a symlinked or
+    /// other-uid parent is left untouched rather than chmodded.
+    private static func ensureOwnerOnlyParentDirectory(parentPath: String) -> KeyKeyPermissionStepError? {
+        if parentPath.isEmpty || parentPath == "/" { return nil }
+        var st = stat()
+        if Darwin.lstat(parentPath, &st) == 0 {
+            if (st.st_mode & S_IFMT) == S_IFDIR && st.st_uid == Darwin.geteuid() {
+                return KeyKeyUserDataPermissions.ensureOwnerOnlyDirectory(path: parentPath)
+            }
+            return nil
+        }
+        let e = errno
+        if e != ENOENT {
+            return KeyKeyPermissionStepError(path: parentPath, errno: e, step: "lstat")
+        }
+        if let failure = KeyKeyUserDataPermissions.ensureOwnerOnlyDirectoryChain(path: parentPath) {
+            return failure
+        }
+        return KeyKeyUserDataPermissions.ensureOwnerOnlyDirectory(path: parentPath)
     }
 
     public static func writeTextAtomic(

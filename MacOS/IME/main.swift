@@ -100,6 +100,19 @@ if cliArgs.contains("--unregister-input-source") {
 }
 
 autoreleasepool {
+    // Run bounded, non-destructive owner-only permission migration once early in normal app
+    // launch (after all CLI utility modes have returned), then prepare/tighten the phrase DB
+    // directory/sidecars. Failures and residuals are logged concisely (no secrets/contents) and
+    // never block or abort typing startup.
+    let userDataRoot = KeyKeyPlistStore.resolveUserConfigDir()
+    let permissionReport = KeyKeyUserDataPermissions.migrateUserDataTree(rootPath: userDataRoot)
+    NSLog("[KeyKey] User data permission migration: %@", KeyKeyUserDataPermissions.logSummary(for: permissionReport))
+    let dbPath = KeyKeyPlistStore.resolveUserPhraseDbPath(userDir: userDataRoot)
+    let sqliteReport = KeyKeyUserDataPermissions.tightenSQLiteArtifacts(dbPath: dbPath)
+    if !sqliteReport.isClean {
+        NSLog("[KeyKey] %@", KeyKeyUserDataPermissions.logSummary(for: sqliteReport))
+    }
+
     let app = NSApplication.shared
     let delegate = KeyKeyAppDelegate()
     app.delegate = delegate
