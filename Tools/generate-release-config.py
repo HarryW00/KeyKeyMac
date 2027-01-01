@@ -8,14 +8,26 @@ binary, never into the KeyKey.app IME binary.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
+import hashlib
 import os
 import re
 import sys
 import tempfile
 
-ALLOWED_KEYS = ("owner", "repo")
+REQUIRED_KEYS = ("owner", "repo")
+OPTIONAL_KEYS = ("update_public_keys",)
+ALLOWED_KEYS = REQUIRED_KEYS + OPTIONAL_KEYS
 VALUE_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$")
+BASE64_RE = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
+
+UPDATE_AUTH_MODE_UNSIGNED = "unsigned-unkeyed"
+UPDATE_AUTH_MODE_SIGNED = "project-signed"
+UPDATE_AUTH_STATEMENT_ASSET_NAME = "KeyKeyMac-UpdateAuth.json"
+UPDATE_PUBLIC_KEY_BYTES = 32
+MAX_UPDATE_PUBLIC_KEYS = 2
 
 
 class ConfigError(Exception):
@@ -36,6 +48,68 @@ def _validate_component(name: str, value: str) -> str:
     if "/" in value or any(ch.isspace() for ch in value):
         raise ConfigError(f"invalid {name} value '{value}': must not contain '/' or whitespace")
     return value
+
+
+def parse_update_public_keys(
+    value: str, *, lineno: int | None = None, path: str | None = None
+) -> tuple[list[str], list[str]]:
+    """Validate 1-2 standard-base64 32-byte Ed25519 public keys.
+
+    Returns (canonical base64 keys, lowercase hex SHA-256 fingerprints) in
+    config order. Fingerprints are always derived from the decoded raw key
+    bytes; no fingerprint value is accepted from config.
+    """
+    where = ""
+    if lineno is not None:
+        where = f" on line {lineno}"
+        if path is not None:
+            where += f" in {path}"
+
+    def fail(detail: str) -> None:
+        raise ConfigError(f"invalid update_public_keys{where}: {detail}")
+
+    if not value:
+        fail("value must not be empty (omit the key for unsigned-unkeyed mode)")
+    tokens = value.split(",")
+    for position, token in enumerate(tokens, start=1):
+        if token == "":
+            fail(f"empty public key at position {position}")
+    if len(tokens) > MAX_UPDATE_PUBLIC_KEYS:
+        fail(
+            f"expected 1 or {MAX_UPDATE_PUBLIC_KEYS} comma-separated public keys, "
+            f"got {len(tokens)}"
+        )
+
+    keys: list[str] = []
+    fingerprints: list[str] = []
+    seen_raw: set[bytes] = set()
+    for position, token in enumerate(tokens, start=1):
+        if token != token.strip() or any(ch.isspace() for ch in token):
+            fail(f"public key at position {position} must not contain whitespace")
+        if not BASE64_RE.match(token):
+            fail(
+                f"public key at position {position} must use standard base64 "
+                "alphabet (A-Z a-z 0-9 + / =) only"
+            )
+        if len(token) % 4 != 0:
+            fail(f"public key at position {position} must have complete base64 padding/length")
+        try:
+            raw = base64.b64decode(token, validate=True)
+        except (binascii.Error, ValueError):
+            fail(f"public key at position {position} is not valid standard base64")
+        if base64.b64encode(raw).decode("ascii") != token:
+            fail(f"public key at position {position} is not canonical standard base64")
+        if len(raw) != UPDATE_PUBLIC_KEY_BYTES:
+            fail(
+                f"public key at position {position} must decode to "
+                f"{UPDATE_PUBLIC_KEY_BYTES} bytes, got {len(raw)}"
+            )
+        if raw in seen_raw:
+            fail(f"duplicate public key at position {position}")
+        seen_raw.add(raw)
+        keys.append(token)
+        fingerprints.append(hashlib.sha256(raw).hexdigest())
+    return keys, fingerprints
 
 
 def parse_config(path: str) -> dict[str, str]:
@@ -63,13 +137,24 @@ def parse_config(path: str) -> dict[str, str]:
             raise ConfigError(f"unknown key '{key}' on line {lineno} in {path}")
         if key in values:
             raise ConfigError(f"duplicate key '{key}' on line {lineno} in {path}")
-        _validate_component(key, value)
+        if key == "update_public_keys":
+            parse_update_public_keys(value, lineno=lineno, path=path)
+        else:
+            _validate_component(key, value)
         values[key] = value
 
-    for key in ALLOWED_KEYS:
+    for key in REQUIRED_KEYS:
         if key not in values:
             raise ConfigError(f"missing required key '{key}' in {path}")
     return values
+
+
+def resolve_update_auth(config: dict[str, str]) -> tuple[str, list[str], list[str]]:
+    """Derive (authenticity mode, public keys, fingerprints) from parsed config."""
+    if "update_public_keys" not in config:
+        return UPDATE_AUTH_MODE_UNSIGNED, [], []
+    keys, fingerprints = parse_update_public_keys(config["update_public_keys"])
+    return UPDATE_AUTH_MODE_SIGNED, keys, fingerprints
 
 
 def validate_version(version: str) -> str:
@@ -78,8 +163,32 @@ def validate_version(version: str) -> str:
     return version
 
 
-def render_swift(version: str, owner: str, repo: str) -> str:
+def _swift_string_array(values: list[str]) -> str:
+    if not values:
+        return "[]"
+    return "[" + ", ".join(f'"{value}"' for value in values) + "]"
+
+
+def render_swift(
+    version: str,
+    owner: str,
+    repo: str,
+    public_keys: list[str],
+    fingerprints: list[str],
+    authenticity_mode: str,
+) -> str:
+    if authenticity_mode == UPDATE_AUTH_MODE_UNSIGNED:
+        if public_keys or fingerprints:
+            raise ConfigError("unsigned-unkeyed mode must not carry public keys or fingerprints")
+    elif authenticity_mode == UPDATE_AUTH_MODE_SIGNED:
+        if not public_keys or len(public_keys) != len(fingerprints):
+            raise ConfigError("project-signed mode requires parallel public keys and fingerprints")
+    else:
+        raise ConfigError(f"unknown update authenticity mode '{authenticity_mode}'")
+
     slug = f"{owner}/{repo}"
+    keys_literal = _swift_string_array(public_keys)
+    fingerprints_literal = _swift_string_array(fingerprints)
     return (
         "// Generated by Tools/generate-release-config.py from Tools/release-channel.conf. Do not edit.\n"
         "public enum KeyKeyBuildConfig {\n"
@@ -90,6 +199,10 @@ def render_swift(version: str, owner: str, repo: str) -> str:
         f'    public static let updateChannelAPIURL = "https://api.github.com/repos/{slug}/releases/latest"\n'
         f'    public static let updateChannelPageURL = "https://github.com/{slug}/releases"\n'
         f'    public static let updateChannelDownloadBaseURL = "https://github.com/{slug}/releases/download"\n'
+        f'    public static let updateAuthenticityMode = "{authenticity_mode}"\n'
+        f"    public static let updatePublicKeysBase64: [String] = {keys_literal}\n"
+        f"    public static let updateSigningKeyFingerprints: [String] = {fingerprints_literal}\n"
+        f'    public static let updateAuthStatementAssetName = "{UPDATE_AUTH_STATEMENT_ASSET_NAME}"\n'
         "}\n"
     )
 
@@ -112,6 +225,12 @@ def write_atomic(path: str, content: str) -> None:
         raise
 
 
+def _auth_summary(mode: str, fingerprints: list[str]) -> str:
+    if mode == UPDATE_AUTH_MODE_SIGNED:
+        return f"{mode} ({len(fingerprints)} key(s): {', '.join(fingerprints)})"
+    return mode
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Generate KeyKeyBuildConfig.swift from validated release channel config."
@@ -124,11 +243,19 @@ def main(argv: list[str] | None = None) -> int:
     try:
         validate_version(args.version)
         config = parse_config(args.config)
+        authenticity_mode, public_keys, fingerprints = resolve_update_auth(config)
+        swift = render_swift(
+            args.version,
+            config["owner"],
+            config["repo"],
+            public_keys,
+            fingerprints,
+            authenticity_mode,
+        )
     except ConfigError as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 1
 
-    swift = render_swift(args.version, config["owner"], config["repo"])
     try:
         write_atomic(args.output, swift)
     except OSError as exc:
@@ -137,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(
         f"[OK] Generated {args.output} for {config['owner']}/{config['repo']} "
-        f"v{args.version}"
+        f"v{args.version} update-auth: {_auth_summary(authenticity_mode, fingerprints)}"
     )
     return 0
 
