@@ -1,0 +1,35 @@
+slug: ffi-contract
+title: ffi-contract
+story: ''
+dependsOn:
+  - test-infrastructure
+submodules:
+  - slug: ffi-contract-doc
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: swift-ffi-locking
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: ffi-property-harness
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: ffi-static-audit
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+edges: []

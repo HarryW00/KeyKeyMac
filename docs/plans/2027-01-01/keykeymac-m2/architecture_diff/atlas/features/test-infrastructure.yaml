@@ -1,0 +1,41 @@
+slug: test-infrastructure
+title: test-infrastructure
+story: ''
+dependsOn: []
+submodules:
+  - slug: bounded-test-runner
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: hermetic-test-isolation
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: test-inventory-check
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: surface-coverage-inventory
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: suite-wiring
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+edges: []

@@ -1,0 +1,40 @@
+slug: release-readiness
+title: release-readiness
+story: ''
+dependsOn:
+  - updater-signed-manifest
+  - data-permissions
+  - ci-supply-chain
+  - ffi-contract
+  - test-infrastructure
+  - platform-and-installer-hardening
+submodules:
+  - slug: release-procedure-doc
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: public-record-docs
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: release-doc-checks
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: draft-pr-evidence
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+edges: []

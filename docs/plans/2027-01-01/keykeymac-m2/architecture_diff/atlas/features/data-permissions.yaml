@@ -1,0 +1,35 @@
+slug: data-permissions
+title: data-permissions
+story: ''
+dependsOn:
+  - test-infrastructure
+submodules:
+  - slug: user-data-permissions
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: sqlite-sidecar-tightening
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: permissions-migration-report
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: permissions-docs
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+edges: []

@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en" data-atlas-page="macro">
+<head>
+  <meta charset="utf-8">
+  <title>Project architecture</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..500&family=Geist:wght@300..700&family=JetBrains+Mono:wght@400..600&display=swap">
+  <link rel="stylesheet" href="assets/architecture.css">
+</head>
+<body>
+  <header class="atlas-header">
+    <h1>Project architecture</h1>
+    
+  </header>
+  <main class="atlas-main">
+    <section class="atlas-canvas" aria-label="Macro architecture diagram">
+      <div class="atlas-canvas__toolbar" role="toolbar" aria-label="Diagram controls">
+        <button type="button" data-pan-zoom="zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" data-pan-zoom="zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" data-pan-zoom="fit" aria-label="Reset view">Fit</button>
+      </div>
+      <div class="atlas-canvas__viewport" data-pan-zoom-viewport>
+<svg class="atlas-svg" viewBox="0 0 1729 1685" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Project architecture atlas" data-atlas-svg="macro">
+  <defs>
+    <marker id="arrow-call" class="m-arrow m-arrow--call" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" /></marker>
+    <marker id="arrow-return" class="m-arrow m-arrow--return" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" /></marker>
+    <marker id="arrow-data-row" class="m-arrow m-arrow--data-row" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" /></marker>
+    <marker id="arrow-failure" class="m-arrow m-arrow--failure" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" /></marker>
+    <marker id="arrow-dependency" class="m-arrow m-arrow--dependency" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" /></marker>
+    <marker id="arrow-implements" class="m-arrow m-arrow--implements" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" /></marker>
+    <marker id="arrow-deployed-on" class="m-arrow m-arrow--deployed-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" /></marker>
+  </defs>
+  <g transform="translate(24,24)">
+    <g class="m-cluster" data-feature="test-infrastructure">
+      <rect class="m-cluster__bg" x="1384.00" y="526.79" width="277.00" height="615.00" rx="14" ry="14" />
+      <text class="m-cluster__title" x="1522.50" y="552.79" text-anchor="middle">test-infrastructure</text>
+    </g>
+    <g class="m-cluster" data-feature="ci-supply-chain">
+      <rect class="m-cluster__bg" x="1014.00" y="31.04" width="310.00" height="507.00" rx="14" ry="14" />
+      <text class="m-cluster__title" x="1169.00" y="57.04" text-anchor="middle">ci-supply-chain</text>
+    </g>
+    <g class="m-cluster" data-feature="ffi-contract">
+      <rect class="m-cluster__bg" x="702.00" y="845.29" width="252.00" height="507.00" rx="14" ry="14" />
+      <text class="m-cluster__title" x="828.00" y="871.29" text-anchor="middle">ffi-contract</text>
+    </g>
+    <g class="m-cluster" data-feature="data-permissions">
+      <rect class="m-cluster__bg" x="312.00" y="1109.79" width="294.00" height="507.00" rx="14" ry="14" />
+      <text class="m-cluster__title" x="459.00" y="1135.79" text-anchor="middle">data-permissions</text>
+    </g>
+    <g class="m-cluster" data-feature="updater-signed-manifest">
+      <rect class="m-cluster__bg" x="702.00" y="136.29" width="252.00" height="615.00" rx="14" ry="14" />
+      <text class="m-cluster__title" x="828.00" y="162.29" text-anchor="middle">updater-signed-manifest</text>
+    </g>
+    <g class="m-cluster" data-feature="platform-and-installer-hardening">
+      <rect class="m-cluster__bg" x="332.00" y="352.29" width="310.00" height="723.00" rx="14" ry="14" />
+      <text class="m-cluster__title" x="487.00" y="378.29" text-anchor="middle">platform-and-installer-hardening</text>
+    </g>
+    <g class="m-cluster" data-feature="release-readiness">
+      <rect class="m-cluster__bg" x="20.00" y="289.08" width="252.00" height="507.00" rx="14" ry="14" />
+      <text class="m-cluster__title" x="146.00" y="315.08" text-anchor="middle">release-readiness</text>
+    </g>
+    <a class="m-node m-node--service" href="features/test-infrastructure/bounded-test-runner.html" data-feature="test-infrastructure" data-submodule="bounded-test-runner" tabindex="0" aria-label="bounded-test-runner — open sub-module page">
+      <title>bounded-test-runner</title>
+      <rect x="1412.50" y="707.79" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="1522.50" y="737.79" text-anchor="middle">bounded-test-runner</text>
+      <text class="m-node__kind" x="1522.50" y="753.79" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/test-infrastructure/hermetic-test-isolation.html" data-feature="test-infrastructure" data-submodule="hermetic-test-isolation" tabindex="0" aria-label="hermetic-test-isolation — open sub-module page">
+      <title>hermetic-test-isolation</title>
+      <rect x="1412.00" y="815.79" width="221.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="1522.50" y="845.79" text-anchor="middle">hermetic-test-isolation</text>
+      <text class="m-node__kind" x="1522.50" y="861.79" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/test-infrastructure/test-inventory-check.html" data-feature="test-infrastructure" data-submodule="test-inventory-check" tabindex="0" aria-label="test-inventory-check — open sub-module page">
+      <title>test-inventory-check</title>
+      <rect x="1412.50" y="599.79" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="1522.50" y="629.79" text-anchor="middle">test-inventory-check</text>
+      <text class="m-node__kind" x="1522.50" y="645.79" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/test-infrastructure/surface-coverage-inventory.html" data-feature="test-infrastructure" data-submodule="surface-coverage-inventory" tabindex="0" aria-label="surface-coverage-inventory — open sub-module page">
+      <title>surface-coverage-inventory</title>
+      <rect x="1400.00" y="923.79" width="245.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="1522.50" y="953.79" text-anchor="middle">surface-coverage-inventory</text>
+      <text class="m-node__kind" x="1522.50" y="969.79" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/test-infrastructure/suite-wiring.html" data-feature="test-infrastructure" data-submodule="suite-wiring" tabindex="0" aria-label="suite-wiring — open sub-module page">
+      <title>suite-wiring</title>
+      <rect x="1412.50" y="1031.79" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="1522.50" y="1061.79" text-anchor="middle">suite-wiring</text>
+      <text class="m-node__kind" x="1522.50" y="1077.79" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/ci-supply-chain/workflow-pin-policy.html" data-feature="ci-supply-chain" data-submodule="workflow-pin-policy" tabindex="0" aria-label="workflow-pin-policy — open sub-module page">
+      <title>workflow-pin-policy</title>
+      <rect x="1059.00" y="212.04" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="1169.00" y="242.04" text-anchor="middle">workflow-pin-policy</text>
+      <text class="m-node__kind" x="1169.00" y="258.04" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/ci-supply-chain/workflow-permissions-isolation.html" data-feature="ci-supply-chain" data-submodule="workflow-permissions-isolation" tabindex="0" aria-label="workflow-permissions-isolation — open sub-module page">
+      <title>workflow-permissions-isolation</title>
+      <rect x="1030.00" y="320.04" width="278.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="1169.00" y="350.04" text-anchor="middle">workflow-permissions-isolation</text>
+      <text class="m-node__kind" x="1169.00" y="366.04" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/ci-supply-chain/build-provenance-attestation.html" data-feature="ci-supply-chain" data-submodule="build-provenance-attestation" tabindex="0" aria-label="build-provenance-attestation — open sub-module page">
+      <title>build-provenance-attestation</title>
+      <rect x="1038.00" y="104.04" width="262.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="1169.00" y="134.04" text-anchor="middle">build-provenance-attestation</text>
+      <text class="m-node__kind" x="1169.00" y="150.04" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/ci-supply-chain/supply-chain-check-docs.html" data-feature="ci-supply-chain" data-submodule="supply-chain-check-docs" tabindex="0" aria-label="supply-chain-check-docs — open sub-module page">
+      <title>supply-chain-check-docs</title>
+      <rect x="1059.00" y="428.04" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="1169.00" y="458.04" text-anchor="middle">supply-chain-check-docs</text>
+      <text class="m-node__kind" x="1169.00" y="474.04" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/ffi-contract/ffi-contract-doc.html" data-feature="ffi-contract" data-submodule="ffi-contract-doc" tabindex="0" aria-label="ffi-contract-doc — open sub-module page">
+      <title>ffi-contract-doc</title>
+      <rect x="718.00" y="1026.29" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="828.00" y="1056.29" text-anchor="middle">ffi-contract-doc</text>
+      <text class="m-node__kind" x="828.00" y="1072.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/ffi-contract/swift-ffi-locking.html" data-feature="ffi-contract" data-submodule="swift-ffi-locking" tabindex="0" aria-label="swift-ffi-locking — open sub-module page">
+      <title>swift-ffi-locking</title>
+      <rect x="718.00" y="1134.29" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="828.00" y="1164.29" text-anchor="middle">swift-ffi-locking</text>
+      <text class="m-node__kind" x="828.00" y="1180.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/ffi-contract/ffi-property-harness.html" data-feature="ffi-contract" data-submodule="ffi-property-harness" tabindex="0" aria-label="ffi-property-harness — open sub-module page">
+      <title>ffi-property-harness</title>
+      <rect x="718.00" y="918.29" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="828.00" y="948.29" text-anchor="middle">ffi-property-harness</text>
+      <text class="m-node__kind" x="828.00" y="964.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/ffi-contract/ffi-static-audit.html" data-feature="ffi-contract" data-submodule="ffi-static-audit" tabindex="0" aria-label="ffi-static-audit — open sub-module page">
+      <title>ffi-static-audit</title>
+      <rect x="718.00" y="1242.29" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="828.00" y="1272.29" text-anchor="middle">ffi-static-audit</text>
+      <text class="m-node__kind" x="828.00" y="1288.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/data-permissions/user-data-permissions.html" data-feature="data-permissions" data-submodule="user-data-permissions" tabindex="0" aria-label="user-data-permissions — open sub-module page">
+      <title>user-data-permissions</title>
+      <rect x="349.00" y="1290.79" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="459.00" y="1320.79" text-anchor="middle">user-data-permissions</text>
+      <text class="m-node__kind" x="459.00" y="1336.79" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/data-permissions/sqlite-sidecar-tightening.html" data-feature="data-permissions" data-submodule="sqlite-sidecar-tightening" tabindex="0" aria-label="sqlite-sidecar-tightening — open sub-module page">
+      <title>sqlite-sidecar-tightening</title>
+      <rect x="340.50" y="1398.79" width="237.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="459.00" y="1428.79" text-anchor="middle">sqlite-sidecar-tightening</text>
+      <text class="m-node__kind" x="459.00" y="1444.79" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/data-permissions/permissions-migration-report.html" data-feature="data-permissions" data-submodule="permissions-migration-report" tabindex="0" aria-label="permissions-migration-report — open sub-module page">
+      <title>permissions-migration-report</title>
+      <rect x="328.00" y="1182.79" width="262.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="459.00" y="1212.79" text-anchor="middle">permissions-migration-report</text>
+      <text class="m-node__kind" x="459.00" y="1228.79" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/data-permissions/permissions-docs.html" data-feature="data-permissions" data-submodule="permissions-docs" tabindex="0" aria-label="permissions-docs — open sub-module page">
+      <title>permissions-docs</title>
+      <rect x="349.00" y="1506.79" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="459.00" y="1536.79" text-anchor="middle">permissions-docs</text>
+      <text class="m-node__kind" x="459.00" y="1552.79" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/updater-signed-manifest/update-auth-verifier.html" data-feature="updater-signed-manifest" data-submodule="update-auth-verifier" tabindex="0" aria-label="update-auth-verifier — open sub-module page">
+      <title>update-auth-verifier</title>
+      <rect x="718.00" y="317.29" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="828.00" y="347.29" text-anchor="middle">update-auth-verifier</text>
+      <text class="m-node__kind" x="828.00" y="363.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/updater-signed-manifest/update-build-config.html" data-feature="updater-signed-manifest" data-submodule="update-build-config" tabindex="0" aria-label="update-build-config — open sub-module page">
+      <title>update-build-config</title>
+      <rect x="718.00" y="425.29" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="828.00" y="455.29" text-anchor="middle">update-build-config</text>
+      <text class="m-node__kind" x="828.00" y="471.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/updater-signed-manifest/update-auth-tooling.html" data-feature="updater-signed-manifest" data-submodule="update-auth-tooling" tabindex="0" aria-label="update-auth-tooling — open sub-module page">
+      <title>update-auth-tooling</title>
+      <rect x="718.00" y="209.29" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="828.00" y="239.29" text-anchor="middle">update-auth-tooling</text>
+      <text class="m-node__kind" x="828.00" y="255.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/updater-signed-manifest/update-release-gate.html" data-feature="updater-signed-manifest" data-submodule="update-release-gate" tabindex="0" aria-label="update-release-gate — open sub-module page">
+      <title>update-release-gate</title>
+      <rect x="718.00" y="533.29" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="828.00" y="563.29" text-anchor="middle">update-release-gate</text>
+      <text class="m-node__kind" x="828.00" y="579.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/updater-signed-manifest/update-trust-docs.html" data-feature="updater-signed-manifest" data-submodule="update-trust-docs" tabindex="0" aria-label="update-trust-docs — open sub-module page">
+      <title>update-trust-docs</title>
+      <rect x="718.00" y="641.29" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="828.00" y="671.29" text-anchor="middle">update-trust-docs</text>
+      <text class="m-node__kind" x="828.00" y="687.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/platform-and-installer-hardening/platform-capability-guards.html" data-feature="platform-and-installer-hardening" data-submodule="platform-capability-guards" tabindex="0" aria-label="platform-capability-guards — open sub-module page">
+      <title>platform-capability-guards</title>
+      <rect x="364.50" y="533.29" width="245.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="487.00" y="563.29" text-anchor="middle">platform-capability-guards</text>
+      <text class="m-node__kind" x="487.00" y="579.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/platform-and-installer-hardening/tis-safe-accessors.html" data-feature="platform-and-installer-hardening" data-submodule="tis-safe-accessors" tabindex="0" aria-label="tis-safe-accessors — open sub-module page">
+      <title>tis-safe-accessors</title>
+      <rect x="377.00" y="749.29" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="487.00" y="779.29" text-anchor="middle">tis-safe-accessors</text>
+      <text class="m-node__kind" x="487.00" y="795.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/platform-and-installer-hardening/bundle-placement-validator.html" data-feature="platform-and-installer-hardening" data-submodule="bundle-placement-validator" tabindex="0" aria-label="bundle-placement-validator — open sub-module page">
+      <title>bundle-placement-validator</title>
+      <rect x="364.50" y="425.29" width="245.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="487.00" y="455.29" text-anchor="middle">bundle-placement-validator</text>
+      <text class="m-node__kind" x="487.00" y="471.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/platform-and-installer-hardening/installer-preflight-quarantine.html" data-feature="platform-and-installer-hardening" data-submodule="installer-preflight-quarantine" tabindex="0" aria-label="installer-preflight-quarantine — open sub-module page">
+      <title>installer-preflight-quarantine</title>
+      <rect x="348.00" y="857.29" width="278.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="487.00" y="887.29" text-anchor="middle">installer-preflight-quarantine</text>
+      <text class="m-node__kind" x="487.00" y="903.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/platform-and-installer-hardening/signing-mode-honesty.html" data-feature="platform-and-installer-hardening" data-submodule="signing-mode-honesty" tabindex="0" aria-label="signing-mode-honesty — open sub-module page">
+      <title>signing-mode-honesty</title>
+      <rect x="377.00" y="965.29" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="487.00" y="995.29" text-anchor="middle">signing-mode-honesty</text>
+      <text class="m-node__kind" x="487.00" y="1011.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/platform-and-installer-hardening/installer-docs.html" data-feature="platform-and-installer-hardening" data-submodule="installer-docs" tabindex="0" aria-label="installer-docs — open sub-module page">
+      <title>installer-docs</title>
+      <rect x="377.00" y="641.29" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="487.00" y="671.29" text-anchor="middle">installer-docs</text>
+      <text class="m-node__kind" x="487.00" y="687.29" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/release-readiness/release-procedure-doc.html" data-feature="release-readiness" data-submodule="release-procedure-doc" tabindex="0" aria-label="release-procedure-doc — open sub-module page">
+      <title>release-procedure-doc</title>
+      <rect x="36.00" y="470.08" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="146.00" y="500.08" text-anchor="middle">release-procedure-doc</text>
+      <text class="m-node__kind" x="146.00" y="516.08" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/release-readiness/public-record-docs.html" data-feature="release-readiness" data-submodule="public-record-docs" tabindex="0" aria-label="public-record-docs — open sub-module page">
+      <title>public-record-docs</title>
+      <rect x="36.00" y="578.08" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="146.00" y="608.08" text-anchor="middle">public-record-docs</text>
+      <text class="m-node__kind" x="146.00" y="624.08" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/release-readiness/release-doc-checks.html" data-feature="release-readiness" data-submodule="release-doc-checks" tabindex="0" aria-label="release-doc-checks — open sub-module page">
+      <title>release-doc-checks</title>
+      <rect x="36.00" y="362.08" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="146.00" y="392.08" text-anchor="middle">release-doc-checks</text>
+      <text class="m-node__kind" x="146.00" y="408.08" text-anchor="middle">Service</text>
+    </a>
+    <a class="m-node m-node--service" href="features/release-readiness/draft-pr-evidence.html" data-feature="release-readiness" data-submodule="draft-pr-evidence" tabindex="0" aria-label="draft-pr-evidence — open sub-module page">
+      <title>draft-pr-evidence</title>
+      <rect x="36.00" y="686.08" width="220.00" height="92.00" rx="10" ry="10" />
+      <text class="m-node__title" x="146.00" y="716.08" text-anchor="middle">draft-pr-evidence</text>
+      <text class="m-node__kind" x="146.00" y="732.08" text-anchor="middle">Service</text>
+    </a>
+    <g class="m-edge m-edge--dependency m-edge--cross" data-edge="e-v29nox">
+      <path d="M1324.00,284.54 L1334.00,284.54 L1334.00,731.79 L1384.00,731.79" fill="none" marker-end="url(#arrow-dependency)" />
+    </g>
+    <g class="m-edge m-edge--dependency m-edge--cross" data-edge="e-vt9wbq">
+      <path d="M954.00,1098.79 L964.00,1098.79 L964.00,936.79 L1384.00,936.79" fill="none" marker-end="url(#arrow-dependency)" />
+    </g>
+    <g class="m-edge m-edge--dependency m-edge--cross" data-edge="e-w6wltl">
+      <path d="M606.00,1363.29 L974.00,1363.29 L974.00,1039.29 L1384.00,1039.29" fill="none" marker-end="url(#arrow-dependency)" />
+    </g>
+    <g class="m-edge m-edge--dependency m-edge--cross" data-edge="e-32pct9">
+      <path d="M954.00,443.79 L964.00,443.79 L964.00,369.04 L1014.00,369.04" fill="none" marker-end="url(#arrow-dependency)" />
+    </g>
+    <g class="m-edge m-edge--dependency m-edge--cross" data-edge="e-5hfp8f">
+      <path d="M642.00,593.29 L652.00,593.29 L652.00,546.29 L702.00,546.29" fill="none" marker-end="url(#arrow-dependency)" />
+    </g>
+    <g class="m-edge m-edge--dependency m-edge--cross" data-edge="e-iwfih0">
+      <path d="M642.00,834.29 L1384.00,834.29" fill="none" marker-end="url(#arrow-dependency)" />
+    </g>
+    <g class="m-edge m-edge--dependency m-edge--cross" data-edge="e-xepd94">
+      <path d="M272.00,506.36 L322.00,506.36 L322.00,341.29 L702.00,341.29" fill="none" marker-end="url(#arrow-dependency)" />
+    </g>
+    <g class="m-edge m-edge--dependency m-edge--cross" data-edge="e-pvlg1h">
+      <path d="M272.00,723.65 L302.00,723.65 L302.00,1363.29 L312.00,1363.29" fill="none" marker-end="url(#arrow-dependency)" />
+    </g>
+    <g class="m-edge m-edge--dependency m-edge--cross" data-edge="e-si36gn">
+      <path d="M272.00,433.93 L312.00,433.93 L312.00,125.29 L964.00,125.29 L964.00,200.04 L1014.00,200.04" fill="none" marker-end="url(#arrow-dependency)" />
+    </g>
+    <g class="m-edge m-edge--dependency m-edge--cross" data-edge="e-ext0ys">
+      <path d="M272.00,651.22 L312.00,651.22 L312.00,1098.79 L702.00,1098.79" fill="none" marker-end="url(#arrow-dependency)" />
+    </g>
+    <g class="m-edge m-edge--dependency m-edge--cross" data-edge="e-uei1j0">
+      <path d="M272.00,361.50 L302.00,361.50 L302.00,20.04 L1344.00,20.04 L1344.00,629.29 L1384.00,629.29" fill="none" marker-end="url(#arrow-dependency)" />
+    </g>
+    <g class="m-edge m-edge--dependency m-edge--cross" data-edge="e-lmz5vp">
+      <path d="M272.00,578.79 L322.00,578.79 L322.00,713.79 L332.00,713.79" fill="none" marker-end="url(#arrow-dependency)" />
+    </g>
+  </g>
+</svg>
+      </div>
+      <ol class="atlas-legend" aria-label="Edge legend">
+        <li><span class="legend-swatch legend-swatch--call"></span>call</li>
+        <li><span class="legend-swatch legend-swatch--return"></span>return</li>
+        <li><span class="legend-swatch legend-swatch--data-row"></span>data-row</li>
+        <li><span class="legend-swatch legend-swatch--failure"></span>failure</li>
+        <li><span class="legend-swatch legend-swatch--dependency"></span>dependency</li>
+        <li><span class="legend-swatch legend-swatch--implements"></span>implements</li>
+        <li><span class="legend-swatch legend-swatch--deployed-on"></span>deployed-on</li>
+      </ol>
+    </section>
+    <section class="atlas-index" aria-label="Submodule index">
+      <h2>Submodule index</h2>
+      <ul class="atlas-submodule-index">
+        <li class="atlas-submodule-index__item">
+          <a href="features/test-infrastructure/bounded-test-runner.html">
+            <span class="atlas-submodule-index__feature">test-infrastructure</span>
+            <span class="atlas-submodule-index__sub">bounded-test-runner</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/test-infrastructure/hermetic-test-isolation.html">
+            <span class="atlas-submodule-index__feature">test-infrastructure</span>
+            <span class="atlas-submodule-index__sub">hermetic-test-isolation</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/test-infrastructure/test-inventory-check.html">
+            <span class="atlas-submodule-index__feature">test-infrastructure</span>
+            <span class="atlas-submodule-index__sub">test-inventory-check</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/test-infrastructure/surface-coverage-inventory.html">
+            <span class="atlas-submodule-index__feature">test-infrastructure</span>
+            <span class="atlas-submodule-index__sub">surface-coverage-inventory</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/test-infrastructure/suite-wiring.html">
+            <span class="atlas-submodule-index__feature">test-infrastructure</span>
+            <span class="atlas-submodule-index__sub">suite-wiring</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/ci-supply-chain/workflow-pin-policy.html">
+            <span class="atlas-submodule-index__feature">ci-supply-chain</span>
+            <span class="atlas-submodule-index__sub">workflow-pin-policy</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/ci-supply-chain/workflow-permissions-isolation.html">
+            <span class="atlas-submodule-index__feature">ci-supply-chain</span>
+            <span class="atlas-submodule-index__sub">workflow-permissions-isolation</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/ci-supply-chain/build-provenance-attestation.html">
+            <span class="atlas-submodule-index__feature">ci-supply-chain</span>
+            <span class="atlas-submodule-index__sub">build-provenance-attestation</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/ci-supply-chain/supply-chain-check-docs.html">
+            <span class="atlas-submodule-index__feature">ci-supply-chain</span>
+            <span class="atlas-submodule-index__sub">supply-chain-check-docs</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/ffi-contract/ffi-contract-doc.html">
+            <span class="atlas-submodule-index__feature">ffi-contract</span>
+            <span class="atlas-submodule-index__sub">ffi-contract-doc</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/ffi-contract/swift-ffi-locking.html">
+            <span class="atlas-submodule-index__feature">ffi-contract</span>
+            <span class="atlas-submodule-index__sub">swift-ffi-locking</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/ffi-contract/ffi-property-harness.html">
+            <span class="atlas-submodule-index__feature">ffi-contract</span>
+            <span class="atlas-submodule-index__sub">ffi-property-harness</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/ffi-contract/ffi-static-audit.html">
+            <span class="atlas-submodule-index__feature">ffi-contract</span>
+            <span class="atlas-submodule-index__sub">ffi-static-audit</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/data-permissions/user-data-permissions.html">
+            <span class="atlas-submodule-index__feature">data-permissions</span>
+            <span class="atlas-submodule-index__sub">user-data-permissions</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/data-permissions/sqlite-sidecar-tightening.html">
+            <span class="atlas-submodule-index__feature">data-permissions</span>
+            <span class="atlas-submodule-index__sub">sqlite-sidecar-tightening</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/data-permissions/permissions-migration-report.html">
+            <span class="atlas-submodule-index__feature">data-permissions</span>
+            <span class="atlas-submodule-index__sub">permissions-migration-report</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/data-permissions/permissions-docs.html">
+            <span class="atlas-submodule-index__feature">data-permissions</span>
+            <span class="atlas-submodule-index__sub">permissions-docs</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/updater-signed-manifest/update-auth-verifier.html">
+            <span class="atlas-submodule-index__feature">updater-signed-manifest</span>
+            <span class="atlas-submodule-index__sub">update-auth-verifier</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/updater-signed-manifest/update-build-config.html">
+            <span class="atlas-submodule-index__feature">updater-signed-manifest</span>
+            <span class="atlas-submodule-index__sub">update-build-config</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/updater-signed-manifest/update-auth-tooling.html">
+            <span class="atlas-submodule-index__feature">updater-signed-manifest</span>
+            <span class="atlas-submodule-index__sub">update-auth-tooling</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/updater-signed-manifest/update-release-gate.html">
+            <span class="atlas-submodule-index__feature">updater-signed-manifest</span>
+            <span class="atlas-submodule-index__sub">update-release-gate</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/updater-signed-manifest/update-trust-docs.html">
+            <span class="atlas-submodule-index__feature">updater-signed-manifest</span>
+            <span class="atlas-submodule-index__sub">update-trust-docs</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/platform-and-installer-hardening/platform-capability-guards.html">
+            <span class="atlas-submodule-index__feature">platform-and-installer-hardening</span>
+            <span class="atlas-submodule-index__sub">platform-capability-guards</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/platform-and-installer-hardening/tis-safe-accessors.html">
+            <span class="atlas-submodule-index__feature">platform-and-installer-hardening</span>
+            <span class="atlas-submodule-index__sub">tis-safe-accessors</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/platform-and-installer-hardening/bundle-placement-validator.html">
+            <span class="atlas-submodule-index__feature">platform-and-installer-hardening</span>
+            <span class="atlas-submodule-index__sub">bundle-placement-validator</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/platform-and-installer-hardening/installer-preflight-quarantine.html">
+            <span class="atlas-submodule-index__feature">platform-and-installer-hardening</span>
+            <span class="atlas-submodule-index__sub">installer-preflight-quarantine</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/platform-and-installer-hardening/signing-mode-honesty.html">
+            <span class="atlas-submodule-index__feature">platform-and-installer-hardening</span>
+            <span class="atlas-submodule-index__sub">signing-mode-honesty</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/platform-and-installer-hardening/installer-docs.html">
+            <span class="atlas-submodule-index__feature">platform-and-installer-hardening</span>
+            <span class="atlas-submodule-index__sub">installer-docs</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/release-readiness/release-procedure-doc.html">
+            <span class="atlas-submodule-index__feature">release-readiness</span>
+            <span class="atlas-submodule-index__sub">release-procedure-doc</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/release-readiness/public-record-docs.html">
+            <span class="atlas-submodule-index__feature">release-readiness</span>
+            <span class="atlas-submodule-index__sub">public-record-docs</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/release-readiness/release-doc-checks.html">
+            <span class="atlas-submodule-index__feature">release-readiness</span>
+            <span class="atlas-submodule-index__sub">release-doc-checks</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+        <li class="atlas-submodule-index__item">
+          <a href="features/release-readiness/draft-pr-evidence.html">
+            <span class="atlas-submodule-index__feature">release-readiness</span>
+            <span class="atlas-submodule-index__sub">draft-pr-evidence</span>
+            <span class="atlas-submodule-index__kind">Service</span>
+          </a>
+          
+        </li>
+      </ul>
+    </section>
+  </main>
+  <script src="assets/viewer.client.js" defer></script>
+</body>
+</html>

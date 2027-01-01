@@ -1,0 +1,42 @@
+slug: updater-signed-manifest
+title: updater-signed-manifest
+story: ''
+dependsOn:
+  - ci-supply-chain
+submodules:
+  - slug: update-auth-verifier
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: update-build-config
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: update-auth-tooling
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: update-release-gate
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: update-trust-docs
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+edges: []

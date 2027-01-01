@@ -1,0 +1,525 @@
+{
+  "base": {
+    "meta": {
+      "title": "Project architecture",
+      "summary": "",
+      "updatedAt": null
+    },
+    "actors": [],
+    "features": [],
+    "edges": []
+  },
+  "overlay": {
+    "meta": null,
+    "actors": null,
+    "edges": [
+      {
+        "id": "e-v29nox",
+        "from": {
+          "feature": "ci-supply-chain"
+        },
+        "to": {
+          "feature": "test-infrastructure"
+        },
+        "kind": "dependency",
+        "label": ""
+      },
+      {
+        "id": "e-vt9wbq",
+        "from": {
+          "feature": "ffi-contract"
+        },
+        "to": {
+          "feature": "test-infrastructure"
+        },
+        "kind": "dependency",
+        "label": ""
+      },
+      {
+        "id": "e-w6wltl",
+        "from": {
+          "feature": "data-permissions"
+        },
+        "to": {
+          "feature": "test-infrastructure"
+        },
+        "kind": "dependency",
+        "label": ""
+      },
+      {
+        "id": "e-32pct9",
+        "from": {
+          "feature": "updater-signed-manifest"
+        },
+        "to": {
+          "feature": "ci-supply-chain"
+        },
+        "kind": "dependency",
+        "label": ""
+      },
+      {
+        "id": "e-5hfp8f",
+        "from": {
+          "feature": "platform-and-installer-hardening"
+        },
+        "to": {
+          "feature": "updater-signed-manifest"
+        },
+        "kind": "dependency",
+        "label": ""
+      },
+      {
+        "id": "e-iwfih0",
+        "from": {
+          "feature": "platform-and-installer-hardening"
+        },
+        "to": {
+          "feature": "test-infrastructure"
+        },
+        "kind": "dependency",
+        "label": ""
+      },
+      {
+        "id": "e-xepd94",
+        "from": {
+          "feature": "release-readiness"
+        },
+        "to": {
+          "feature": "updater-signed-manifest"
+        },
+        "kind": "dependency",
+        "label": ""
+      },
+      {
+        "id": "e-pvlg1h",
+        "from": {
+          "feature": "release-readiness"
+        },
+        "to": {
+          "feature": "data-permissions"
+        },
+        "kind": "dependency",
+        "label": ""
+      },
+      {
+        "id": "e-si36gn",
+        "from": {
+          "feature": "release-readiness"
+        },
+        "to": {
+          "feature": "ci-supply-chain"
+        },
+        "kind": "dependency",
+        "label": ""
+      },
+      {
+        "id": "e-ext0ys",
+        "from": {
+          "feature": "release-readiness"
+        },
+        "to": {
+          "feature": "ffi-contract"
+        },
+        "kind": "dependency",
+        "label": ""
+      },
+      {
+        "id": "e-uei1j0",
+        "from": {
+          "feature": "release-readiness"
+        },
+        "to": {
+          "feature": "test-infrastructure"
+        },
+        "kind": "dependency",
+        "label": ""
+      },
+      {
+        "id": "e-lmz5vp",
+        "from": {
+          "feature": "release-readiness"
+        },
+        "to": {
+          "feature": "platform-and-installer-hardening"
+        },
+        "kind": "dependency",
+        "label": ""
+      }
+    ],
+    "featureOrder": [
+      "test-infrastructure",
+      "ci-supply-chain",
+      "ffi-contract",
+      "data-permissions",
+      "updater-signed-manifest",
+      "platform-and-installer-hardening",
+      "release-readiness"
+    ],
+    "features": {
+      "ci-supply-chain": {
+        "slug": "ci-supply-chain",
+        "title": "ci-supply-chain",
+        "story": "",
+        "dependsOn": [
+          "test-infrastructure"
+        ],
+        "submodules": [
+          {
+            "slug": "workflow-pin-policy",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "workflow-permissions-isolation",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "build-provenance-attestation",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "supply-chain-check-docs",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          }
+        ],
+        "edges": []
+      },
+      "data-permissions": {
+        "slug": "data-permissions",
+        "title": "data-permissions",
+        "story": "",
+        "dependsOn": [
+          "test-infrastructure"
+        ],
+        "submodules": [
+          {
+            "slug": "user-data-permissions",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "sqlite-sidecar-tightening",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "permissions-migration-report",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "permissions-docs",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          }
+        ],
+        "edges": []
+      },
+      "ffi-contract": {
+        "slug": "ffi-contract",
+        "title": "ffi-contract",
+        "story": "",
+        "dependsOn": [
+          "test-infrastructure"
+        ],
+        "submodules": [
+          {
+            "slug": "ffi-contract-doc",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "swift-ffi-locking",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "ffi-property-harness",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "ffi-static-audit",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          }
+        ],
+        "edges": []
+      },
+      "platform-and-installer-hardening": {
+        "slug": "platform-and-installer-hardening",
+        "title": "platform-and-installer-hardening",
+        "story": "",
+        "dependsOn": [
+          "updater-signed-manifest",
+          "test-infrastructure"
+        ],
+        "submodules": [
+          {
+            "slug": "platform-capability-guards",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "tis-safe-accessors",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "bundle-placement-validator",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "installer-preflight-quarantine",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "signing-mode-honesty",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "installer-docs",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          }
+        ],
+        "edges": []
+      },
+      "release-readiness": {
+        "slug": "release-readiness",
+        "title": "release-readiness",
+        "story": "",
+        "dependsOn": [
+          "updater-signed-manifest",
+          "data-permissions",
+          "ci-supply-chain",
+          "ffi-contract",
+          "test-infrastructure",
+          "platform-and-installer-hardening"
+        ],
+        "submodules": [
+          {
+            "slug": "release-procedure-doc",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "public-record-docs",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "release-doc-checks",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          }
+        ],
+        "edges": []
+      },
+      "test-infrastructure": {
+        "slug": "test-infrastructure",
+        "title": "test-infrastructure",
+        "story": "",
+        "dependsOn": [],
+        "submodules": [
+          {
+            "slug": "bounded-test-runner",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "hermetic-test-isolation",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "test-inventory-check",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "surface-coverage-inventory",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "suite-wiring",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          }
+        ],
+        "edges": []
+      },
+      "updater-signed-manifest": {
+        "slug": "updater-signed-manifest",
+        "title": "updater-signed-manifest",
+        "story": "",
+        "dependsOn": [
+          "ci-supply-chain"
+        ],
+        "submodules": [
+          {
+            "slug": "update-auth-verifier",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "update-build-config",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "update-auth-tooling",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "update-release-gate",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          },
+          {
+            "slug": "update-trust-docs",
+            "kind": "service",
+            "role": "",
+            "functions": [],
+            "variables": [],
+            "dataflow": [],
+            "errors": []
+          }
+        ],
+        "edges": []
+      }
+    },
+    "removed": {
+      "features": [],
+      "submodules": []
+    }
+  }
+}
