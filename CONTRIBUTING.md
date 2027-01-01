@@ -63,4 +63,5 @@ cargo test --manifest-path EngineRust/Cargo.toml --lib
 ```
 
 - 請保持 `KeyKey.app` 嚴格離線（零網路函式庫符號），且不要在 `EngineRust/` 引入任何外部 Cargo crate。
+- 工作流程與供應鏈政策（動作固定、最小權限、建置出處證明）：[`docs/SUPPLY_CHAIN.md`](docs/SUPPLY_CHAIN.md)。
 - 安全漏洞請透過 [GitHub Security Advisories](https://github.com/keithligh/KeyKeyMac/security/advisories/new) 私下回報。

@@ -63,4 +63,5 @@ cargo test --manifest-path EngineRust/Cargo.toml --lib
 ```
 
 - Keep `KeyKey.app` strictly offline (zero networking symbols) and keep `EngineRust/` free of external Cargo crates.
+- Workflow and supply-chain policy (pinned actions, least-privilege permissions, build provenance): [`docs/SUPPLY_CHAIN.md`](docs/SUPPLY_CHAIN.md).
 - Report security vulnerabilities privately via [GitHub Security Advisories](https://github.com/keithligh/KeyKeyMac/security/advisories/new).

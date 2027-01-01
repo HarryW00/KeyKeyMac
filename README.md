@@ -274,6 +274,7 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 - **發佈說明流程：** 公開發佈的版本說明以人工整理的 [`ReleaseNotes.md`](ReleaseNotes.md) 為唯一來源，發佈工作流程會依實際建置模式（`dist/SIGNING_MODE`：`unsigned-unnotarized` 或 `signed-notarized`）在最前面加上產生的雙語簽署狀態提示，並可附加自動產生的版本比較頁尾；簽署版本不會保留過時的未簽署警告。
 - **未來簽署／公證啟用路徑：** 本機建置需同時設定 `APPLE_DEV_ID_APP`、`APPLE_DEV_ID_INSTALLER`、`APPLE_NOTARY_PROFILE`（可選 `APPLE_NOTARY_KEYCHAIN`）；三者必須完整一致，部分設定或缺漏會在建置前直接失敗，任何簽署／公證／裝訂／驗證失敗都會中止，**絕不靜默降級**為 ad-hoc。簽署模式下 `.pkg` 與 `.dmg` **兩者**都必須通過 Developer ID 簽名、公證狀態為 `Accepted`、`stapler validate` 裝訂驗證與 Gatekeeper `spctl` 評估後才可上載。
 - **Fork CI 憑證與發佈設定：** 憑證匯入與 fork 發佈通道接線由 fork 專屬的發佈工作流程負責，使用以下 GitHub Actions Secrets：`APPLE_DEV_ID_APP_CERT_P12_BASE64`、`APPLE_DEV_ID_APP_CERT_PASSWORD`、`APPLE_DEV_ID_INSTALLER_CERT_P12_BASE64`、`APPLE_DEV_ID_INSTALLER_CERT_PASSWORD`、`APPLE_NOTARY_APPLE_ID`、`APPLE_NOTARY_TEAM_ID`、`APPLE_NOTARY_PASSWORD`；fork 亦設定 Repo Variable `KEYKEY_EXTERNAL_RELEASE_WORKFLOW=true`，令通用未簽署工作流程略過重複的 tag 發佈，由 fork 工作流程主導發佈。上游 PR 只包含與儲存庫無關的輔助程式與驗證邏輯，沒有憑證時自動略過（no-op），不會帶入任何 fork 憑證名稱或通道設定。
+- **供應鏈與建置出處政策：** 動作版本固定、最小權限、建置出處證明與 fork／上游邊界詳見 [`docs/SUPPLY_CHAIN.md`](docs/SUPPLY_CHAIN.md)。
 - 完整授權與語料出處見 [`LICENSE.txt`](LICENSE.txt)（MIT）與 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；發佈信任提示同時見於 [`ReleaseNotes.md`](ReleaseNotes.md) 與安裝程式畫面（Welcome／Conclusion）。
 
 ---
