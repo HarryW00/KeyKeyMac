@@ -86,6 +86,12 @@ if [[ -n "$RUST_NIGHTLY_VERIFIED_VERSION" ]]; then
         exit 1
     fi
 fi
+if ! rustup component add rust-src --toolchain "$RUST_NIGHTLY" >/dev/null 2>&1; then
+    echo "[FAIL] C ABI smoke (ASan): rust-src component unavailable for toolchain $RUST_NIGHTLY" >&2
+    echo "Install it with:" >&2
+    echo "  rustup component add rust-src --toolchain \"$RUST_NIGHTLY\"" >&2
+    exit 1
+fi
 
 TARGET_DIR="$ROOT_DIR/build/c-abi-asan"
 CARGO_TARGET_DIR="$TARGET_DIR" RUSTFLAGS="-Zsanitizer=address" \

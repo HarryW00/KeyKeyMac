@@ -61,6 +61,13 @@ ensure_nightly() {
         exit 1
     fi
 
+    # rustup may have auto-installed a bare toolchain (without rust-src) on first
+    # use; always ensure the rust-src component is present for -Zbuild-std.
+    if ! rustup component add rust-src --toolchain "$NIGHTLY" >/dev/null 2>&1; then
+        echo "[ERROR] Failed to install rust-src component for pinned sanitizer toolchain $NIGHTLY" >&2
+        exit 1
+    fi
+
     if ! rustup target add --toolchain "$NIGHTLY" "$TARGET" >/dev/null 2>&1; then
         echo "[ERROR] Failed to install target $TARGET for $NIGHTLY" >&2
         exit 1

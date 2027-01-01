@@ -158,6 +158,7 @@ def test_sanitizer_script() -> None:
         "-Zsanitizer=thread",
         "-Zbuild-std",
         "Tools/run-c-abi-tests.sh\" --asan",
+        "rustup component add rust-src",
         "timeout=120",
     ]:
         require(text, needle, label)

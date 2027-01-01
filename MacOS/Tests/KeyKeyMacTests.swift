@@ -5333,6 +5333,12 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             }
             return nil
         }
+        func allControls<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+            var found: [T] = []
+            if let hit = view as? T { found.append(hit) }
+            for sub in view.subviews { found.append(contentsOf: allControls(type, in: sub)) }
+            return found
+        }
 
         MainActor.assumeIsolated {
             let prefsTmpDir = URL(fileURLWithPath: tempUser).appendingPathComponent("PrefsUITest", isDirectory: true).path
@@ -5410,23 +5416,47 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             expect(prefsStore.selectedGenericId == expectedMod && !prefsStore.isDirty,
                    "S14: Generic module List selection switches cleanly without dirtying (selected=\(prefsStore.selectedGenericId), expected=\(expectedMod))")
 
-            // Appearance tab orientation segmented picker + font size stepper
+            // Appearance tab orientation segmented picker + font size stepper.
+            // Some macOS/SwiftUI versions keep prior tab NSViews in the hosting hierarchy,
+            // so probe controls until the Appearance-bound ones update store state.
             prefsStore.selectTab(.appearance)
             hosting.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            if let seg = findFirstControl(NSSegmentedControl.self, in: hosting) {
-                seg.selectedSegment = 1
-                _ = seg.sendAction(seg.action, to: seg.target)
-                hosting.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+            var orientationUpdated = prefsStore.horizontalCandidatePanel
+            if !orientationUpdated {
+                var triedSegs = Set<ObjectIdentifier>()
+                for _ in 0..<16 {
+                    let segs = allControls(NSSegmentedControl.self, in: hosting)
+                    guard let seg = segs.first(where: { !triedSegs.contains(ObjectIdentifier($0)) && $0.segmentCount > 1 }) else { break }
+                    triedSegs.insert(ObjectIdentifier(seg))
+                    seg.selectedSegment = 1
+                    _ = seg.sendAction(seg.action, to: seg.target)
+                    hosting.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+                    if prefsStore.horizontalCandidatePanel {
+                        orientationUpdated = true
+                        break
+                    }
+                }
             }
-            if let stp = findFirstControl(NSStepper.self, in: hosting) {
-                stp.integerValue = 18
-                _ = stp.sendAction(stp.action, to: stp.target)
-                hosting.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+            var fontUpdated = prefsStore.candidateFontSize != 14
+            if !fontUpdated {
+                var triedSteppers = Set<ObjectIdentifier>()
+                for _ in 0..<16 {
+                    let steppers = allControls(NSStepper.self, in: hosting)
+                    guard let stp = steppers.first(where: { !triedSteppers.contains(ObjectIdentifier($0)) }) else { break }
+                    triedSteppers.insert(ObjectIdentifier(stp))
+                    stp.integerValue = 18
+                    _ = stp.sendAction(stp.action, to: stp.target)
+                    hosting.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+                    if prefsStore.candidateFontSize != 14 {
+                        fontUpdated = true
+                        break
+                    }
+                }
             }
-            expect(prefsStore.horizontalCandidatePanel && prefsStore.candidateFontSize != 14 && prefsStore.isDirty,
+            expect(orientationUpdated && fontUpdated && prefsStore.isDirty,
                    "S14: Appearance segmented orientation & font stepper update cleanly via deferred bindings (horiz=\(prefsStore.horizontalCandidatePanel), size=\(prefsStore.candidateFontSize), dirty=\(prefsStore.isDirty))")
             let prefsExtraSrc = (try? String(contentsOf: repoRoot.appendingPathComponent("MacOS/Preferences/PreferencesTabsExtra.swift"), encoding: .utf8)) ?? ""
             expect(PreferencesStore.candidateFontSizeRange == 11...32
