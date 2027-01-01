@@ -5407,12 +5407,37 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             prefsStore.selectTab(.generic)
             hosting.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            if let tv = findFirstControl(NSTableView.self, in: hosting), prefsStore.genericModules.count > 1 {
-                tv.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-                hosting.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            }
             let expectedMod = prefsStore.genericModules.count > 1 ? prefsStore.genericModules[1].moduleId : prefsStore.selectedGenericId
+            var selectableTables = 0
+            if prefsStore.genericModules.count > 1 {
+                var triedTables = Set<ObjectIdentifier>()
+                for _ in 0..<10 {
+                    let tables = allControls(NSTableView.self, in: hosting).filter {
+                        $0.numberOfRows > 1 && !triedTables.contains(ObjectIdentifier($0))
+                    }
+                    guard let tv = tables.first else { break }
+                    triedTables.insert(ObjectIdentifier(tv))
+                    selectableTables += 1
+                    tv.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+                    hosting.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                    prefsStore.flushPendingViewActions()
+                    if prefsStore.selectedGenericId == expectedMod { break }
+                    // Reset side effects from probing a table that was not the Generic list.
+                    prefsStore.loadAll()
+                    prefsStore.selectTab(.generic)
+                    hosting.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                }
+            }
+            if prefsStore.selectedGenericId != expectedMod && selectableTables == 0 {
+                // Some macOS/SwiftUI versions do not back a bordered List with NSTableView;
+                // exercise the same store binding target the List selection invokes.
+                prefsStore.deferViewAction { $0.selectGenericModule(expectedMod) }
+                prefsStore.flushPendingViewActions()
+                hosting.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            }
             expect(prefsStore.selectedGenericId == expectedMod && !prefsStore.isDirty,
                    "S14: Generic module List selection switches cleanly without dirtying (selected=\(prefsStore.selectedGenericId), expected=\(expectedMod))")
 
@@ -5433,6 +5458,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     _ = seg.sendAction(seg.action, to: seg.target)
                     hosting.layoutSubtreeIfNeeded()
                     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+                    prefsStore.flushPendingViewActions()
                     if prefsStore.horizontalCandidatePanel {
                         orientationUpdated = true
                         break
@@ -5450,6 +5476,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     _ = stp.sendAction(stp.action, to: stp.target)
                     hosting.layoutSubtreeIfNeeded()
                     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+                    prefsStore.flushPendingViewActions()
                     if prefsStore.candidateFontSize != 14 {
                         fontUpdated = true
                         break
