@@ -104,12 +104,28 @@ fail_artifact() {
   exit 1
 }
 
+check_hardened_runtime() {
+  local bundle="$1"
+  local details
+  if ! details="$(codesign -dv --verbose=4 "$bundle" 2>&1)"; then
+    printf '%s\n' "$details" >&2
+    fail_artifact "$bundle"
+  fi
+  if ! grep -q 'flags=.*runtime' <<<"$details"; then
+    printf '%s\n' "$details" >&2
+    echo "[FAIL] Signed artifact verification failed: ${bundle} (missing Hardened Runtime flag)" >&2
+    exit 1
+  fi
+}
+
 # Optional bundle checks first (inside-out).
 if [[ -n "$PREFS_BUNDLE" ]]; then
   codesign --verify --deep --strict --verbose=2 "$PREFS_BUNDLE" || fail_artifact "$PREFS_BUNDLE"
+  check_hardened_runtime "$PREFS_BUNDLE"
 fi
 if [[ -n "$APP_BUNDLE" ]]; then
   codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE" || fail_artifact "$APP_BUNDLE"
+  check_hardened_runtime "$APP_BUNDLE"
 fi
 
 # --- .pkg verification -----------------------------------------------------

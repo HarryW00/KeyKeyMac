@@ -129,6 +129,105 @@ private func typeAsciiOV(_ session: KeyKeySession, _ seq: String) -> (committed:
     return (committed, last)
 }
 
+private func runUnicodeBoundaryTests() {
+    func hasLoneSurrogate(_ units: [UInt16]) -> Bool {
+        var index = 0
+        while index < units.count {
+            let unit = units[index]
+            if unit >= 0xD800 && unit <= 0xDBFF {
+                if index + 1 < units.count, units[index + 1] >= 0xDC00, units[index + 1] <= 0xDFFF {
+                    index += 2
+                    continue
+                }
+                return true
+            }
+            if unit >= 0xDC00 && unit <= 0xDFFF { return true }
+            index += 1
+        }
+        return false
+    }
+
+    // Floating input buffer cursor prefix must never split surrogate pairs / composed sequences.
+    do {
+        let family = "a\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}b"
+        let familyNS = family as NSString
+        for offset in 0...familyNS.length {
+            let clamped = KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: family, cursorUtf16: offset)
+            let prefix = familyNS.substring(to: clamped)
+            expect(clamped >= 0 && clamped <= familyNS.length && !hasLoneSurrogate(Array(prefix.utf16)),
+                   "Q-STR-02: floating buffer clamp offset \(offset) keeps valid UTF-16 boundary (clamped=\(clamped))")
+        }
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "𨋢", cursorUtf16: 1) == 0,
+               "Q-STR-02: floating buffer clamp backs off inside Plane-2 surrogate pair")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "𨋢", cursorUtf16: 2) == 2,
+               "Q-STR-02: floating buffer clamp keeps end of Plane-2 surrogate pair")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "e\u{0301}", cursorUtf16: 1) == 0,
+               "Q-STR-02: floating buffer clamp backs off inside combining sequence")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "a𨋢b", cursorUtf16: 2) == 1,
+               "Q-STR-02: floating buffer clamp backs off to start of surrogate pair after ASCII")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "", cursorUtf16: 5) == 0,
+               "Q-STR-02: floating buffer clamp handles empty text")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "abc", cursorUtf16: 99) == 3
+               && KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "abc", cursorUtf16: -4) == 0,
+               "Q-STR-02: floating buffer clamp handles overlong and negative offsets")
+    }
+
+    // CinHelper byte-decoding boundaries: BOM-only, truncated UTF-16, CJK/HKSCS/emoji.
+    do {
+        let bomOnlyUtf8 = KeyKeyCinHelper.decodeTraditionalTextBytes(Data([0xEF, 0xBB, 0xBF]))
+        if case .success(let s) = bomOnlyUtf8 {
+            expect(s.isEmpty, "Q-STR-02: CinHelper UTF-8 BOM-only decodes to empty string")
+        } else {
+            expect(false, "Q-STR-02: CinHelper UTF-8 BOM-only succeeds")
+        }
+        let bomOnlyUtf16 = KeyKeyCinHelper.decodeTraditionalTextBytes(Data([0xFF, 0xFE]))
+        if case .success(let s) = bomOnlyUtf16 {
+            expect(s.isEmpty, "Q-STR-02: CinHelper UTF-16LE BOM-only decodes to empty string")
+        } else {
+            expect(false, "Q-STR-02: CinHelper UTF-16LE BOM-only succeeds")
+        }
+        if case .failure = KeyKeyCinHelper.decodeTraditionalTextBytes(Data([0xFF, 0xFE, 0x41])) {
+            expect(true, "Q-STR-02: CinHelper rejects truncated UTF-16LE odd byte")
+        } else {
+            expect(false, "Q-STR-02: CinHelper rejects truncated UTF-16LE odd byte")
+        }
+        let unicodeSample = "%gen_inp\n%ename 香港測試𨋢😀 e\u{0301}\n%chardef begin\na 香ABC港\n%chardef end\n"
+        if case .success(let decoded) = KeyKeyCinHelper.decodeTraditionalTextBytes(Data(unicodeSample.utf8)) {
+            expect(decoded == unicodeSample, "Q-STR-02: CinHelper round-trips CJK/HKSCS/emoji/combining UTF-8")
+        } else {
+            expect(false, "Q-STR-02: CinHelper decodes multibyte UTF-8")
+        }
+        var utf16LE = Data([0xFF, 0xFE])
+        for unit in unicodeSample.utf16 {
+            utf16LE.append(UInt8(unit & 0xFF))
+            utf16LE.append(UInt8((unit >> 8) & 0xFF))
+        }
+        if case .success(let decoded16) = KeyKeyCinHelper.decodeTraditionalTextBytes(utf16LE) {
+            expect(decoded16 == unicodeSample, "Q-STR-02: CinHelper round-trips UTF-16LE surrogate pairs")
+        } else {
+            expect(false, "Q-STR-02: CinHelper decodes UTF-16LE surrogate pairs")
+        }
+    }
+
+    // PlistStore custom phrase parsing with CJK/HKSCS/emoji/combining and malformed UTF-8.
+    do {
+        let sample = "香\t𨋢,😀,e\u{0301}\n😀\t香ABC港\n"
+        if case .success(let parsed) = KeyKeyPlistStore.parseCustomAssociatedPhrasesBytes(Data(sample.utf8)) {
+            expect(parsed.headCount == 2
+                   && parsed.normalizedUtf8.contains("香\t𨋢,😀,e\u{0301}\n")
+                   && parsed.normalizedUtf8.contains("😀\t香ABC港\n"),
+                   "Q-STR-02: CustomAssociatedPhrases parses CJK/HKSCS/emoji/combining lines")
+        } else {
+            expect(false, "Q-STR-02: CustomAssociatedPhrases parses Unicode sample")
+        }
+        if case .failure = KeyKeyPlistStore.parseCustomAssociatedPhrasesBytes(Data([0xEF, 0xBB, 0xBF, 0xE9])) {
+            expect(true, "Q-STR-02: CustomAssociatedPhrases rejects invalid UTF-8 after BOM")
+        } else {
+            expect(false, "Q-STR-02: CustomAssociatedPhrases rejects invalid UTF-8 after BOM")
+        }
+    }
+}
+
 private func runAllTests(dataDir: String, appBundlePath: String?) {
     let fm = FileManager.default
     let tempUser = fm.temporaryDirectory.appendingPathComponent("KeyKeyMacTests_\(ProcessInfo.processInfo.processIdentifier)").path
@@ -137,6 +236,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
     defer { try? fm.removeItem(atPath: tempUser) }
 
     MainActor.assumeIsolated { runUpdaterTests() }
+    runUnicodeBoundaryTests()
 
     // 1. Bopomofo Standard layout & Shifted ASCII punctuation contract (SYSTEM_KNOWLEDGE.md §1)
     do {

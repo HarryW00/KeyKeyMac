@@ -61,6 +61,14 @@ STUB_LOG="$TMP_DIR/stub.log"
 cat > "$STUB_BIN/codesign" <<'EOF'
 #!/usr/bin/env bash
 if [[ -n "${STUB_LOG:-}" ]]; then printf 'codesign %s\n' "$*" >> "$STUB_LOG"; fi
+if [[ "${1:-}" == "-dv" ]]; then
+  if [[ "${STUB_CODESIGN_NO_RUNTIME:-0}" == "1" ]]; then
+    echo "CodeDirectory v=20400 flags=0x0(none) hashes=1+3"
+  else
+    echo "CodeDirectory v=20400 flags=0x10000(runtime) hashes=1+3"
+  fi
+  exit "${STUB_CODESIGN_RC:-0}"
+fi
 exit "${STUB_CODESIGN_RC:-0}"
 EOF
 
@@ -120,6 +128,8 @@ LOG="$TMP_DIR/signed-success.log"
 if run_verify "$LOG" signed; then
   if grep -q "codesign --verify --deep --strict --verbose=2 $ART_DIR/KeyKeyPreferences.app" "$LOG" &&
      grep -q "codesign --verify --deep --strict --verbose=2 $ART_DIR/KeyKey.app" "$LOG" &&
+     grep -q "codesign -dv --verbose=4 $ART_DIR/KeyKeyPreferences.app" "$LOG" &&
+     grep -q "codesign -dv --verbose=4 $ART_DIR/KeyKey.app" "$LOG" &&
      grep -q "pkgutil --check-signature $PKG" "$LOG" &&
      grep -q "xcrun stapler validate $PKG" "$LOG" &&
      grep -q "xcrun stapler validate $DMG" "$LOG" &&
@@ -159,6 +169,7 @@ assert_signed_failure "pkgutil-adhoc" STUB_PKGUTIL_NO_IDENTITY=1
 assert_signed_failure "stapler-rc1" STUB_STAPLER_RC=1
 assert_signed_failure "spctl-rc1" STUB_SPCTL_RC=1
 assert_signed_failure "codesign-rc1" STUB_CODESIGN_RC=1
+assert_signed_failure "codesign-no-runtime" STUB_CODESIGN_NO_RUNTIME=1
 
 # Unsigned skips all signing tools even when every stub would fail.
 LOG="$TMP_DIR/unsigned.log"

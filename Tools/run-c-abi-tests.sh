@@ -15,7 +15,14 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CARGO_BIN="${CARGO_BIN:-cargo}"
+CALLER_RUST_NIGHTLY="${RUST_NIGHTLY:-}"
+# shellcheck source=Tools/ci-toolchains.env
+source "$ROOT_DIR/Tools/ci-toolchains.env"
+if [[ -n "$CALLER_RUST_NIGHTLY" ]]; then
+    RUST_NIGHTLY="$CALLER_RUST_NIGHTLY"
+fi
 RUST_NIGHTLY="${RUST_NIGHTLY:-nightly-2026-12-30}"
+RUST_NIGHTLY_VERIFIED_VERSION="${RUST_NIGHTLY_VERIFIED_VERSION:-}"
 TARGET="$(uname -m)-apple-darwin"
 case "$TARGET" in
     arm64-apple-darwin) TARGET="aarch64-apple-darwin" ;;
@@ -71,6 +78,13 @@ if ! rustc +"$RUST_NIGHTLY" --version >/dev/null 2>&1; then
     echo "Install it with:" >&2
     echo "  rustup toolchain install \"$RUST_NIGHTLY\" --profile minimal --component rust-src --target \"$TARGET\"" >&2
     exit 1
+fi
+if [[ -n "$RUST_NIGHTLY_VERIFIED_VERSION" ]]; then
+    ACTUAL_NIGHTLY_VERSION="$(rustc +"$RUST_NIGHTLY" --version 2>&1 || true)"
+    if [[ "$ACTUAL_NIGHTLY_VERSION" != *"$RUST_NIGHTLY_VERIFIED_VERSION"* ]]; then
+        echo "[FAIL] C ABI smoke (ASan): toolchain $RUST_NIGHTLY reports '$ACTUAL_NIGHTLY_VERSION'; expected ${RUST_NIGHTLY_VERIFIED_VERSION}" >&2
+        exit 1
+    fi
 fi
 
 TARGET_DIR="$ROOT_DIR/build/c-abi-asan"

@@ -27,6 +27,18 @@ private final class UpdaterResultBox<T> {
     var value: T?
 }
 
+private final class UpdaterTestGate {
+    private let semaphore = DispatchSemaphore(value: 0)
+
+    func wait() {
+        semaphore.wait()
+    }
+
+    func open() {
+        semaphore.signal()
+    }
+}
+
 private func updaterAwait<T>(_ operation: @escaping () async -> T, timeout: TimeInterval = 10.0) -> T? {
     let box = UpdaterResultBox<T>()
     var finished = false
@@ -711,7 +723,7 @@ func runUpdaterTests() {
         expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 6, to: allowedURL), "U-META-05: redirect hop 6 rejected")
         expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 0, to: allowedURL), "U-META-05: redirect hop 0 rejected")
         expect(KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://objects.githubusercontent.com/asset")!), "U-META-05: GitHub objects host allowed")
-        expect(KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://foo.githubusercontent.com/asset")!), "U-META-05: githubusercontent suffix allowed")
+        expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://foo.githubusercontent.com/asset")!), "U-META-05: arbitrary githubusercontent subdomain rejected (exact allowlist)")
         expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://githubusercontent.com/asset")!), "U-META-05: bare githubusercontent domain rejected")
         expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "http://github.com/\(ch.owner)/\(ch.repo)")!), "U-META-05: plain HTTP redirect rejected")
         expect(!KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: URL(string: "https://evil.example/x")!), "U-META-05: off-host redirect rejected")
@@ -1184,6 +1196,37 @@ func runUpdaterTests() {
         }
         let secondOpen = failingCoordinator.openVerifiedInstaller()
         expect(secondOpen == nil && failingOpenCount == 1, "U-UI-03: state cleared after failed open (no repeat open)")
+
+        // Coordinator: cancellation race with an in-flight download that still completes
+        // must not leave a staged installer behind.
+        do {
+            let racePkg = Data("cancellation race payload".utf8)
+            let raceHex = updaterSHA256Hex(racePkg)
+            let raceManifest = Data(updaterManifestLine(raceHex, installerAssetName).utf8)
+            let raceGate = UpdaterTestGate()
+            let raceTransport = UpdaterMockTransport { url, _ in
+                if url.lastPathComponent == "SHA256SUMS.txt" {
+                    return (raceManifest, updaterHTTPResponse(raceManifest, status: 200))
+                }
+                raceGate.wait()
+                return (racePkg, updaterHTTPResponse(racePkg, status: 200))
+            }
+            let raceCoordinator = KeyKeyUpdateCoordinator(
+                transport: raceTransport,
+                opener: { _ in true }
+            )
+            var raceStatuses: [KeyKeyUpdateStatus] = []
+            raceCoordinator.startDownload(candidate: candidateToDownload) { raceStatuses.append($0) }
+            let reachedInstaller = updaterWaitUntil { raceTransport.requests.count >= 2 }
+            expect(reachedInstaller, "U-UI-03: cancellation-race download reaches installer fetch")
+            _ = raceCoordinator.cancel()
+            raceGate.open()
+            let cleaned = updaterWaitUntil { updaterStagingDirs().isEmpty }
+            expect(cleaned, "U-UI-03: cancellation race removes late staged installer directory")
+            var sawVerified = false
+            if case .verifiedReady = raceStatuses.last { sawVerified = true }
+            expect(!sawVerified, "U-UI-03: cancellation race never reports verifiedReady")
+        }
 
         // Coordinator: starting a new download removes the previous staged directory
         var dynamicPayload = Data("first payload".utf8)

@@ -53,6 +53,14 @@ def test_release_workflow() -> None:
         "vars.KEYKEY_EXTERNAL_RELEASE_WORKFLOW",
         "dist/SIGNING_MODE",
         "permissions:\n  contents: read",
+        "test_config_version",
+        "test_audit_privacy_license",
+        "test_render_notes",
+        "test_release_docs",
+        "test_ci_workflows",
+        "test_sync_guards",
+        "test_release_pipeline.sh",
+        "verify-sync-guards.py",
     ]:
         require(text, needle, label)
 
@@ -91,6 +99,7 @@ def test_fork_workflow() -> None:
         "APPLE_NOTARY_TEAM_ID",
         "APPLE_NOTARY_PASSWORD",
         "security create-keychain",
+        "security list-keychains -d user -s",
         "security import",
         "security set-key-partition-list",
         "notarytool store-credentials",
@@ -98,10 +107,17 @@ def test_fork_workflow() -> None:
         "if: always()",
         "macos-15",
         "dist/SIGNING_MODE",
+        "shasum -a 256 -c SHA256SUMS.txt",
+        "inputs.tag || github.ref",
+        "test_sync_guards",
+        "test_release_pipeline.sh",
+        "verify-sync-guards.py",
         "render-release-notes.py",
         "--notes-file",
     ]:
         require(text, needle, label)
+    # Secrets must be scoped to the keychain-preparation step, never job-level env.
+    forbid(text, "\n    env:\n      APPLE_DEV_ID_APP_CERT_P12_BASE64", label)
     for needle in ["--generate-notes", "continue-on-error", "macos-latest"]:
         forbid(text, needle, label)
 

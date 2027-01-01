@@ -641,6 +641,21 @@ def audit_source(repo_root: Path) -> list[tuple[str, str]]:
             )
 
     if build_script:
+        if "nm -u" not in build_script or "URLSession|CFNetwork" not in build_script:
+            violations.append(
+                (
+                    "Tools/build-macos.sh",
+                    "missing offline IME firewall nm -u URLSession|CFNetwork check",
+                )
+            )
+        if "'/Users/'" not in build_script and '"/Users/"' not in build_script:
+            violations.append(
+                (
+                    "Tools/build-macos.sh",
+                    "missing binary path-hygiene '/Users/' check",
+                )
+            )
+
         ime_blocks = [
             block
             for block in _swiftc_command_blocks(build_script)

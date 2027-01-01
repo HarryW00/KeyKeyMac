@@ -319,7 +319,14 @@ python3 Tools/audit-privacy-license.py --repo-root . --source-only
 # 8. Privacy/license audit: post-packaging artifact audit (.pkg/.dmg/stage bundles)
 python3 Tools/audit-privacy-license.py --repo-root . --artifacts-only
 
-# 9. Optional: reproduce KeyKeyLexicon.klm from the 27 pinned upstream corpora (or pass --from-source-only offline)
+# 9. Python/shell fixture test suites and KeyKeyWin sync guard verifier (same as CI)
+for t in test_config_version test_audit_privacy_license test_render_notes test_release_docs test_ci_workflows test_sync_guards; do
+  python3 "Tools/tests/$t.py"
+done
+bash Tools/tests/test_release_pipeline.sh
+python3 Tools/verify-sync-guards.py --repo-root .
+
+# 10. Optional: reproduce KeyKeyLexicon.klm from the 27 pinned upstream corpora (or pass --from-source-only offline)
 python3 Tools/BuildDatabase.py --cooker build/universal/KeyKeyDbCooker --repo-root . --output build/data/Databases/KeyKey.db
 ```
 

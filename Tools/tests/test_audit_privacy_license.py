@@ -73,6 +73,8 @@ class AuditFixtureBase(unittest.TestCase):
         extra = f" {ime_block_extra}" if ime_block_extra else ""
         lines.append(f'  "${{SHARED_SRCS[@]}}" "${{IME_SRCS[@]}}"{extra} \\')
         lines.append('  -o "$ROOT_DIR/build/KeyKey"')
+        lines.append("if nm -u \"$APP/KeyKey\" | grep -iE 'URLSession|CFNetwork' >/dev/null; then exit 1; fi")
+        lines.append("if strings \"$APP/KeyKey\" | grep -E '/Users/' >/dev/null; then exit 1; fi")
         lines.append("")
         self.write("Tools/build-macos.sh", "\n".join(lines))
 

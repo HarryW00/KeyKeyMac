@@ -62,6 +62,14 @@ jobs:
           python3 Tools/audit-privacy-license.py --repo-root . --artifacts-only \
             --stage-dir build/stage --dist-dir dist
 
+      - name: Run Python/shell fixture test suites and sync guard verifier
+        run: |
+          for t in test_config_version test_audit_privacy_license test_render_notes test_release_docs test_ci_workflows test_sync_guards; do
+            python3 "Tools/tests/$t.py"
+          done
+          bash Tools/tests/test_release_pipeline.sh
+          python3 Tools/verify-sync-guards.py --repo-root .
+
       - name: Upload macOS release artifacts
         uses: actions/upload-artifact@v4
         with:

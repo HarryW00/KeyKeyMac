@@ -410,9 +410,10 @@ public struct KeyKeyRedirectPolicy {
               !host.isEmpty else {
             return false
         }
-        if allowedHosts.contains(host) { return true }
-        let suffix = ".githubusercontent.com"
-        return host.hasSuffix(suffix) && host.count > suffix.count
+        // Exact host allowlist only: arbitrary `*.githubusercontent.com` subdomains are
+        // not trusted. Candidate download URLs are additionally pinned to the configured
+        // owner/repo/tag path before any request is made.
+        return allowedHosts.contains(host)
     }
 
     public static func allowsRedirect(nextHops: Int, to url: URL) -> Bool {

@@ -949,6 +949,64 @@ GUARDS = (
         ),
         patches=(),
     ),
+    Guard(
+        name='pinyin-inline-unicode-tests',
+        file='EngineRust/src/pinyin.rs',
+        checks=(
+            'fn test_unicode_boundary_segment_alpha_run_never_panics() {',
+            'fn test_unicode_boundary_consume_prefix_bytes() {',
+        ),
+        patches=(),
+    ),
+    Guard(
+        name='cantonese-inline-unicode-tests',
+        file='EngineRust/src/cantonese.rs',
+        checks=(
+            'fn test_unicode_boundary_newyale_prefix_helper() {',
+            'fn test_unicode_boundary_shift_toggle_and_preedit_never_panic() {',
+        ),
+        patches=(),
+    ),
+    Guard(
+        name='plist-inline-unicode-tests',
+        file='EngineRust/src/plist.rs',
+        checks=(
+            'fn test_unicode_boundary_plist_entities_and_multibyte_tags() {',
+        ),
+        patches=(),
+    ),
+    Guard(
+        name='engine-inline-unicode-tests',
+        file='EngineRust/src/engine.rs',
+        checks=(
+            'fn test_unicode_boundary_onekey_prefixes_and_custom_lines() {',
+        ),
+        patches=(),
+    ),
+    Guard(
+        name='cin-inline-unicode-tests',
+        file='EngineRust/src/cin.rs',
+        checks=(
+            'fn test_unicode_boundary_cin_localized_name_and_decoding() {',
+        ),
+        patches=(),
+    ),
+    Guard(
+        name='klm-plane2-arena-test',
+        file='EngineRust/src/klm.rs',
+        checks=(
+            'let mut plane2 = String::new();',
+        ),
+        patches=(),
+    ),
+    Guard(
+        name='macos-ffi-verbatim-unicode-test',
+        file='EngineRust/src/macos_ffi.rs',
+        checks=(
+            '// Additional verbatim / UNC-like and mixed Unicode/space/percent/backslash paths.',
+        ),
+        patches=(),
+    ),
 )
 
 

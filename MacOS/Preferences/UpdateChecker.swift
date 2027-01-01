@@ -213,15 +213,15 @@ public enum KeyKeyUpdateChecker {
                 return .failed(.invalidMetadata("Malformed release tag."))
             }
 
-            let currentVersion = KeyKeyBuildConfig.appVersion
-            guard compareSemVer(currentVersion, latestVersion) == .orderedAscending else {
-                return .upToDate(current: currentVersion)
-            }
-
             guard let htmlString = obj["html_url"] as? String,
                   let htmlURL = URL(string: htmlString),
                   channel.matchesReleasePage(htmlURL, rawTag: rawTag) else {
                 return .failed(.untrustedSource("Release page URL does not match configured channel/tag."))
+            }
+
+            let currentVersion = KeyKeyBuildConfig.appVersion
+            guard compareSemVer(currentVersion, latestVersion) == .orderedAscending else {
+                return .upToDate(current: currentVersion)
             }
 
             guard let assetsRaw = obj["assets"] as? [Any] else {

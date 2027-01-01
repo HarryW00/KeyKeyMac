@@ -61,8 +61,21 @@ public final class KeyKeyUpdateCoordinator {
                 candidate: candidate,
                 transport: transport
             )
-            guard let self = self else { return }
-            guard !Task.isCancelled, self.generation == gen else { return }
+            guard let self = self else {
+                if case .verifiedReady(let url, _, _) = result {
+                    KeyKeyUpdateChecker.cleanupStagingDirectory(containing: url)
+                }
+                return
+            }
+            guard !Task.isCancelled, self.generation == gen else {
+                // Cancellation race: the download finished and staged an installer after
+                // cancel()/supersede ran. Remove that stale staging directory and ignore
+                // the late result so no artifact survives cancellation.
+                if case .verifiedReady(let url, _, _) = result {
+                    KeyKeyUpdateChecker.cleanupStagingDirectory(containing: url)
+                }
+                return
+            }
             self.task = nil
             switch result {
             case .verifiedReady(let url, let assetName, let sha256):

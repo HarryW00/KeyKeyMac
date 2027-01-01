@@ -20,20 +20,13 @@ jobs:
     runs-on: macos-15
     permissions:
       contents: write
-    env:
-      APPLE_DEV_ID_APP_CERT_P12_BASE64: ${{ secrets.APPLE_DEV_ID_APP_CERT_P12_BASE64 }}
-      APPLE_DEV_ID_APP_CERT_PASSWORD: ${{ secrets.APPLE_DEV_ID_APP_CERT_PASSWORD }}
-      APPLE_DEV_ID_INSTALLER_CERT_P12_BASE64: ${{ secrets.APPLE_DEV_ID_INSTALLER_CERT_P12_BASE64 }}
-      APPLE_DEV_ID_INSTALLER_CERT_PASSWORD: ${{ secrets.APPLE_DEV_ID_INSTALLER_CERT_PASSWORD }}
-      APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
-      APPLE_NOTARY_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
-      APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Install Rust toolchains (arm64 & x86_64 Darwin)
         uses: dtolnay/rust-toolchain@stable
@@ -42,6 +35,14 @@ jobs:
 
       - name: Prepare ephemeral signing keychain
         id: signing
+        env:
+          APPLE_DEV_ID_APP_CERT_P12_BASE64: ${{ secrets.APPLE_DEV_ID_APP_CERT_P12_BASE64 }}
+          APPLE_DEV_ID_APP_CERT_PASSWORD: ${{ secrets.APPLE_DEV_ID_APP_CERT_PASSWORD }}
+          APPLE_DEV_ID_INSTALLER_CERT_P12_BASE64: ${{ secrets.APPLE_DEV_ID_INSTALLER_CERT_P12_BASE64 }}
+          APPLE_DEV_ID_INSTALLER_CERT_PASSWORD: ${{ secrets.APPLE_DEV_ID_INSTALLER_CERT_PASSWORD }}
+          APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
+          APPLE_NOTARY_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
+          APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
         run: |
           set -euo pipefail
           set +x
@@ -78,6 +79,9 @@ jobs:
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           security set-keychain-settings -lut 21600 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          # The newly created keychain must be in the user search list so codesign/
+          # productsign in the build step can resolve the imported Developer ID identities.
+          security list-keychains -d user -s "$KEYCHAIN"
 
           APP_P12="$RUNNER_TEMP/app.p12"
           INSTALLER_P12="$RUNNER_TEMP/installer.p12"
@@ -125,6 +129,16 @@ jobs:
             export APPLE_NOTARY_KEYCHAIN="$NOTARY_KEYCHAIN"
           fi
           CARGO_BIN="$(which cargo)" ./Tools/build-macos.sh --package
+
+      - name: Verify release artifact checksums and run fixture test suites
+        run: |
+          set -euo pipefail
+          (cd dist && shasum -a 256 -c SHA256SUMS.txt)
+          for t in test_config_version test_audit_privacy_license test_render_notes test_release_docs test_ci_workflows test_sync_guards; do
+            python3 "Tools/tests/$t.py"
+          done
+          bash Tools/tests/test_release_pipeline.sh
+          python3 Tools/verify-sync-guards.py --repo-root .
 
       - name: Render curated release notes and publish
         env:
