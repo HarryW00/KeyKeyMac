@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-// MARK: - Helper Candidate Color Picker Row (Presets + Native NSColorPanel ColorPicker + Direct Hex/Legacy Input)
+// MARK: - 2-Widget Candidate Color Picker Row (Preset Dropdown + Native NSColorPanel Swatch)
 
 struct CandidateColorPickerRow: View {
     let store: PreferencesStore
@@ -59,17 +59,11 @@ struct CandidateColorPickerRow: View {
                 supportsOpacity: false
             )
             .labelsHidden()
-
-            TextField(
-                store.t("預設", "默认", "Auto"),
-                text: store.textFieldBinding(keyPath)
-            )
-            .frame(width: 96)
         }
     }
 }
 
-// MARK: - Tab 6: Appearance (Live Candidate Preview & Interactive Sandbox)
+// MARK: - Tab 7: Appearance & Feedback (Side-by-Side Sticky Live Preview)
 
 struct AppearanceTabView: View {
     @ObservedObject var store: PreferencesStore
@@ -86,61 +80,84 @@ struct AppearanceTabView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                GroupBox(store.t("候選字視窗與主題", "候选字窗口与主题", "Candidate Window & Theme")) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Picker(store.t("排列方向：", "排列方向：", "Orientation:"), selection: store.deferredBinding(\.horizontalCandidatePanel)) {
-                            Text(store.t("直式候選窗 (經典 KeyKey)", "竖式候选窗 (经典 KeyKey)", "Vertical (Classic KeyKey)")).tag(false)
-                            Text(store.t("橫式候選窗 (現代 macOS)", "横式候选窗 (现代 macOS)", "Horizontal (Modern macOS)")).tag(true)
-                        }
-                        .pickerStyle(.segmented)
+        HStack(alignment: .top, spacing: 14) {
+            // Left scrollable controls
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    GroupBox(store.t("候選字視窗與主題", "候选字窗口与主题", "Candidate Window & Theme")) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Picker(store.t("排列方向：", "排列方向：", "Orientation:"), selection: store.deferredBinding(\.horizontalCandidatePanel)) {
+                                Text(store.t("直式候選窗 (經典 KeyKey)", "竖式候选窗 (经典 KeyKey)", "Vertical (Classic KeyKey)")).tag(false)
+                                Text(store.t("橫式候選窗 (現代 macOS)", "横式候选窗 (现代 macOS)", "Horizontal (Modern macOS)")).tag(true)
+                            }
+                            .pickerStyle(.segmented)
 
-                        Picker(store.t("佈景主題：", "主题模式：", "Theme Mode:"), selection: store.deferredBinding(\.themeMode)) {
-                            Text(store.t("跟隨 macOS 系統主題", "跟随 macOS 系统主题", "Follow macOS System Theme")).tag("Auto")
-                            Text(store.t("淺色主題 (Light)", "浅色主题 (Light)", "Light")).tag("Light")
-                            Text(store.t("深色主題 (Dark)", "深色主题 (Dark)", "Dark")).tag("Dark")
-                            Text(store.t("經典 KeyKey 紫黑主題", "经典 KeyKey 紫黑主题", "Classic KeyKey Purple Dark")).tag("Classic")
-                        }
+                            Picker(store.t("佈景主題：", "主题模式：", "Theme Mode:"), selection: store.deferredBinding(\.themeMode)) {
+                                Text(store.t("跟隨 macOS 系統主題", "跟随 macOS 系统主题", "Follow macOS System Theme")).tag("Auto")
+                                Text(store.t("淺色主題 (Light)", "浅色主题 (Light)", "Light")).tag("Light")
+                                Text(store.t("深色主題 (Dark)", "深色主题 (Dark)", "Dark")).tag("Dark")
+                                Text(store.t("經典 KeyKey 紫黑主題", "经典 KeyKey 紫黑主题", "Classic KeyKey Purple Dark")).tag("Classic")
+                            }
 
-                        Stepper(
-                            value: store.deferredBinding(\.candidateFontSize),
-                            in: PreferencesStore.candidateFontSizeRange
-                        ) {
-                            Text("\(store.t("候選字體大小：", "候选字体大小：", "Candidate Font Size:")) \(store.candidateFontSize) pt")
-                        }
+                            Stepper(
+                                value: store.deferredBinding(\.candidateFontSize),
+                                in: PreferencesStore.candidateFontSizeRange
+                            ) {
+                                Text("\(store.t("候選字體大小：", "候选字体大小：", "Candidate Font Size:")) \(store.candidateFontSize) pt")
+                            }
 
-                        let currentPal = KeyKeyThemePalette.resolve(appearance: previewAppearance)
-                        VStack(alignment: .leading, spacing: 6) {
-                            CandidateColorPickerRow(
-                                store: store,
-                                label: store.t("選取反白色彩：", "选中高亮色彩：", "Text Highlight:"),
-                                keyPath: \.highlightColor,
-                                fallbackColor: currentPal.highlightBackground
-                            )
-                            CandidateColorPickerRow(
-                                store: store,
-                                label: store.t("候選窗背景色彩：", "候选窗背景色彩：", "Background:"),
-                                keyPath: \.backgroundColor,
-                                fallbackColor: currentPal.background
-                            )
-                            CandidateColorPickerRow(
-                                store: store,
-                                label: store.t("候選字文字色彩：", "候选字文字色彩：", "Text Color:"),
-                                keyPath: \.textColor,
-                                fallbackColor: currentPal.primaryText
-                            )
+                            let currentPal = KeyKeyThemePalette.resolve(appearance: previewAppearance)
+                            VStack(alignment: .leading, spacing: 6) {
+                                CandidateColorPickerRow(
+                                    store: store,
+                                    label: store.t("選取反白色彩：", "选中高亮色彩：", "Text Highlight:"),
+                                    keyPath: \.highlightColor,
+                                    fallbackColor: currentPal.highlightBackground
+                                )
+                                CandidateColorPickerRow(
+                                    store: store,
+                                    label: store.t("候選窗背景色彩：", "候选窗背景色彩：", "Background:"),
+                                    keyPath: \.backgroundColor,
+                                    fallbackColor: currentPal.background
+                                )
+                                CandidateColorPickerRow(
+                                    store: store,
+                                    label: store.t("候選字文字色彩：", "候选字文字色彩：", "Text Color:"),
+                                    keyPath: \.textColor,
+                                    fallbackColor: currentPal.primaryText
+                                )
+                            }
                         }
+                        .padding(6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(6)
-                }
 
-                // Live Preview Card
+                    GroupBox(store.t("浮動視窗與提示回饋", "浮动窗口与提示反馈", "Floating Windows & Feedback")) {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Toggle(store.t("顯示浮動狀態列", "显示浮动状态栏", "Show Floating Status Bar"), isOn: store.deferredBinding(\.showFloatingBar))
+                            Toggle(store.t("半透明浮動狀態列", "半透明浮动状态栏", "Transparent Floating Status Bar"), isOn: store.deferredBinding(\.transparentStatusBar))
+                                .padding(.leading, 20)
+                                .disabled(!store.showFloatingBar)
+                            Toggle(store.t("使用浮動組字視窗（取代行內底線組字）", "使用浮动组字窗口（取代行内下划线组字）", "Use Floating Input Buffer Window"), isOn: store.deferredBinding(\.useFloatingInputBuffer))
+                            Toggle(store.t("標點符號鍵盤跟隨游標位置", "标点符号键盘跟随光标位置", "Punctuation Keyboard Follows Cursor"), isOn: store.deferredBinding(\.keyboardFollowCursor))
+                            Toggle(store.t("切換模式時顯示短暫提示視窗 (750 ms)", "切换模式时显示短暂提示窗口 (750 ms)", "Show Brief Mode-Switch Toast (750 ms)"), isOn: store.deferredBinding(\.showNotifyWindow))
+                            Toggle(store.t("輸入錯誤時播放提示音", "输入错误时播放提示音", "Play Sound on Typing Error"), isOn: store.deferredBinding(\.playSoundOnError))
+                        }
+                        .padding(6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.trailing, 4)
+            }
+            .frame(maxWidth: .infinity)
+
+            // Right sticky Live Preview pane (always visible without scrolling)
+            VStack(alignment: .leading, spacing: 10) {
                 GroupBox(store.t("即時預覽", "实时预览", "Live Preview")) {
                     let pal = KeyKeyThemePalette.resolve(appearance: previewAppearance)
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text(KeyKeyLocalization.appearancePreviewReading)
-                            .font(.system(size: CGFloat(max(11, min(28, store.candidateFontSize - 1))), weight: .medium))
+                            .font(.system(size: CGFloat(max(11, min(22, store.candidateFontSize - 1))), weight: .medium))
                             .foregroundColor(Color(nsColor: pal.headerText))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -150,24 +167,26 @@ struct AppearanceTabView: View {
 
                         let items = KeyKeyLocalization.appearancePreviewCandidates.enumerated().map { ("\($0.offset + 1)", $0.element) }
                         if store.horizontalCandidatePanel {
-                            HStack(spacing: 8) {
-                                ForEach(Array(items.enumerated()), id: \.offset) { idx, pair in
-                                    HStack(spacing: 4) {
-                                        Text(pair.0).font(.system(size: CGFloat(max(10, min(28, store.candidateFontSize - 2))), weight: .semibold))
-                                        Text(pair.1).font(.system(size: CGFloat(store.candidateFontSize)))
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(Array(items.enumerated()), id: \.offset) { idx, pair in
+                                        HStack(spacing: 3) {
+                                            Text(pair.0).font(.system(size: CGFloat(max(10, min(20, store.candidateFontSize - 2))), weight: .semibold))
+                                            Text(pair.1).font(.system(size: CGFloat(min(22, store.candidateFontSize))))
+                                        }
+                                        .padding(.horizontal, 6).padding(.vertical, 3)
+                                        .background(idx == 0 ? Color(nsColor: pal.highlightBackground) : Color.clear)
+                                        .foregroundColor(idx == 0 ? Color(nsColor: pal.highlightText) : Color(nsColor: pal.primaryText))
+                                        .cornerRadius(5)
                                     }
-                                    .padding(.horizontal, 6).padding(.vertical, 3)
-                                    .background(idx == 0 ? Color(nsColor: pal.highlightBackground) : Color.clear)
-                                    .foregroundColor(idx == 0 ? Color(nsColor: pal.highlightText) : Color(nsColor: pal.primaryText))
-                                    .cornerRadius(5)
                                 }
                             }
                         } else {
                             VStack(alignment: .leading, spacing: 2) {
                                 ForEach(Array(items.enumerated()), id: \.offset) { idx, pair in
                                     HStack(spacing: 6) {
-                                        Text(pair.0).font(.system(size: CGFloat(max(10, min(28, store.candidateFontSize - 2))), weight: .semibold))
-                                        Text(pair.1).font(.system(size: CGFloat(store.candidateFontSize)))
+                                        Text(pair.0).font(.system(size: CGFloat(max(10, min(20, store.candidateFontSize - 2))), weight: .semibold))
+                                        Text(pair.1).font(.system(size: CGFloat(min(24, store.candidateFontSize))))
                                         Spacer()
                                     }
                                     .padding(.horizontal, 6).padding(.vertical, 2)
@@ -176,60 +195,38 @@ struct AppearanceTabView: View {
                                     .cornerRadius(5)
                                 }
                             }
-                            .frame(width: max(180, CGFloat(store.candidateFontSize) * 7.5))
                         }
                     }
-                    .padding(8)
+                    .padding(10)
                     .background(Color(nsColor: pal.background))
                     .cornerRadius(8)
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: pal.border), lineWidth: 1))
                     .padding(4)
                 }
 
-                GroupBox(store.t("輔助視窗與提示", "辅助窗口与提示", "Floating Windows & Feedback")) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Toggle(store.t("顯示浮動狀態列", "显示浮动状态栏", "Show Floating Status Bar"), isOn: store.deferredBinding(\.showFloatingBar))
-                        Toggle(store.t("半透明浮動狀態列", "半透明浮动状态栏", "Transparent Floating Status Bar"), isOn: store.deferredBinding(\.transparentStatusBar))
-                        Toggle(store.t("使用浮動組字視窗（取代行內底線組字）", "使用浮动组字窗口（取代行内下划线组字）", "Use Floating Input Buffer Window"), isOn: store.deferredBinding(\.useFloatingInputBuffer))
-                        Toggle(store.t("標點符號鍵盤跟隨游標位置", "标点符号键盘跟随光标位置", "Punctuation Keyboard Follows Cursor"), isOn: store.deferredBinding(\.keyboardFollowCursor))
-                        Toggle(store.t("切換模式時顯示短暫提示視窗 (750 ms)", "切换模式时显示短暂提示窗口 (750 ms)", "Show Brief Mode-Switch Toast (750 ms)"), isOn: store.deferredBinding(\.showNotifyWindow))
-                        Toggle(store.t("輸入錯誤時播放提示音", "输入错误时播放提示音", "Play Sound on Typing Error"), isOn: store.deferredBinding(\.playSoundOnError))
-                    }
-                    .padding(6)
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "keyboard")
+                        .foregroundColor(.secondary)
+                    Text(store.t(
+                        "提示：點按視窗左下角的「試打區」即可在任何分頁即時測試輸入法外觀與行為。",
+                        "提示：点击窗口左下角的“试打区”即可在任何分页实时测试输入法外观与行为。",
+                        "Tip: Click Sandbox in the bottom bar anytime to test live typing from any tab."
+                    ))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(.horizontal, 2)
 
-                GroupBox(store.t("即時打字測試區", "实时打字测试区", "Live Typing Sandbox")) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if store.isDirty {
-                            HStack(spacing: 6) {
-                                Image(systemName: "info.circle.fill")
-                                    .foregroundColor(.orange)
-                                Text(store.t(
-                                    "尚有未套用的設定變更 — 按「立即套用」即可在下方測試最新設定。",
-                                    "尚有未应用的设置更改 — 按“立即应用”即可在下方测试最新设置。",
-                                    "Unapplied changes — click Apply Now to test your updated settings below."
-                                ))
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                Spacer()
-                                Button(store.t("立即套用", "立即应用", "Apply Now")) {
-                                    store.flushPendingViewActions()
-                                    _ = store.saveAll()
-                                }
-                                .controlSize(.small)
-                            }
-                        }
-                        TextField(store.t("在此處直接切換 KeyKey 測試輸入...", "在此处直接切换 KeyKey 测试输入...", "Type here with KeyKey to test..."), text: store.textFieldBinding(\.sandboxText, marksDirty: false))
-                    }
-                    .padding(6)
-                }
+                Spacer()
             }
-            .padding(14)
+            .frame(width: 268)
         }
+        .padding(14)
     }
 }
 
-// MARK: - Tab 7: User Phrases (`OVIMMandarinPackage/SmartMandarinUserData.db`)
+// MARK: - Tab 5: User Phrases (`OVIMMandarinPackage/SmartMandarinUserData.db`)
 
 struct PhrasesTabView: View {
     @ObservedObject var store: PreferencesStore
@@ -244,18 +241,73 @@ struct PhrasesTabView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            // Immediate-save clarity banner + scope note
+            HStack(spacing: 8) {
+                Image(systemName: "bolt.circle.fill")
+                    .foregroundColor(.accentColor)
+                Text(store.t(
+                    "即時儲存：在此分頁新增、編輯、刪除或匯入的個人詞彙會立即生效，無須再按「套用」或「確定」。",
+                    "即时保存：在此分页新增、编辑、删除或导入的个人词汇会立即生效，无须再按“应用”或“确定”。",
+                    "Immediate Save: Adding, editing, deleting, or importing phrases takes effect right away without clicking Apply or OK."
+                ))
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.accentColor.opacity(0.08))
+            .cornerRadius(6)
+
             Text(KeyKeyLocalization.phraseScopeNote(lang: store.uiLang))
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack {
+            // Search + Selection-Aware Top Action Toolbar
+            HStack(spacing: 8) {
                 TextField(store.t("搜尋詞彙或讀音...", "搜索词汇或读音...", "Filter phrases or readings..."), text: store.textFieldBinding(\.phraseFilter, marksDirty: false))
                 Text("\(store.t("共", "共", "Total")) \(filteredPhrases.count)")
                     .font(.caption)
                     .foregroundColor(.secondary)
-                Button(store.t("管理已排除詞彙 (\(store.exclusions.count))", "管理已排除词汇 (\(store.exclusions.count))", "Exclusions (\(store.exclusions.count))")) {
+
+                Button(store.t("編輯...", "编辑...", "Edit...")) {
+                    if let sel = store.selectedPhrase {
+                        store.editingPhraseRow = sel
+                        store.editReadingDraft = sel.reading
+                    }
+                }
+                .disabled(store.selectedPhrase == nil)
+
+                Button(store.t("刪除", "删除", "Delete")) {
+                    if let sel = store.selectedPhrase {
+                        store.deletePhrase(sel)
+                        store.selectedPhrase = nil
+                    }
+                }
+                .disabled(store.selectedPhrase == nil)
+
+                Button(store.t("已排除 (\(store.exclusions.count))", "已排除 (\(store.exclusions.count))", "Exclusions (\(store.exclusions.count))")) {
                     store.showExclusionsSheet = true
+                }
+
+                Button(store.t("匯入...", "导入...", "Import...")) {
+                    let panel = NSOpenPanel()
+                    if panel.runModal() == .OK, let url = panel.url {
+                        let added = KeyKeyPhraseBridge.importFile(dbPath: store.userPhraseDbPath, filePath: url.path)
+                        store.phraseStatusMessage = store.t("已匯入 \(added) 筆詞彙", "已导入 \(added) 条词汇", "Imported \(added) phrases")
+                        store.refreshPhrases()
+                        KeyKeyPlistStore.signalConfigReload(userDir: store.userDir)
+                    }
+                }
+
+                Button(store.t("匯出...", "导出...", "Export...")) {
+                    let panel = NSSavePanel()
+                    panel.nameFieldStringValue = "KeyKeyUserPhrases.txt"
+                    if panel.runModal() == .OK, let url = panel.url {
+                        let exported = KeyKeyPhraseBridge.exportFile(dbPath: store.userPhraseDbPath, filePath: url.path)
+                        store.phraseStatusMessage = store.t("已匯出 \(exported) 筆詞彙", "已导出 \(exported) 条词汇", "Exported \(exported) phrases")
+                    }
                 }
             }
 
@@ -284,7 +336,7 @@ struct PhrasesTabView: View {
             .listStyle(.bordered)
 
             // Add new phrase bar with live reading auto-fill
-            GroupBox(store.t("新增使用者詞彙", "新增用户词汇", "Add User Phrase")) {
+            GroupBox(store.t("新增個人詞彙", "新增个人词汇", "Add User Phrase")) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Picker(store.t("讀音模式：", "读音模式：", "Mode:"), selection: store.deferredBinding(\.phraseReadingMode, marksDirty: false) { st, _ in
@@ -296,55 +348,16 @@ struct PhrasesTabView: View {
                         }
                         .frame(width: 240)
 
-                        TextField(store.t("詞彙（如：真係）", "词汇（如：真係）", "Phrase"), text: store.textFieldBinding(\.newPhraseText, marksDirty: false) { st, _ in
+                        TextField(store.t("詞彙（如：真係）", "词汇（如：真係）", "Phrase (e.g. 真係)"), text: store.textFieldBinding(\.newPhraseText, marksDirty: false) { st, _ in
                             st.autoFillReadingsForNewPhrase()
                         })
 
-                        TextField(store.t("讀音（自動填入或手動修改）", "读音（自动填入或手动修改）", "Reading"), text: store.textFieldBinding(\.newPhraseReading, marksDirty: false))
+                        TextField(store.t("讀音（自動填入或手動修改）", "读音（自动填入或手动修改）", "Reading (auto-filled or edit)"), text: store.textFieldBinding(\.newPhraseReading, marksDirty: false))
 
                         Button(store.t("新增", "新增", "Add")) {
                             store.addNewPhrase()
                         }
                         .disabled(store.newPhraseText.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-
-                    HStack {
-                        Button(store.t("編輯選取詞彙...", "编辑选取词汇...", "Edit Selected...")) {
-                            if let sel = store.selectedPhrase {
-                                store.editingPhraseRow = sel
-                                store.editReadingDraft = sel.reading
-                            }
-                        }
-                        .disabled(store.selectedPhrase == nil)
-
-                        Button(store.t("刪除選取詞彙", "删除选取词汇", "Delete Selected")) {
-                            if let sel = store.selectedPhrase {
-                                store.deletePhrase(sel)
-                                store.selectedPhrase = nil
-                            }
-                        }
-                        .disabled(store.selectedPhrase == nil)
-
-                        Spacer()
-
-                        Button(store.t("匯入詞庫...", "导入词库...", "Import...")) {
-                            let panel = NSOpenPanel()
-                            if panel.runModal() == .OK, let url = panel.url {
-                                let added = KeyKeyPhraseBridge.importFile(dbPath: store.userPhraseDbPath, filePath: url.path)
-                                store.phraseStatusMessage = store.t("已匯入 \(added) 筆詞彙", "已导入 \(added) 条词汇", "Imported \(added) phrases")
-                                store.refreshPhrases()
-                                KeyKeyPlistStore.signalConfigReload(userDir: store.userDir)
-                            }
-                        }
-
-                        Button(store.t("匯出詞庫...", "导出词库...", "Export...")) {
-                            let panel = NSSavePanel()
-                            panel.nameFieldStringValue = "KeyKeyUserPhrases.txt"
-                            if panel.runModal() == .OK, let url = panel.url {
-                                let exported = KeyKeyPhraseBridge.exportFile(dbPath: store.userPhraseDbPath, filePath: url.path)
-                                store.phraseStatusMessage = store.t("已匯出 \(exported) 筆詞彙", "已导出 \(exported) 条词汇", "Exported \(exported) phrases")
-                            }
-                        }
                     }
 
                     if !store.phraseStatusMessage.isEmpty {
@@ -399,7 +412,7 @@ struct PhrasesTabView: View {
     }
 }
 
-// MARK: - Tab 8: Custom Symbols & Canned Snippets (`UserCannedMessages.plist`)
+// MARK: - Tab 6: Custom Symbols & Canned Snippets (`UserCannedMessages.plist`)
 
 struct SnippetsTabView: View {
     @ObservedObject var store: PreferencesStore
@@ -414,112 +427,161 @@ struct SnippetsTabView: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(store.t("分類清單", "分类清单", "Categories")).font(.headline)
-                List(Array(allCategories.enumerated()), id: \.offset, selection: Binding<Int?>(
-                    get: { store.selectedSnippetIndex },
-                    set: { v in
-                        guard let v else { return }
-                        store.deferViewAction { st in
-                            guard v != st.selectedSnippetIndex else { return }
-                            st.selectedSnippetIndex = v
-                            st.selectedSnippetItemIdx = nil
-                        }
-                    }
-                )) { idx, cat in
-                    HStack {
-                        Text(cat.name)
-                        Spacer()
-                        if cat.isBuiltIn {
-                            Text(store.t("內建", "内置", "Built-in")).font(.caption2).foregroundColor(.secondary)
-                        }
-                    }
-                    .tag(idx)
+        VStack(alignment: .leading, spacing: 10) {
+            if store.lexiconUnavailable {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.orange)
+                    Text(store.t(
+                        "找不到系統詞庫（KeyKeyLexicon.klm），因此未能載入內建符號分類；您仍可照常建立與編輯下方的自訂分類。",
+                        "找不到系统词库（KeyKeyLexicon.klm），因此未能加载内置符号分类；您仍可照常创建与编辑下方的自定义分类。",
+                        "System lexicon (KeyKeyLexicon.klm) was not found, so built-in symbol categories are unavailable. You can still create and edit custom categories below."
+                    ))
+                    .font(.caption)
+                    .foregroundColor(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .listStyle(.bordered)
-
-                HStack {
-                    TextField(store.t("新增自訂分類...", "新增自定义分类...", "New category..."), text: store.textFieldBinding(\.newSnippetCategoryName, marksDirty: false))
-                    Button("+") {
-                        let name = store.newSnippetCategoryName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !name.isEmpty else { return }
-                        store.userCannedCategories.append(KeyKeyCannedCategory(name: name, isButtonList: false, items: [], isBuiltIn: false))
-                        store.selectedSnippetIndex = store.userCannedCategories.count - 1
-                        store.newSnippetCategoryName = ""
-                        store.markDirty()
-                    }
-                    Button("-") {
-                        guard let cat = activeCategory, !cat.isBuiltIn, store.selectedSnippetIndex < store.userCannedCategories.count else { return }
-                        store.userCannedCategories.remove(at: store.selectedSnippetIndex)
-                        store.selectedSnippetIndex = max(0, store.selectedSnippetIndex - 1)
-                        store.markDirty()
-                    }
-                    .disabled(activeCategory?.isBuiltIn ?? true)
-                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.10))
+                .cornerRadius(6)
             }
-            .frame(width: 230)
 
-            VStack(alignment: .leading, spacing: 8) {
-                if let cat = activeCategory {
-                    HStack {
-                        Text(cat.name).font(.headline)
-                        Spacer()
-                        Toggle(store.t("符號按鈕格線顯示", "符号按钮网格显示", "Symbol Button Grid"), isOn: Binding(
-                            get: { cat.isButtonList },
-                            set: { val in
-                                guard !cat.isBuiltIn else { return }
-                                let idx = store.selectedSnippetIndex
-                                store.deferViewAction { st in
-                                    guard idx < st.userCannedCategories.count,
-                                          st.userCannedCategories[idx].isButtonList != val else { return }
-                                    st.userCannedCategories[idx].isButtonList = val
-                                    st.markDirty()
-                                }
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(store.t("分類清單", "分类清单", "Categories")).font(.headline)
+                    List(Array(allCategories.enumerated()), id: \.offset, selection: Binding<Int?>(
+                        get: { store.selectedSnippetIndex },
+                        set: { v in
+                            guard let v else { return }
+                            store.deferViewAction { st in
+                                guard v != st.selectedSnippetIndex else { return }
+                                st.selectedSnippetIndex = v
+                                st.selectedSnippetItemIdx = nil
                             }
-                        ))
-                        .disabled(cat.isBuiltIn)
-                    }
-
-                    List(Array(cat.items.enumerated()), id: \.offset, selection: store.deferredBinding(\.selectedSnippetItemIdx, marksDirty: false)) { idx, item in
-                        Text(item).tag(idx)
+                        }
+                    )) { idx, cat in
+                        HStack {
+                            Text(cat.name)
+                            Spacer()
+                            if cat.isBuiltIn {
+                                Text(store.t("內建", "内置", "Built-in")).font(.caption2).foregroundColor(.secondary)
+                            }
+                        }
+                        .tag(idx)
                     }
                     .listStyle(.bordered)
 
-                    if !cat.isBuiltIn {
-                        HStack {
-                            TextField(store.t("新增符號或罐頭訊息...", "新增符号或罐头讯息...", "New symbol or snippet..."), text: store.textFieldBinding(\.newSnippetItemText, marksDirty: false))
-                            Button(store.t("加入", "加入", "Add")) {
-                                let txt = store.newSnippetItemText.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !txt.isEmpty, store.selectedSnippetIndex < store.userCannedCategories.count else { return }
-                                store.userCannedCategories[store.selectedSnippetIndex].items.append(txt)
-                                store.newSnippetItemText = ""
-                                store.markDirty()
-                            }
-                            Button(store.t("刪除", "删除", "Delete")) {
-                                guard let idx = store.selectedSnippetItemIdx, store.selectedSnippetIndex < store.userCannedCategories.count,
-                                      idx < store.userCannedCategories[store.selectedSnippetIndex].items.count else { return }
-                                store.userCannedCategories[store.selectedSnippetIndex].items.remove(at: idx)
-                                store.selectedSnippetItemIdx = nil
-                                store.markDirty()
-                            }
-                            .disabled(store.selectedSnippetItemIdx == nil)
-                            Button("↑") {
-                                guard let idx = store.selectedSnippetItemIdx, idx > 0, store.selectedSnippetIndex < store.userCannedCategories.count else { return }
-                                store.userCannedCategories[store.selectedSnippetIndex].items.swapAt(idx, idx - 1)
-                                store.selectedSnippetItemIdx = idx - 1
-                                store.markDirty()
-                            }
-                            .disabled((store.selectedSnippetItemIdx ?? 0) <= 0)
-                            Button("↓") {
-                                guard let idx = store.selectedSnippetItemIdx, store.selectedSnippetIndex < store.userCannedCategories.count,
-                                      idx + 1 < store.userCannedCategories[store.selectedSnippetIndex].items.count else { return }
-                                store.userCannedCategories[store.selectedSnippetIndex].items.swapAt(idx, idx + 1)
-                                store.selectedSnippetItemIdx = idx + 1
-                                store.markDirty()
-                            }
-                            .disabled(store.selectedSnippetItemIdx == nil || (store.selectedSnippetItemIdx! + 1 >= cat.items.count))
+                    HStack {
+                        TextField(store.t("新增自訂分類...", "新增自定义分类...", "New category..."), text: store.textFieldBinding(\.newSnippetCategoryName, marksDirty: false))
+                        Button("+") {
+                            let name = store.newSnippetCategoryName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !name.isEmpty else { return }
+                            store.userCannedCategories.append(KeyKeyCannedCategory(name: name, isButtonList: false, items: [], isBuiltIn: false))
+                            store.selectedSnippetIndex = store.userCannedCategories.count - 1
+                            store.newSnippetCategoryName = ""
+                            store.markDirty()
                         }
+                        Button("-") {
+                            guard let cat = activeCategory, !cat.isBuiltIn, store.selectedSnippetIndex < store.userCannedCategories.count else { return }
+                            store.userCannedCategories.remove(at: store.selectedSnippetIndex)
+                            store.selectedSnippetIndex = max(0, store.selectedSnippetIndex - 1)
+                            store.markDirty()
+                        }
+                        .disabled(activeCategory?.isBuiltIn ?? true)
+                    }
+                }
+                .frame(width: 230)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    if let cat = activeCategory {
+                        HStack {
+                            Text(cat.name).font(.headline)
+                            Spacer()
+                            Toggle(store.t("符號按鈕格線顯示", "符号按钮网格显示", "Symbol Button Grid"), isOn: Binding(
+                                get: { cat.isButtonList },
+                                set: { val in
+                                    guard !cat.isBuiltIn else { return }
+                                    let idx = store.selectedSnippetIndex
+                                    store.deferViewAction { st in
+                                        guard idx < st.userCannedCategories.count,
+                                              st.userCannedCategories[idx].isButtonList != val else { return }
+                                        st.userCannedCategories[idx].isButtonList = val
+                                        st.markDirty()
+                                    }
+                                }
+                            ))
+                            .disabled(cat.isBuiltIn)
+                        }
+
+                        if cat.isBuiltIn {
+                            HStack(spacing: 6) {
+                                Image(systemName: "lock.fill")
+                                    .foregroundColor(.secondary)
+                                Text(store.t(
+                                    "此為內建符號分類（唯讀）。如需新增常用語句或自訂符號，請在左側下方輸入名稱並按「+」建立自訂分類。",
+                                    "此为内置符号分类（只读）。如需新增常用语句或自定义符号，请在左侧下方输入名称并按“+”创建自定义分类。",
+                                    "Built-in category (read-only). To add your own snippets or symbols, type a name on the bottom-left and click '+' to create a custom category."
+                                ))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(nsColor: .controlBackgroundColor))
+                            .cornerRadius(6)
+                        }
+
+                        List(Array(cat.items.enumerated()), id: \.offset, selection: store.deferredBinding(\.selectedSnippetItemIdx, marksDirty: false)) { idx, item in
+                            Text(item).tag(idx)
+                        }
+                        .listStyle(.bordered)
+
+                        if !cat.isBuiltIn {
+                            HStack {
+                                TextField(store.t("新增符號或罐頭訊息...", "新增符号或罐头讯息...", "New symbol or snippet..."), text: store.textFieldBinding(\.newSnippetItemText, marksDirty: false))
+                                Button(store.t("加入", "加入", "Add")) {
+                                    let txt = store.newSnippetItemText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !txt.isEmpty, store.selectedSnippetIndex < store.userCannedCategories.count else { return }
+                                    store.userCannedCategories[store.selectedSnippetIndex].items.append(txt)
+                                    store.newSnippetItemText = ""
+                                    store.markDirty()
+                                }
+                                Button(store.t("刪除", "删除", "Delete")) {
+                                    guard let idx = store.selectedSnippetItemIdx, store.selectedSnippetIndex < store.userCannedCategories.count,
+                                          idx < store.userCannedCategories[store.selectedSnippetIndex].items.count else { return }
+                                    store.userCannedCategories[store.selectedSnippetIndex].items.remove(at: idx)
+                                    store.selectedSnippetItemIdx = nil
+                                    store.markDirty()
+                                }
+                                .disabled(store.selectedSnippetItemIdx == nil)
+                                Button("↑") {
+                                    guard let idx = store.selectedSnippetItemIdx, idx > 0, store.selectedSnippetIndex < store.userCannedCategories.count else { return }
+                                    store.userCannedCategories[store.selectedSnippetIndex].items.swapAt(idx, idx - 1)
+                                    store.selectedSnippetItemIdx = idx - 1
+                                    store.markDirty()
+                                }
+                                .disabled((store.selectedSnippetItemIdx ?? 0) <= 0)
+                                Button("↓") {
+                                    guard let idx = store.selectedSnippetItemIdx, store.selectedSnippetIndex < store.userCannedCategories.count,
+                                          idx + 1 < store.userCannedCategories[store.selectedSnippetIndex].items.count else { return }
+                                    store.userCannedCategories[store.selectedSnippetIndex].items.swapAt(idx, idx + 1)
+                                    store.selectedSnippetItemIdx = idx + 1
+                                    store.markDirty()
+                                }
+                                .disabled(store.selectedSnippetItemIdx == nil || (store.selectedSnippetItemIdx! + 1 >= cat.items.count))
+                            }
+                        }
+                    } else {
+                        Text(store.t(
+                            "尚無可顯示的分類。請於左側下方輸入名稱並按「+」建立您的第一個常用文字分類。",
+                            "尚无显示的分类。请于左侧下方输入名称并按“+”创建您的第一个常用文字分类。",
+                            "No categories available yet. Type a name on the bottom-left and click '+' to create your first custom snippet category."
+                        ))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        Spacer()
                     }
                 }
             }
@@ -528,7 +590,7 @@ struct SnippetsTabView: View {
     }
 }
 
-// MARK: - Tab 9: About, Third-Party Notices & Manual SHA-256-Verified Updates
+// MARK: - Tab 8: About, Third-Party Notices & Manual SHA-256-Verified Updates
 
 struct AboutTabView: View {
     @ObservedObject var store: PreferencesStore
@@ -632,14 +694,15 @@ struct AboutTabView: View {
                         }
                     }
                     .padding(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 GroupBox(store.t("開源授權與第三方語料鳴謝 (MIT License)", "开源授权与第三方语料鸣谢 (MIT License)", "Open-Source License & Third-Party Corpus Notices")) {
                     HStack {
                         Text(store.t(
-                            "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、OpenCC、Unicode Unihan、NewYale、混合輸入英譯詞庫及鬆馳耶魯 (RelaxHK，Keith Li 基於耶魯個人修訂的 .cin) 授權聲明。",
-                            "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、OpenCC、Unicode Unihan、NewYale、混合输入英译词库及松驰耶鲁 (RelaxHK，Keith Li 基于耶鲁个人修订的 .cin) 授权声明。",
-                            "Includes mandatory attributions for OpenVanilla, McBopomofo, OpenFormosa, YuetYam, Rime Cantonese, OpenCC, Unicode Unihan, NewYale, built-in Mixed English translation lexicon, and RelaxHK (Keith Li's personal Yale-derived Cantonese .cin)."
+                            "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、HKCanCor、CTCPC、OpenCC、Unicode Unihan、CLDR 49.1、Open Multilingual Wordnet (WordNet 3.0 / CWN / COW)、NewYale 及鬆馳耶魯 (RelaxHK) 共 13 個開源語料授權聲明。",
+                            "包含 OpenVanilla、McBopomofo、OpenFormosa、YuetYam、Rime Cantonese、HKCanCor、CTCPC、OpenCC、Unicode Unihan、CLDR 49.1、Open Multilingual Wordnet (WordNet 3.0 / CWN / COW)、NewYale 及松驰耶鲁 (RelaxHK) 共 13 个开源语料授权声明。",
+                            "Includes mandatory attributions across 13 permissive open-source datasets: OpenVanilla, McBopomofo, OpenFormosa, YuetYam, Rime Cantonese, HKCanCor, CTCPC, OpenCC, Unicode Unihan, CLDR 49.1, Open Multilingual Wordnet (WordNet 3.0 / CWN / COW), NewYale, and RelaxHK."
                         ))
                         .font(.caption)
                         .foregroundColor(.secondary)

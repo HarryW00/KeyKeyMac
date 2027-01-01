@@ -157,9 +157,9 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
     let runtime = KeyKeyRuntime(dataDir: dataDir, userDir: tempUser, localeOverride: "zh_HK")
     expect(runtime.isInitialized, "S2: KeyKeyRuntime initialized (\(runtime.lastError))")
     expect(runtime.isMemoryMappedLexiconActive, "S2: Zero-copy POSIX mmap active for KeyKeyLexicon.klm")
-    expect(["1.0.36-win11-2026", "1.0.38-win11-2026", "1.1.0-win11-2026", "1.1.1-win11-2026", "1.1.2-win11-2026", "1.1.3-win11-2026"].contains(runtime.databaseVersion), "S2: Lexicon version in {1.0.36-win11-2026, 1.0.38-win11-2026, 1.1.0-win11-2026, 1.1.1-win11-2026, 1.1.2-win11-2026, 1.1.3-win11-2026} (got '\(runtime.databaseVersion)')")
+    expect(["1.0.36-win11-2026", "1.0.38-win11-2026", "1.1.0-win11-2026", "1.1.1-win11-2026", "1.1.2-win11-2026", "1.1.3-win11-2026", "1.2.1-win11-2026"].contains(runtime.databaseVersion), "S2: Lexicon version == 1.2.1-win11-2026 (got '\(runtime.databaseVersion)')")
     expect(runtime.unigramCount >= 500_000, "S2: Unigram count >= 500,000 (actual: \(runtime.unigramCount))")
-    expect(runtime.bigramCount >= 20_000, "S2: Bigram count >= 20,000 (actual: \(runtime.bigramCount))")
+    expect(runtime.bigramCount >= 30_000, "S2: Bigram count >= 30,000 (actual: \(runtime.bigramCount))")
     expect(!KeyKeyRuntime.sqliteRuntimeVersion().isEmpty, "S2: macOS inbox libsqlite3 version: \(KeyKeyRuntime.sqliteRuntimeVersion())")
 
     // 3. Safe 1st-time shortcut defaults (v1.0.15) & Jyutping ALWAYS LAST
@@ -207,15 +207,15 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
         expect(idxSim3 >= 0 && idxCj3 >= 0 && idxSim5 >= 0 && idxCj5 >= 0
                && idxSim3 < idxSim5 && idxCj3 < idxCj5
                && builtInGenIds == [
-                   "Generic-Relaxhk-cin",
                    "Generic-NewYale-cin",
+                   "Generic-Relaxhk-cin",
                    "Generic-simplex-cin",
                    "Generic-cj-cin",
                    "Generic-simplex5-hk-cin",
                    "Generic-cj5-hk-cin",
                    "Generic-stroke5-cin"
                ],
-               "S3: v1.0.27 availableInputMethods and builtInGenericModules promote Quick 3 / Cangjie 3 ahead of Quick 5 / Cangjie 5 (avail=\(availIds))")
+               "S3: v1.2.1 availableInputMethods and builtInGenericModules order NewYale before RelaxHK and Quick 3 / Cangjie 3 ahead of Quick 5 / Cangjie 5 (avail=\(availIds))")
 
         expect(KeyKeyLocalization.cantoneseInitialAbbrevLabel(lang: "zh-HK") == "首字母簡拼（如 mgs → 唔該晒、tst → 尖沙咀、dlc → 凍檸茶）"
                && KeyKeyLocalization.cantoneseInitialAbbrevLabel(lang: "en") == "Initial abbreviations (e.g. mgs → 唔該晒, tst → 尖沙咀, dlc → 凍檸茶)"
@@ -313,8 +313,12 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
         let (_, res) = typeAsciiOV(session, "neihhou")
         expect(res.composingText == "你好", "S4: SmartCantonese 'neihhou' composes '你好' (got '\(res.composingText)')")
         expect(res.candidateVisible && !res.candidateHeader.isEmpty, "S4: SmartCantonese displays formatted_preedit() in candidateHeader ('\(res.candidateHeader)')")
-        let committed = session.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
-        expect(committed.committedText == "你好", "S4: SmartCantonese default Space commits #1 '你好' (got '\(committed.committedText)')")
+        let paged = session.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+        expect(paged.committedText.isEmpty && paged.currentPage == 1, "S4: SmartCantonese v1.2.0+ default Space advances multi-page list to page 2 (commit='\(paged.committedText)', page=\(paged.currentPage))")
+        session.clearComposition()
+        _ = typeAsciiOV(session, "neihhou")
+        let committed = session.handleOVKey(keyCode: UInt32(KK_KEY_RETURN), modifiers: 0)
+        expect(committed.committedText == "你好", "S4: SmartCantonese Return commits '你好' (got '\(committed.committedText)')")
 
         // Under default NewYale, `mo` (/mou/) must never hijack to '唔我', and `moh` (/mo/) surfaces '麼' on Page 1
         let (_, moRes) = typeAsciiOV(session, "mo")
@@ -339,20 +343,29 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
         try? KeyKeyPlistStore.saveAtomic(path: cantoPlist, doc: cDoc)
         runtime.checkConfigStampsNow(signaled: true)
 
-        // v1.0.17 (a): Experimental phonological initial abbreviations (`EnablePhonologicalAbbreviations`)
-        // Default OFF (and legacy `EnableInitialAbbreviations = true` ignored): "jhy" must NOT return "張學友".
+        // v1.2.1: SmartCantonese phonological initial abbreviations (`EnablePhonologicalAbbreviations`)
+        // default ON when absent; explicit `false` disables them and legacy `EnableInitialAbbreviations = true` is ignored.
+        let (_, jhyDefaultOn) = typeAsciiOV(session, "jhy")
+        expect(jhyDefaultOn.composingText == "張學友" && jhyDefaultOn.candidates.first == "張學友",
+               "S4: v1.2.1 default SmartCantonese (EnablePhonologicalAbbreviations absent -> true) decodes 'jhy' -> '張學友' (got '\(jhyDefaultOn.composingText)')")
+        _ = session.handleOVKey(keyCode: UInt32(KK_KEY_ESC), modifiers: 0)
+
+        cDoc.setBool("EnablePhonologicalAbbreviations", false)
+        cDoc.setBool("EnableMixedPhonologicalAbbreviations", false)
+        try? KeyKeyPlistStore.saveAtomic(path: cantoPlist, doc: cDoc)
+        runtime.checkConfigStampsNow(signaled: true)
         let (_, jhyOff) = typeAsciiOV(session, "jhy")
         expect(jhyOff.composingText != "張學友" && !jhyOff.allCandidates.contains("張學友"),
-               "S4: Default SmartCantonese (NewYale, EnablePhonologicalAbbreviations=false) does NOT decode 'jhy' -> '張學友' (got '\(jhyOff.composingText)')")
+               "S4: Explicit EnablePhonologicalAbbreviations=false disables 'jhy' -> '張學友' (got '\(jhyOff.composingText)')")
         _ = session.handleOVKey(keyCode: UInt32(KK_KEY_ESC), modifiers: 0)
 
         cDoc.setBool("EnableInitialAbbreviations", true)
-        cDoc.removeKey("EnablePhonologicalAbbreviations")
+        cDoc.setBool("EnablePhonologicalAbbreviations", false)
         try? KeyKeyPlistStore.saveAtomic(path: cantoPlist, doc: cDoc)
         runtime.checkConfigStampsNow(signaled: true)
         let (_, jhyLegacy) = typeAsciiOV(session, "jhy")
         expect(jhyLegacy.composingText != "張學友" && !jhyLegacy.allCandidates.contains("張學友"),
-               "S4: Legacy EnableInitialAbbreviations=true is ignored; 'jhy' stays OFF until EnablePhonologicalAbbreviations=true")
+               "S4: Legacy EnableInitialAbbreviations=true is ignored when EnablePhonologicalAbbreviations=false")
         _ = session.handleOVKey(keyCode: UInt32(KK_KEY_ESC), modifiers: 0)
 
         // Opt-in (`EnablePhonologicalAbbreviations = true`, legacy key removed)
@@ -1795,10 +1808,10 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             if let plistData = try? Data(contentsOf: plistURL),
                let plistObj = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] {
                 expect((plistObj["CFBundleDevelopmentRegion"] as? String) == "en", "S12: KeyKey.app Info.plist sets CFBundleDevelopmentRegion = en (OpenVanilla 1.8.7)")
-                expect((plistObj["CFBundleShortVersionString"] as? String) == "1.1.4", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.1.4")
+                expect((plistObj["CFBundleShortVersionString"] as? String) == "1.2.1", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.2.1")
                 expect((plistObj["CFBundleSignature"] as? String) == "KEYK", "S12: KeyKey.app Info.plist sets CFBundleSignature = KEYK")
-                expect((plistObj["CFBundleVersion"] as? String) == "1.1.4", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.1.4")
-                expect(KeyKeyLocalization.appVersion == "1.1.4" && KeyKeyUpdateChecker.compareSemVer("1.1.3", "1.1.4") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == 1.1.4 and 3-part SemVer compares 1.1.3 < 1.1.4")
+                expect((plistObj["CFBundleVersion"] as? String) == "1.2.1", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.2.1")
+                expect(KeyKeyLocalization.appVersion == "1.2.1" && KeyKeyUpdateChecker.compareSemVer("1.1.4", "1.2.1") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == 1.2.1 and 3-part SemVer compares 1.1.4 < 1.2.1")
                 expect((plistObj["InputMethodConnectionName"] as? String) == "KeyKey_1_Connection", "S12: KeyKey.app Info.plist keeps InputMethodConnectionName for macOS 13-15 legacy IMKServer compatibility")
                 expect((plistObj["LSApplicationCategoryType"] as? String) == "public.app-category.utilities", "S12: KeyKey.app Info.plist sets LSApplicationCategoryType")
                 expect((plistObj["LSHasLocalizedDisplayName"] as? Bool) == true, "S12: KeyKey.app Info.plist sets LSHasLocalizedDisplayName = true")
@@ -2232,15 +2245,16 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                && prefsStoreSrc.contains("KeyKeyLocalization.defaultPhraseReadingMode")
                && prefsStoreSrc.contains("isRetiredCantoneseAbbrevReading"),
                "S12: PreferencesStore binds EnablePhonologicalAbbreviations + EnableMixedPhonologicalAbbreviations, removes legacy EnableInitialAbbreviations on save, defaults phrase mode from PrimaryInputMethod, and rejects 粵簡:/ca:")
-        expect(prefsStoreSrc.contains("cjCharSet")
-               && prefsStoreSrc.contains("simplexCharSet")
+        expect(prefsStoreSrc.contains("genCharSet")
+               && prefsStoreSrc.contains("tableModuleRows")
+               && prefsStoreSrc.contains("resetSettingsToDefaultsInMemory")
                && !prefsStoreSrc.contains("cjAllowNonBig5")
                && !prefsStoreSrc.contains("simplexAllowNonBig5")
                && prefsStoreSrc.contains("generalDoc.hasKey(\"CandidateWindowBackgroundColor\")")
                && prefsStoreSrc.contains("generalDoc.hasKey(\"CandidateWindowTextColor\")")
                && prefsStoreSrc.contains("generalDoc.removeKey(\"BackgroundColor\")")
                && prefsStoreSrc.contains("generalDoc.removeKey(\"TextColor\")"),
-               "S12: v1.0.19 PreferencesStore wires 3-option cjCharSet/simplexCharSet, hasKey-gated legacy BackgroundColor/TextColor fallback, and retires legacy color keys on save")
+               "S12: v1.2.1 PreferencesStore wires unified genCharSet/tableModuleRows/resetSettingsToDefaultsInMemory, hasKey-gated legacy BackgroundColor/TextColor fallback, and retires legacy color keys on save")
         expect(prefsCoreSrc.contains("store.reverseLookupOptions()")
                && prefsCoreSrc.contains("KeyKeyLocalization.cantoneseInitialAbbrevLabel")
                && prefsCoreSrc.contains("KeyKeyLocalization.reverseLookupOneKeyHelperNote")
@@ -2303,7 +2317,9 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     && s.contains("9. WHATWG Encoding Standard")
                     && s.contains("10. Spoken Hong Kong Cantonese Corpora")
                     && s.contains("11. Unicode Character Database")
-                    && s.contains("12. Explicitly Excluded")
+                    && s.contains("12. Open Multilingual Wordnet")
+                    && s.contains("13. Unicode CLDR")
+                    && s.contains("14. Explicitly Excluded")
                     && !s.contains("## ")
                     && !s.contains("**")
                     && !s.contains("```")
@@ -3598,12 +3614,15 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     return last
                 }
 
-                // (2) Orthodox Pinyin Core & Strict ü -> v / No 簡拼
+                // (2) Orthodox Pinyin Core & Strict ü -> v / No 簡拼 (v1.2.0+: Space pages multi-page list, '1' commits #1)
                 s34.clearComposition()
                 _ = typePy("wo")
-                let woCommit = s34.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
-                expect(woCommit.committedText == "我",
-                       "S13n(2): HanyuPinyin 'wo' + Space -> '我' (got '\(woCommit.committedText)')")
+                let woSpacePage = s34.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+                s34.clearComposition()
+                _ = typePy("wo")
+                let woCommit = s34.handleOVKey(keyCode: UInt32(UInt8(ascii: "1")), modifiers: 0)
+                expect(woSpacePage.committedText.isEmpty && woSpacePage.currentPage == 1 && woCommit.committedText == "我",
+                       "S13n(2): HanyuPinyin 'wo' + Space pages to page 2 (p=\(woSpacePage.currentPage)) and '1' commits '我' (got '\(woCommit.committedText)')")
 
                 s34.clearComposition()
                 let pinSnap = typePy("pin")
@@ -3714,7 +3733,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
 
                 s34.clearComposition()
                 _ = typePy("heunggong")
-                let hkRev = s34.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+                let hkRev = s34.handleOVKey(keyCode: UInt32(KK_KEY_RETURN), modifiers: 0)
                 expect(hkRev.committedText == "香港" && hkRev.toolTipText.contains("xiāng · gǎng"),
                        "S13n(5): ReverseLookup-Mandarin-bpmf-cin-HanyuPinyin emits 'xiāng · gǎng' with Tone 1 preserved (commit='\(hkRev.committedText)', tip='\(hkRev.toolTipText)')")
 
@@ -3784,9 +3803,9 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 rt36.checkConfigStampsNow(signaled: true)
                 let avail36ZhHK = rt36.availableInputMethods()
                 let availIds36 = avail36ZhHK.map { $0.identifier }
-                let idxCj5 = availIds36.firstIndex(of: "Generic-cj5-hk-cin") ?? -1
+                let idxNewYale = availIds36.firstIndex(of: "Generic-NewYale-cin") ?? -1
                 let idxMix = availIds36.firstIndex(of: "BlendedMixed") ?? -1
-                let idxSt5_36 = availIds36.firstIndex(of: "Generic-stroke5-cin") ?? -1
+                let idxRelax36 = availIds36.firstIndex(of: "Generic-Relaxhk-cin") ?? -1
                 let mixZhHK = avail36ZhHK.first(where: { $0.identifier == "BlendedMixed" })?.localizedName ?? ""
 
                 g36.setString("UiLanguage", "zh-CN")
@@ -3823,12 +3842,12 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 expect(rt36.primaryInputMethod() == "SmartCantonese"
                        && availIds36 == KeyKeyCinHelper.builtInOrderedModuleIds
                        && availIds36.count == 12
-                       && idxCj5 >= 0 && idxMix == idxCj5 + 1 && idxSt5_36 == idxMix + 1
+                       && idxMix == 1 && idxNewYale == 2 && idxRelax36 == 3
                        && mixZhHK == "混合輸入（倉頡＋粵語＋英譯）"
                        && mixZhCN == "混合输入（仓颉＋粤语＋英译）"
                        && mixEn == "Mixed (Cangjie + Cantonese + EN)"
                        && badgeMix == "混" && badgeMixNameOnly == "混" && fbMixBadge == "混",
-                       "S13o(1): 12 built-in IMs match KeyKeyCinHelper.builtInOrderedModuleIds with BlendedMixed (badge 混) right after Cangjie 5 and ahead of 5-Stroke (ids=\(availIds36), names=[\(mixZhHK),\(mixZhCN),\(mixEn)], badge=\(fbMixBadge))")
+                       "S13o(1): 12 built-in IMs match KeyKeyCinHelper.builtInOrderedModuleIds (#1 SmartCantonese -> #2 BlendedMixed [badge 混] -> #3 NewYale -> #4 RelaxHK; ids=\(availIds36), names=[\(mixZhHK),\(mixZhCN),\(mixEn)], badge=\(fbMixBadge))")
 
                 // (2) BlendedMixed decoding (tlw, dllm, but, sometimes, forget, bread, lift, meeting + Return, CangjieGeneration=5, wildcard zero-match closure)
                 expect(rt36.setPrimaryInputMethod("BlendedMixed"), "S13o(2): Switch to BlendedMixed")
@@ -4221,12 +4240,12 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                        && macPeriodAfterReset.committedText == "。",
                        "S13q(6): BlendedMixed idle post-digit ':'/'.' pass through half-width (12:30, 3.14), and idle Space or resetPassThroughContext() restores full-width '。'")
 
-                // (7) v1.0.38: #2+ bigram boost (KLM static '香'+'gong'->'港' & SQLite user bigram keeping #1 exact CJ locked)
-                let gongBeforeHeung = typeOV38("gong")
+                // (7) v1.0.38/v1.2.1: #2+ bigram boost (KLM static '香'+'lau'->'樓' & SQLite user bigram keeping #1 locked)
+                let lauBeforeHeung = typeOV38("lau")
                 s38.clearComposition()
                 _ = typeOV38("hda")
-                let commitHeung1 = s38.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
-                let gongAfterHeung = typeOV38("gong", clear: false)
+                let commitHeung1 = s38.handleOVKey(keyCode: UInt32(UInt8(ascii: "1")), modifiers: 0)
+                let lauAfterHeung = typeOV38("lau", clear: false)
                 s38.clearComposition()
 
                 // Teach SQLite user bigram ('香', '@C:oi', '哀') via SmartCantonese 2-syllable progressive selection,
@@ -4253,17 +4272,18 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 expect(rt38.setPrimaryInputMethod("BlendedMixed"), "S13q(7): Return to BlendedMixed for user bigram verification")
                 s38.activate()
                 _ = typeOV38("hda")
-                _ = s38.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+                _ = s38.handleOVKey(keyCode: UInt32(UInt8(ascii: "1")), modifiers: 0)
                 let oiAfterUserBigram = typeOV38("oi", clear: false)
                 expect(commitHeung1.committedText == "香"
-                       && gongBeforeHeung.candidates.first == gongAfterHeung.candidates.first
-                       && gongAfterHeung.candidates.count >= 2 && gongAfterHeung.candidates[1] == "港"
-                       && gongAfterHeung.allCandidates.last == "gong"
+                       && lauBeforeHeung.candidates.first == lauAfterHeung.candidates.first
+                       && lauBeforeHeung.candidates.count >= 2 && lauBeforeHeung.candidates[1] != "樓"
+                       && lauAfterHeung.candidates.count >= 2 && lauAfterHeung.candidates[1] == "樓"
+                       && lauAfterHeung.allCandidates.last == "lau"
                        && (scCommitHeungOi.committedText.contains("哀") || !s38.isComposing)
                        && oiAfterUserBigram.candidates.first == "伐"
                        && oiAfterUserBigram.candidates.count >= 2 && oiAfterUserBigram.candidates[1] == "哀"
                        && oiAfterUserBigram.allCandidates.last == "oi",
-                       "S13q(7): BlendedMixed #2+ bigram boosts 港 to #2 after 香 (locked #1=\(gongAfterHeung.candidates.first ?? ""), cands=\(gongAfterHeung.candidates.prefix(3))) and SQLite user bigram ('香','oi','哀') lifts 哀 to #2 while locking #1='伐' (got \(oiAfterUserBigram.candidates.prefix(4)))")
+                       "S13q(7): BlendedMixed #2+ bigram boosts 樓 to #2 after 香 (locked #1=\(lauAfterHeung.candidates.first ?? ""), before=\(lauBeforeHeung.candidates.prefix(3)), after=\(lauAfterHeung.candidates.prefix(3))) and SQLite user bigram ('香','oi','哀') lifts 哀 to #2 while locking #1='伐' (got \(oiAfterUserBigram.candidates.prefix(4)))")
 
                 s38.clearComposition()
                 s38.deactivate()
@@ -5146,7 +5166,9 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     && rrrSnap.allCandidates.last == "rrr"
                 let rrrEnter = s113.handleOVKey(keyCode: UInt32(KK_KEY_RETURN), modifiers: 0)
                 _ = typeBlended113("rrr")
-                let rrrSpace = s113.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+                let rrrSpacePage = s113.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+                _ = typeBlended113("rrr")
+                let rrrPick1 = s113.handleOVKey(keyCode: UInt32(UInt8(ascii: "1")), modifiers: 0)
 
                 // 2. `rsh`: #1 叨 + 4 BIG5-HKSCS prefix completions + trailing "rsh"
                 let rshSnap = typeBlended113("rsh")
@@ -5166,7 +5188,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     && tlwSnap.allCandidates.last == "tlw"
 
                 _ = typeBlended113("hda")
-                let commitHeung113 = s113.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+                let commitHeung113 = s113.handleOVKey(keyCode: UInt32(UInt8(ascii: "1")), modifiers: 0)
                 let tlwAfterHeung = typeBlended113("tlw", clear: false)
                 let tlwBgWongIdx = tlwAfterHeung.allCandidates.firstIndex(of: "黄") ?? -1
                 let tlwBigramGuardOK = commitHeung113.committedText == "香"
@@ -5192,9 +5214,11 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 s113.deactivate()
 
                 expect(rt113.isInitialized && rrrTopAndTailOK && rrrAllPresent && rrrZoAnnOK
-                       && rrrEnter.committedText == "rrr" && rrrSpace.committedText == "品"
+                       && rrrEnter.committedText == "rrr"
+                       && rrrSpacePage.committedText.isEmpty && rrrSpacePage.currentPage == 1
+                       && rrrPick1.committedText == "品"
                        && rshOK && tlwOrderOK && tlwBigramGuardOK && butOK && abcOK,
-                       "S13u: v1.1.3 (#6) BlendedMixed Layer 3.5 cooked-KLM rrr (topTail=\(rrrTopAndTailOK), all9=\(rrrAllPresent), zoAnn=\(rrrZoAnnOK), ent='\(rrrEnter.committedText)', sp='\(rrrSpace.committedText)'), rsh=\(rshOK), tlw (order=\(tlwOrderOK), bgGuard=\(tlwBigramGuardOK)), but (ok=\(butOK), cjCount=\(butCjCount)), abc (cjCount=\(abcCjCount))")
+                       "S13u: v1.1.3/v1.2.1 BlendedMixed Layer 3.5 cooked-KLM rrr (topTail=\(rrrTopAndTailOK), all9=\(rrrAllPresent), zoAnn=\(rrrZoAnnOK), ent='\(rrrEnter.committedText)', spPage=\(rrrSpacePage.currentPage), pick1='\(rrrPick1.committedText)'), rsh=\(rshOK), tlw (order=\(tlwOrderOK), bgGuard=\(tlwBigramGuardOK)), but (ok=\(butOK), cjCount=\(butCjCount)), abc (cjCount=\(abcCjCount))")
             }
 
             // S13v: Issue #12 macOS Spaces/Desktop panel-following invariants across all 6 IME NSPanels
@@ -5525,6 +5549,156 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                        "S13w(2): v1.1.4 ShowCantonesePronunciation (offEmpty=\(offAnnsEmpty), hk='\(hkAnn)', family='\(familyAnn)', haang='\(haangAnn)', hong='\(hongAnn)', fmtOK=\(formatIntactOK), vert=\(vertDisplayedOK)[\(vertOffW)->\(vertOnW)], horiz=\(horizDisplayedOK)[\(horizOffW)->\(horizOnW)])")
             }
 
+            // 13x. v1.2.1 (v1.1.5 + v1.2.0 + v1.2.1) upstream parity:
+            //      (1) Space = NextPage absent-key defaults on SmartCantonese, BlendedMixed, HanyuPinyin
+            //          + single-page Space commit on BlendedMixed `hqi` & classic Cangjie `hqi`
+            //          + explicit `UseSpaceAsFirstCandidateSelectionKey = true` upgrade preservation
+            //      (2) Spoken HK Cantonese sentence bigrams (`我覺得`/`佢話`/`一個`/`唔知`)
+            //      (3) 9.1x `@E:` English -> HK lexicon (`gas -> 煤氣`)
+            //      (4) Canonical 12-IM order `#1..#4`, renamed NewYale label, default suppression in IMK menu,
+            //          and upgrade preservation when `PrimaryInputMethod == Generic-NewYale-cin`
+            //      (5) 3 SmartCantonese helpers default ON + explicit `false` preservation + OneKey `` `y `` isolation
+            //      (6) Collision guards (`tlw`, `ngo`, `gam`, `hqi`, `rrr`)
+            do {
+                let v121Dir = URL(fileURLWithPath: tempUser).appendingPathComponent("V121SyncTest", isDirectory: true).path
+                try? fm.createDirectory(atPath: v121Dir, withIntermediateDirectories: true)
+                let rt121 = KeyKeyRuntime(dataDir: dataDir, userDir: v121Dir, localeOverride: "zh_HK")
+                expect(rt121.isInitialized, "S13x: v1.2.1 runtime initialized")
+
+                // (1) & (4) Canonical 12-IM order, renamed NewYale trilingual labels & default suppression
+                let avail121ZhHK = rt121.availableInputMethods()
+                let ids121 = avail121ZhHK.map { $0.identifier }
+                let newYaleInfoHK = avail121ZhHK.first(where: { $0.identifier == "Generic-NewYale-cin" })
+                let orderAndSuppressOK = ids121 == KeyKeyCinHelper.builtInOrderedModuleIds
+                    && ids121.prefix(4) == ["SmartCantonese", "BlendedMixed", "Generic-NewYale-cin", "Generic-Relaxhk-cin"]
+                    && newYaleInfoHK?.localizedName == "新耶魯（單字碼表）"
+                    && (newYaleInfoHK?.suppressed == true)
+
+                let g121Path = KeyKeyPlistStore.pathForModule(userDir: v121Dir)
+                let g121 = KeyKeyPlistDocument()
+                g121.setString("UiLanguage", "zh-CN")
+                try? KeyKeyPlistStore.saveAtomic(path: g121Path, doc: g121)
+                rt121.checkConfigStampsNow(signaled: true)
+                let newYaleNameSC = rt121.availableInputMethods().first(where: { $0.identifier == "Generic-NewYale-cin" })?.localizedName ?? ""
+
+                g121.setString("UiLanguage", "en")
+                try? KeyKeyPlistStore.saveAtomic(path: g121Path, doc: g121)
+                rt121.checkConfigStampsNow(signaled: true)
+                let newYaleNameEN = rt121.availableInputMethods().first(where: { $0.identifier == "Generic-NewYale-cin" })?.localizedName ?? ""
+
+                g121.setString("UiLanguage", "zh-HK")
+                try? KeyKeyPlistStore.saveAtomic(path: g121Path, doc: g121)
+                rt121.checkConfigStampsNow(signaled: true)
+
+                // Upgrade preservation: if PrimaryInputMethod == Generic-NewYale-cin and ModulesSuppressedFromUI is absent,
+                // Generic-NewYale-cin MUST stay visible (suppressed == false).
+                let v121NyPrimaryDir = URL(fileURLWithPath: tempUser).appendingPathComponent("V121NewYalePrimaryTest", isDirectory: true).path
+                try? fm.createDirectory(atPath: v121NyPrimaryDir, withIntermediateDirectories: true)
+                let gNyP = KeyKeyPlistDocument()
+                gNyP.setString("PrimaryInputMethod", "Generic-NewYale-cin")
+                try? KeyKeyPlistStore.saveAtomic(path: KeyKeyPlistStore.pathForModule(userDir: v121NyPrimaryDir), doc: gNyP)
+                let rtNyP = KeyKeyRuntime(dataDir: dataDir, userDir: v121NyPrimaryDir, localeOverride: "zh_HK")
+                let nyKeptVisibleOnUpgrade = rtNyP.availableInputMethods()
+                    .first(where: { $0.identifier == "Generic-NewYale-cin" })?.suppressed == false
+
+                expect(orderAndSuppressOK
+                       && newYaleNameSC == "新耶鲁（单字码表）"
+                       && newYaleNameEN == "NewYale (Single-Char Table)"
+                       && nyKeptVisibleOnUpgrade,
+                       "S13x(1): Canonical #1..#4 order, trilingual NewYale labels (SC='\(newYaleNameSC)', EN='\(newYaleNameEN)'), absent-key suppression, and PrimaryInputMethod upgrade preservation pass")
+
+                let s121 = rt121.createSession()
+                s121.activate()
+                func type121(_ str: String) -> KeyKeyStepSnapshot {
+                    s121.clearComposition()
+                    var last = KeyKeyStepSnapshot()
+                    for b in str.utf8 {
+                        last = s121.handleOVKey(keyCode: UInt32(b), modifiers: 0)
+                    }
+                    return last
+                }
+
+                // (2) Spoken HK Cantonese sentence bigrams & (5) 3 SmartCantonese helpers default ON + collision guards
+                let scTargets: [(String, String)] = [
+                    ("ngogokdak", "我覺得"),
+                    ("keuiwa", "佢話"),
+                    ("yatgo", "一個"),
+                    ("mji", "唔知"),
+                    ("mgs", "唔該晒"),
+                    ("dunglc", "凍檸茶")
+                ]
+                var scMismatches: [String] = []
+                for (code, expected) in scTargets {
+                    let snap = type121(code)
+                    if snap.composingText != expected && !snap.candidates.contains(expected) {
+                        scMismatches.append("\(code): got '\(snap.composingText)' cands=\(snap.candidates.prefix(4))")
+                    }
+                }
+                let ngoGuard = type121("ngo")
+                let gamGuard = type121("gam")
+                let cantoGuardsOK = ngoGuard.composingText == "我" && (gamGuard.candidates.contains("咁") || gamGuard.candidates.contains("今") || gamGuard.candidates.contains("感"))
+                expect(scMismatches.isEmpty && cantoGuardsOK,
+                       "S13x(2): v1.2.1 spoken HK Cantonese sentences (我覺得/佢話/一個/唔知), default-ON helpers (mgs/dunglc), and ngo/gam guards pass (mismatches=\(scMismatches), ngo='\(ngoGuard.composingText)', gam=\(gamGuard.candidates.prefix(4)))")
+
+                // Explicit false preservation for SmartCantonese helpers + OneKey `y isolation
+                let scPlist121 = KeyKeyPlistStore.pathForModule(userDir: v121Dir, moduleSuffix: "SmartCantonese")
+                let scDoc121 = KeyKeyPlistDocument()
+                scDoc121.setBool("FuzzyLazySounds", false)
+                scDoc121.setBool("EnablePhonologicalAbbreviations", false)
+                scDoc121.setBool("EnableMixedPhonologicalAbbreviations", false)
+                try? KeyKeyPlistStore.saveAtomic(path: scPlist121, doc: scDoc121)
+                g121.setString("OneKeyTriggerKey", "`")
+                try? KeyKeyPlistStore.saveAtomic(path: g121Path, doc: g121)
+                rt121.checkConfigStampsNow(signaled: true)
+
+                let mgsExplicitOff = type121("mgs")
+                let dunglcExplicitOff = type121("dunglc")
+                let oneKeyYLazyOff = type121("`ylgo")
+                expect(mgsExplicitOff.composingText != "唔該晒"
+                       && dunglcExplicitOff.composingText != "凍檸茶"
+                       && !oneKeyYLazyOff.allCandidates.contains("我"),
+                       "S13x(3): Explicit false for SmartCantonese 3 helpers is preserved and OneKey `y stays isolated from fuzzy lazy sounds")
+
+                // (3) 9.1x @E: English -> HK lexicon (`gas -> 煤氣`) + Space=NextPage vs single-page commit (`hqi -> 我`) + collision guards (`tlw`, `rrr`)
+                expect(rt121.setPrimaryInputMethod("BlendedMixed"), "S13x(4): Switch to BlendedMixed")
+                s121.activate()
+                let gasSnap = type121("gas")
+                let hqiSnap = type121("hqi")
+                let hqiSpaceCommit = s121.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+                let tlwGuard = type121("tlw")
+                let rrrGuard = type121("rrr")
+                let rrrDefaultSpacePage = s121.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+
+                // Explicit UseSpaceAsFirstCandidateSelectionKey = true restores Space commits #1
+                let bmPlist121 = KeyKeyPlistStore.pathForModule(userDir: v121Dir, moduleSuffix: "BlendedMixed")
+                let bmDoc121 = KeyKeyPlistDocument()
+                bmDoc121.setBool("UseSpaceAsFirstCandidateSelectionKey", true)
+                try? KeyKeyPlistStore.saveAtomic(path: bmPlist121, doc: bmDoc121)
+                rt121.checkConfigStampsNow(signaled: true)
+                _ = type121("rrr")
+                let rrrExplicitSpaceCommit = s121.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+
+                expect(gasSnap.allCandidates.contains("煤氣")
+                       && hqiSnap.candidates.first == "我"
+                       && hqiSpaceCommit.committedText == "我"
+                       && tlwGuard.candidates.first == "苖" && tlwGuard.allCandidates.contains("銅鑼灣")
+                       && rrrGuard.candidates.first == "品"
+                       && rrrDefaultSpacePage.committedText.isEmpty && rrrDefaultSpacePage.currentPage == 1
+                       && rrrExplicitSpaceCommit.committedText == "品",
+                       "S13x(4): v1.2.1 BlendedMixed @E:gas->煤氣 (\(gasSnap.allCandidates.prefix(6))), single-page hqi+Space->我 ('\(hqiSpaceCommit.committedText)'), multi-page rrr+Space pages by default (p=\(rrrDefaultSpacePage.currentPage)) and commits 品 when explicit true ('\(rrrExplicitSpaceCommit.committedText)')")
+
+                // Classic Cangjie 3 single-page `hqi` + Space commits '我' cleanly
+                expect(rt121.setPrimaryInputMethod("Generic-cj-cin"), "S13x(5): Switch to Generic-cj-cin")
+                s121.activate()
+                _ = type121("hqi")
+                let cjHqiSpace = s121.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+                expect(cjHqiSpace.committedText == "我",
+                       "S13x(5): Classic Cangjie 3 'hqi' + Space still commits '我' directly (got '\(cjHqiSpace.committedText)')")
+
+                s121.clearComposition()
+                s121.deactivate()
+            }
+
             // Restore test config
             gDocS13.setArray("ActivatedAroundFilters", [])
             try? KeyKeyPlistStore.saveAtomic(path: genPlistS13, doc: gDocS13)
@@ -5576,33 +5750,36 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             hosting.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
 
-            // Switch across all 9 tabs without marking clean preferences dirty
+            // Switch across all 8 Don Norman tabs without marking clean preferences dirty
+            expect(PreferencesTab.allCases.count == 8, "S14: PreferencesTab exposes exactly 8 Don Norman tabs (got \(PreferencesTab.allCases.count))")
             for tab in PreferencesTab.allCases {
                 prefsStore.selectTab(tab)
                 hosting.layoutSubtreeIfNeeded()
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
             }
-            expect(!prefsStore.isDirty, "S14: Switching across all 9 Preferences tabs keeps isDirty=false")
+            expect(!prefsStore.isDirty, "S14: Switching across all 8 Preferences tabs keeps isDirty=false")
 
-            // Issue #3 / v1.0.27: Exercise Cangjie 3 <-> 5 segmented switches (3x) & popup picker
-            prefsStore.selectTab(.cangjie)
+            // Issue #3 / v1.2.1: Exercise 3-engine Phonetic segmented switcher (3x) without dirtying
+            prefsStore.selectTab(.phonetic)
             hosting.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
             var segClicks = 0
-            for _ in 0..<3 {
+            for idx in [1, 2, 0] {
                 if let seg = findFirstControl(NSSegmentedControl.self, in: hosting) {
-                    seg.selectedSegment = (seg.selectedSegment == 0 ? 1 : 0)
+                    seg.selectedSegment = idx
                     _ = seg.sendAction(seg.action, to: seg.target)
                     segClicks += 1
                 }
                 hosting.layoutSubtreeIfNeeded()
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
             }
-            expect(segClicks == 3 && prefsStore.cjGeneration == 5 && !prefsStore.isDirty,
-                   "S14: Cangjie segmented generation picker switches 3->5->3->5 cleanly via deferred binding (clicks=\(segClicks), gen=\(prefsStore.cjGeneration), dirty=\(prefsStore.isDirty))")
+            expect(segClicks == 3 && prefsStore.phoneticSubView == "HanyuPinyin" && !prefsStore.isDirty,
+                   "S14: Phonetic 3-engine segmented picker switches cleanly via deferred binding without dirtying (clicks=\(segClicks), subView=\(prefsStore.phoneticSubView), dirty=\(prefsStore.isDirty))")
 
             // Exercise deferredBinding & textFieldBinding directly while PreferencesRootView is mounted
-            let punctBinding = prefsStore.deferredBinding(\.cjPunctStyle)
+            prefsStore.selectTab(.mixedTables)
+            prefsStore.selectTableModule("Generic-cj-cin")
+            let punctBinding = prefsStore.deferredBinding(\.genPunctStyle)
             punctBinding.wrappedValue = "Punctuations-cj-halfwidth-cin"
             let matchOneBinding = prefsStore.textFieldBinding(\.genMatchOne, transform: { String($0.prefix(1)) })
             matchOneBinding.wrappedValue = "!extra"
@@ -5616,25 +5793,25 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
             expect(syncTruncated
                    && prefsStore.genMatchOne == "!"
-                   && prefsStore.cjPunctStyle == "Punctuations-cj-halfwidth-cin"
+                   && prefsStore.genPunctStyle == "Punctuations-cj-halfwidth-cin"
                    && prefsStore.primaryInputMethod == "SmartMandarin"
                    && prefsStore.phraseReadingMode == "bpmf"
                    && prefsStore.isDirty,
                    "S14: deferredBinding & textFieldBinding update PreferencesStore state, truncate wildcard synchronously, run onChange, and mark dirty without view-update faults")
 
-            // Generic tab NSTableView selection switch
+            // Mixed & Tables master List selection switch
             prefsStore.loadAll()
-            prefsStore.selectTab(.generic)
+            prefsStore.selectTab(.mixedTables)
             hosting.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            if let tv = findFirstControl(NSTableView.self, in: hosting), prefsStore.genericModules.count > 1 {
+            if let tv = findFirstControl(NSTableView.self, in: hosting), prefsStore.tableModuleRows.count > 1 {
                 tv.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
                 hosting.layoutSubtreeIfNeeded()
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
             }
-            let expectedMod = prefsStore.genericModules.count > 1 ? prefsStore.genericModules[1].moduleId : prefsStore.selectedGenericId
-            expect(prefsStore.selectedGenericId == expectedMod && !prefsStore.isDirty,
-                   "S14: Generic module List selection switches cleanly without dirtying (selected=\(prefsStore.selectedGenericId), expected=\(expectedMod))")
+            let expectedMod = prefsStore.tableModuleRows.count > 1 ? prefsStore.tableModuleRows[1].id : prefsStore.selectedTableModuleId
+            expect(prefsStore.selectedTableModuleId == expectedMod && !prefsStore.isDirty,
+                   "S14: Mixed & Tables master List selection switches cleanly without dirtying (selected=\(prefsStore.selectedTableModuleId), expected=\(expectedMod))")
 
             // Appearance tab orientation segmented picker + font size stepper
             prefsStore.selectTab(.appearance)
@@ -5657,8 +5834,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             let prefsExtraSrc = (try? String(contentsOf: repoRoot.appendingPathComponent("MacOS/Preferences/PreferencesTabsExtra.swift"), encoding: .utf8)) ?? ""
             expect(PreferencesStore.candidateFontSizeRange == 11...32
                    && prefsExtraSrc.contains("in: PreferencesStore.candidateFontSizeRange")
-                   && prefsExtraSrc.contains("Apply Now"),
-                   "S14: Appearance font stepper uses canonical 11...32 pt range SSOT and Live Typing Sandbox includes Apply Now bar")
+                   && prefsMainSrc.contains("Apply Now"),
+                   "S14: Appearance font stepper uses canonical 11...32 pt range SSOT and Global Sandbox Drawer includes Apply Now bar")
 
             // Issue KeyKeyWin#29 end-to-end regression: 11...32 pt PreferencesStore -> KeyKeyRuntime -> CandidatePanel & KeyboardFormShouldFollowCursor migration
             do {
@@ -5784,22 +5961,22 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             let rapidAssoc = prefsStore.deferredBinding(\.associatedPhrase)
             rapidAssoc.wrappedValue = true
             rapidAssoc.wrappedValue = false
-            prefsStore.deferViewAction { $0.switchCangjieGeneration(to: 5) }
-            prefsStore.deferViewAction { $0.switchCangjieGeneration(to: 3) }
+            prefsStore.deferViewAction { $0.selectTableModule("Generic-cj5-hk-cin") }
+            prefsStore.deferViewAction { $0.selectTableModule("Generic-cj-cin") }
             hosting.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
-            expect(prefsStore.associatedPhrase == false && prefsStore.cjGeneration == 3,
-                   "S14: Rapid back-to-back A->B->A deferred writes preserve latest requested state (assoc=\(prefsStore.associatedPhrase), gen=\(prefsStore.cjGeneration))")
+            expect(prefsStore.associatedPhrase == false && prefsStore.selectedTableModuleId == "Generic-cj-cin",
+                   "S14: Rapid back-to-back A->B->A deferred writes preserve latest requested state (assoc=\(prefsStore.associatedPhrase), table=\(prefsStore.selectedTableModuleId))")
 
-            // v1.0.22: PreferencesStore binds independent EnableMixedPhonologicalAbbreviations (default false)
+            // v1.2.1: PreferencesStore defaults all 3 SmartCantonese helpers ON and preserves explicit false independently
             prefsStore.loadAll()
-            let defaultMixedOff = !prefsStore.cantoMixedAbbrev
-            prefsStore.deferredBinding(\.cantoMixedAbbrev).wrappedValue = true
+            let defaultHelpersOn = prefsStore.cantoFuzzyLazy && prefsStore.cantoInitialAbbrev && prefsStore.cantoMixedAbbrev
+            prefsStore.deferredBinding(\.cantoMixedAbbrev).wrappedValue = false
             prefsStore.flushPendingViewActions()
             let savedMixed = prefsStore.saveAll()
             let reloadedMixed = PreferencesStore(userDir: prefsStore.userDir, dataDir: dataDir)
-            expect(defaultMixedOff && savedMixed && reloadedMixed.cantoMixedAbbrev && !reloadedMixed.cantoInitialAbbrev,
-                   "S14: v1.0.22 EnableMixedPhonologicalAbbreviations defaults false and persists independently of EnablePhonologicalAbbreviations")
+            expect(defaultHelpersOn && savedMixed && !reloadedMixed.cantoMixedAbbrev && reloadedMixed.cantoInitialAbbrev && reloadedMixed.cantoFuzzyLazy,
+                   "S14: v1.2.1 SmartCantonese 3 helpers default true and explicit false on EnableMixedPhonologicalAbbreviations persists independently")
 
             // v1.0.25: PreferencesStore binds UseUiojklStrokeKeys strictly on Generic-stroke5-cin and mirrors AssociatedPhrase cleanly
             prefsStore.loadAll()
@@ -6015,9 +6192,9 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                        "S14: v1.0.26 immutable CustomAssociatedPhrases.txt surfaces deletion failure in saveErrorMessage and deletes cleanly once unlocked")
             }
 
-            // v1.0.27: PreferencesStore orders Quick 3 / Cangjie 3 before Quick 5 / Cangjie 5, defaults
-            //          cjGeneration == 3 (or 5 when PrimaryInputMethod is CJ5/Quick 5), defaults built-in
-            //          CJ/Quick charSet to BIG5-HKSCS, and preserves explicit "" All-Unicode across reload.
+            // v1.0.27 / v1.2.1: Unified Mixed & Tables orders Quick 3 / Cangjie 3 before Quick 5 / Cangjie 5,
+            // defaults built-in CJ/Quick charSet to BIG5-HKSCS, preserves explicit "" All-Unicode on CJ3 without
+            // clobbering CJ5 BIG5-HKSCS, and keeps SendFirstCandidateWithSpaceWithOnePageList intact.
             do {
                 let v27PrefsDir = URL(fileURLWithPath: tempUser).appendingPathComponent("PrefsV1027Test", isDirectory: true).path
                 try? fm.createDirectory(atPath: v27PrefsDir, withIntermediateDirectories: true)
@@ -6027,42 +6204,42 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 let mCj3 = modIds.firstIndex(of: "Generic-cj-cin") ?? -1
                 let mSim5 = modIds.firstIndex(of: "Generic-simplex5-hk-cin") ?? -1
                 let mCj5 = modIds.firstIndex(of: "Generic-cj5-hk-cin") ?? -1
+                st27.selectTab(.mixedTables)
+                st27.selectTableModule("Generic-cj-cin")
+                let cj3DefaultEnc = st27.genCharSet
+                st27.selectTableModule("Generic-simplex-cin")
+                let sim3DefaultEnc = st27.genCharSet
+                let sim3DefaultDyn = st27.genDynamicFreq
                 expect(mSim3 >= 0 && mCj3 >= 0 && mSim5 >= 0 && mCj5 >= 0
                        && mSim3 < mSim5 && mCj3 < mCj5
-                       && st27.cjGeneration == 3
-                       && st27.cjCharSet == "BIG5-HKSCS"
-                       && st27.simplexCharSet == "BIG5-HKSCS"
-                       && !st27.simplexDynamicFreq,
-                       "S14: v1.0.27 PreferencesStore orders Quick 3/CJ3 first and defaults to Gen 3 with BIG5-HKSCS (gen=\(st27.cjGeneration), cjEnc=\(st27.cjCharSet), simEnc=\(st27.simplexCharSet))")
+                       && cj3DefaultEnc == "BIG5-HKSCS"
+                       && sim3DefaultEnc == "BIG5-HKSCS"
+                       && !sim3DefaultDyn,
+                       "S14: v1.2.1 PreferencesStore orders Quick 3/CJ3 first with BIG5-HKSCS defaults (cjEnc=\(cj3DefaultEnc), simEnc=\(sim3DefaultEnc))")
 
-                // Explicit "" (All Unicode) on Gen 3 saves as <string></string> and reloads without clobbering,
-                // while Gen 5 remains decoupled on BIG5-HKSCS.
-                st27.selectTab(.cangjie)
-                st27.deferredBinding(\.cjCharSet).wrappedValue = ""
+                // Explicit "" (All Unicode) on CJ3 saves as <string></string> and reloads without clobbering CJ5 BIG5-HKSCS
+                st27.selectTableModule("Generic-cj-cin")
+                st27.deferredBinding(\.genCharSet).wrappedValue = ""
                 st27.flushPendingViewActions()
                 let savedAllUni = st27.saveAll()
                 let cj3Disk = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: v27PrefsDir, moduleSuffix: "Generic-cj-cin"))
                 let cj5Disk = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: v27PrefsDir, moduleSuffix: "Generic-cj5-hk-cin"))
                 let reloaded27 = PreferencesStore(userDir: v27PrefsDir, dataDir: dataDir)
+                reloaded27.selectTableModule("Generic-cj-cin")
+                let reloadedCj3Enc = reloaded27.genCharSet
+                reloaded27.selectTableModule("Generic-cj5-hk-cin")
+                let reloadedCj5Enc = reloaded27.genCharSet
                 expect(savedAllUni
                        && cj3Disk.hasKey("UseCharactersSupportedByEncoding")
                        && cj3Disk.getString("UseCharactersSupportedByEncoding", defaultValue: "BAD") == ""
+                       && cj3Disk.getBool("SendFirstCandidateWithSpaceWithOnePageList", defaultValue: false)
                        && cj5Disk.getString("UseCharactersSupportedByEncoding", defaultValue: "BAD") == "BIG5-HKSCS"
-                       && reloaded27.cjGeneration == 3
-                       && reloaded27.cjCharSet == ""
-                       && reloaded27.simplexCharSet == "BIG5-HKSCS",
-                       "S14: v1.0.27 explicit All-Unicode '' on Gen 3 round-trips across reload without clobbering Gen 5 BIG5-HKSCS")
-
-                // When PrimaryInputMethod is Generic-cj5-hk-cin, PreferencesStore opens on cjGeneration == 5
-                reloaded27.primaryInputMethod = "Generic-cj5-hk-cin"
-                _ = reloaded27.saveAll()
-                let cj5PrimaryStore = PreferencesStore(userDir: v27PrefsDir, dataDir: dataDir)
-                expect(cj5PrimaryStore.cjGeneration == 5 && cj5PrimaryStore.cjCharSet == "BIG5-HKSCS",
-                       "S14: v1.0.27 PrimaryInputMethod=Generic-cj5-hk-cin auto-selects cjGeneration=5 with BIG5-HKSCS (gen=\(cj5PrimaryStore.cjGeneration), enc=\(cj5PrimaryStore.cjCharSet))")
+                       && reloadedCj3Enc == ""
+                       && reloadedCj5Enc == "BIG5-HKSCS",
+                       "S14: v1.2.1 explicit All-Unicode '' on CJ3 round-trips losslessly without clobbering CJ5 BIG5-HKSCS or SendFirstCandidateWithSpaceWithOnePageList")
             }
 
-            // v1.0.28: Two-way ShiftKeyAlwaysCommitUppercaseCharacters mirroring across Tab 4 (Cangjie/Quick)
-            //          and Tab 5 (Generic), keeping Gen 3 decoupled from Gen 5, plus trilingual helper note/labels.
+            // v1.0.28 / v1.2.1: ShiftKeyAlwaysCommitUppercaseCharacters decouples CJ3, Quick 3, and CJ5 cleanly in Mixed & Tables
             do {
                 let v28PrefsDir = URL(fileURLWithPath: tempUser).appendingPathComponent("PrefsV1028Test", isDirectory: true).path
                 try? fm.createDirectory(atPath: v28PrefsDir, withIntermediateDirectories: true)
@@ -6071,44 +6248,28 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 offscreenWin.contentView?.layoutSubtreeIfNeeded()
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
 
-                let defaultsOff = !st28.cjShiftUppercase && !st28.simplexShiftUppercase && !st28.genShiftUppercase
-
-                // Toggle cjShiftUppercase ON in Tab 4 (Gen 3), switch to Tab 5 (Generic-cj-cin) -> mirrored true;
-                // Gen 5 (Generic-cj5-hk-cin) stays decoupled false; toggle Generic-cj-cin back false on Tab 5 -> mirrored back to Tab 4;
-                // then enable simplexShiftUppercase on Tab 4 (Gen 3) and saveAll().
-                st28.selectTab(.cangjie)
-                st28.deferredBinding(\.cjShiftUppercase).wrappedValue = true
+                st28.selectTab(.mixedTables)
+                st28.selectTableModule("Generic-cj-cin")
+                let defaultsOff = !st28.genShiftUppercase
+                st28.deferredBinding(\.genShiftUppercase).wrappedValue = true
                 st28.flushPendingViewActions()
-                st28.selectTab(.generic)
-                st28.selectGenericModule("Generic-cj-cin")
-                let mirroredToGen = st28.genShiftUppercase
-                st28.selectGenericModule("Generic-cj5-hk-cin")
+                st28.selectTableModule("Generic-cj5-hk-cin")
                 let gen5Decoupled = !st28.genShiftUppercase
-                st28.selectGenericModule("Generic-cj-cin")
-                st28.deferredBinding(\.genShiftUppercase).wrappedValue = false
-                st28.flushPendingViewActions()
-                st28.selectTab(.cangjie)
-                let mirroredBackFalse = !st28.cjShiftUppercase
-                st28.deferredBinding(\.cjShiftUppercase).wrappedValue = true
-                st28.deferredBinding(\.simplexShiftUppercase).wrappedValue = true
+                st28.selectTableModule("Generic-simplex-cin")
+                st28.deferredBinding(\.genShiftUppercase).wrappedValue = true
                 st28.flushPendingViewActions()
                 let saved28 = st28.saveAll()
 
-                let reloaded28 = PreferencesStore(userDir: v28PrefsDir, dataDir: dataDir)
                 let cj3Disk28 = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: v28PrefsDir, moduleSuffix: "Generic-cj-cin"))
                 let sim3Disk28 = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: v28PrefsDir, moduleSuffix: "Generic-simplex-cin"))
                 let cj5Disk28 = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: v28PrefsDir, moduleSuffix: "Generic-cj5-hk-cin"))
                 expect(defaultsOff
-                       && mirroredToGen
                        && gen5Decoupled
-                       && mirroredBackFalse
                        && saved28
-                       && reloaded28.cjShiftUppercase
-                       && reloaded28.simplexShiftUppercase
                        && cj3Disk28.getBool("ShiftKeyAlwaysCommitUppercaseCharacters", defaultValue: false)
                        && sim3Disk28.getBool("ShiftKeyAlwaysCommitUppercaseCharacters", defaultValue: false)
                        && !cj5Disk28.getBool("ShiftKeyAlwaysCommitUppercaseCharacters", defaultValue: true),
-                       "S14: v1.0.28 ShiftKeyAlwaysCommitUppercaseCharacters defaults false, mirrors two-way Tab 4 <-> Tab 5, decouples Gen 3 from Gen 5, and persists across reload")
+                       "S14: v1.2.1 ShiftKeyAlwaysCommitUppercaseCharacters defaults false, decouples CJ3/Quick 3 from CJ5 in Mixed & Tables, and persists across reload")
 
                 let helperZhHK = KeyKeyLocalization.reverseLookupOneKeyHelperNote(lang: "zh-HK")
                 let helperEn = KeyKeyLocalization.reverseLookupOneKeyHelperNote(lang: "en")
@@ -6431,6 +6592,117 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
 
                 expect(defaults114OK && roundTrip114OK && nonDestructiveOK && uiLabelsOK,
                        "S14: v1.1.4 AssociatedPhraseSpacePages & ShowCantonesePronunciation defaults, plist round-trip, non-destructive master toggle, and trilingual SwiftUI bindings pass (def=\(defaults114OK), rt=\(roundTrip114OK), nonDestruct=\(nonDestructiveOK), ui=\(uiLabelsOK))")
+            }
+
+            // v1.2.1: Don Norman 8-Tab Preferences UX, single-home General, Cantonese heading,
+            //         per-IME Space=NextPage defaults, TraditionalMandarin selkeys, 3-option alphaToggleMode,
+            //         Ctrl+Opt collision guard, Snippets banners, reversible Restore Defaults, & upgrade safety.
+            do {
+                let v121PrefsDir = URL(fileURLWithPath: tempUser).appendingPathComponent("PrefsV121Test", isDirectory: true).path
+                try? fm.createDirectory(atPath: v121PrefsDir, withIntermediateDirectories: true)
+                let st121 = PreferencesStore(userDir: v121PrefsDir, dataDir: dataDir)
+                offscreenWin.contentView = NSHostingView(rootView: PreferencesRootView(store: st121, onClose: {}))
+                offscreenWin.contentView?.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+
+                // 1. Fresh-install defaults: 8 tabs, #1..#4 order, NewYale unchecked by default,
+                //    Space=NextPage (false) on all 3 engines, 3 SmartCantonese helpers true, tradSelKeys="123456789"
+                let nyRow = st121.moduleRows.first(where: { $0.id == "Generic-NewYale-cin" })
+                let defaults121OK = PreferencesTab.allCases.count == 8
+                    && st121.moduleRows.prefix(4).map(\.id) == ["SmartCantonese", "BlendedMixed", "Generic-NewYale-cin", "Generic-Relaxhk-cin"]
+                    && nyRow?.enabled == false
+                    && nyRow?.displayName == "新耶魯（單字碼表）"
+                    && !st121.cantoSpaceCommitsFirst
+                    && !st121.blendedSpaceCommitsFirst
+                    && !st121.pinyinSpaceCommitsFirst
+                    && st121.cantoFuzzyLazy && st121.cantoInitialAbbrev && st121.cantoMixedAbbrev
+                    && st121.tradSelKeys == "123456789"
+                    && st121.alphaToggleMode == ""
+
+                // 2. Single-home General check & Smart Cantonese heading check in SwiftUI source
+                let assocOccurrences = prefsCoreSrc.components(separatedBy: "AssociatedPhraseSettingsSection(").count - 1
+                let enOccurrences = prefsCoreSrc.components(separatedBy: "EnglishTranslationSettingsSection(").count - 1
+                let uxSourceOK = assocOccurrences == 1
+                    && enOccurrences == 1
+                    && prefsCoreSrc.contains("智慧粵語設定")
+                    && prefsCoreSrc.contains("Smart Cantonese Settings")
+                    && prefsCoreSrc.contains("SpaceKeyBehaviorPicker(")
+                    && prefsExtraSrc.contains("lexiconUnavailable")
+                    && prefsMainSrc.contains("Restore Defaults...")
+                    && prefsMainSrc.contains("windowShouldClose")
+
+                // 3. 3-option alphaToggleMode, Ctrl+Opt collision guard, independent Space & tradSelKeys round-trip
+                st121.setAlphaToggleMode("CapsLock")
+                let capsModeOK = st121.alphaToggleMode == "CapsLock" && st121.capsLockAlphanumeric && st121.ignoreShiftToggle
+                st121.setAlphaToggleMode("Shift")
+                let shiftModeOK = st121.alphaToggleMode == "Shift" && !st121.capsLockAlphanumeric && !st121.ignoreShiftToggle
+                st121.chineseConverterToggleKey = "K"
+                st121.repeatLastCommitTextKey = "K"
+                let collisionDetected = st121.hasCtrlOptShortcutCollision
+                st121.repeatLastCommitTextKey = "R"
+                let collisionCleared = !st121.hasCtrlOptShortcutCollision
+
+                st121.uiLang = "en"
+                st121.rebuildLocalizedModuleNames()
+                let enNyLabelOK = st121.moduleRows.first(where: { $0.id == "Generic-NewYale-cin" })?.displayName == "NewYale (Single-Char Table)"
+
+                st121.cantoSpaceCommitsFirst = true
+                st121.blendedSpaceCommitsFirst = true
+                st121.pinyinSpaceCommitsFirst = true
+                st121.cantoFuzzyLazy = false
+                st121.tradSelKeys = "asdfghjkl"
+                st121.userCannedCategories = [KeyKeyCannedCategory(name: "MyKeep", isButtonList: false, items: ["OK"], isBuiltIn: false)]
+                st121.markDirty()
+                let saved121 = st121.saveAll()
+
+                let reloaded121 = PreferencesStore(userDir: v121PrefsDir, dataDir: dataDir)
+                let roundTrip121OK = saved121
+                    && reloaded121.uiLang == "en"
+                    && reloaded121.cantoSpaceCommitsFirst
+                    && reloaded121.blendedSpaceCommitsFirst
+                    && reloaded121.pinyinSpaceCommitsFirst
+                    && !reloaded121.cantoFuzzyLazy
+                    && reloaded121.tradSelKeys == "asdfghjkl"
+                    && reloaded121.userCannedCategories.map(\.name) == ["MyKeep"]
+
+                // 4. Reversible Restore Defaults: in-memory reset marks dirty, preserves uiLang & userCannedCategories,
+                //    Cancel (loadAll) restores disk values untouched, Apply persists factory defaults while keeping uiLang & snippets.
+                reloaded121.resetSettingsToDefaultsInMemory()
+                let resetInMemOK = reloaded121.isDirty
+                    && reloaded121.uiLang == "en"
+                    && reloaded121.userCannedCategories.map(\.name) == ["MyKeep"]
+                    && !reloaded121.cantoSpaceCommitsFirst
+                    && !reloaded121.blendedSpaceCommitsFirst
+                    && !reloaded121.pinyinSpaceCommitsFirst
+                    && reloaded121.cantoFuzzyLazy
+                    && reloaded121.tradSelKeys == "123456789"
+                    && reloaded121.alphaToggleMode == ""
+                reloaded121.loadAll() // Cancel!
+                let cancelRestoredOK = !reloaded121.isDirty
+                    && reloaded121.cantoSpaceCommitsFirst
+                    && !reloaded121.cantoFuzzyLazy
+                    && reloaded121.tradSelKeys == "asdfghjkl"
+
+                reloaded121.resetSettingsToDefaultsInMemory()
+                let applyResetOK = reloaded121.saveAll()
+                let afterApplyReset = PreferencesStore(userDir: v121PrefsDir, dataDir: dataDir)
+                let persistedResetOK = applyResetOK
+                    && afterApplyReset.uiLang == "en"
+                    && afterApplyReset.userCannedCategories.map(\.name) == ["MyKeep"]
+                    && !afterApplyReset.cantoSpaceCommitsFirst
+                    && afterApplyReset.cantoFuzzyLazy
+                    && afterApplyReset.tradSelKeys == "123456789"
+
+                // 5. Missing-lexicon banner detection on Snippets tab
+                let badDataDir = URL(fileURLWithPath: tempUser).appendingPathComponent("MissingLexiconDir", isDirectory: true).path
+                try? fm.createDirectory(atPath: badDataDir, withIntermediateDirectories: true)
+                let missingLexStore = PreferencesStore(userDir: v121PrefsDir, dataDir: badDataDir)
+                let missingLexFlagOK = missingLexStore.lexiconUnavailable
+
+                expect(defaults121OK && uxSourceOK
+                       && capsModeOK && shiftModeOK && collisionDetected && collisionCleared && enNyLabelOK
+                       && roundTrip121OK && resetInMemOK && cancelRestoredOK && persistedResetOK && missingLexFlagOK,
+                       "S14: v1.2.1 Don Norman 8-tab UX, single-home General, Cantonese heading, per-IME Space defaults, tradSelKeys, 3-option toggle, collision guard, reversible Restore Defaults, and missing-lexicon banner pass (def=\(defaults121OK), ux=\(uxSourceOK), modes=\(capsModeOK && shiftModeOK && collisionDetected && collisionCleared && enNyLabelOK), rt=\(roundTrip121OK), reset=\(resetInMemOK && cancelRestoredOK && persistedResetOK), missingLex=\(missingLexFlagOK))")
             }
 
             offscreenWin.contentView = nil

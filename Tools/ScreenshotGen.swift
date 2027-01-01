@@ -262,16 +262,17 @@ private final class ScreenshotRenderer {
         let tabSpecs: [(PreferencesTab, String, () -> Void)] = [
             (.cantonese, "prefs-cantonese.png", {
                 store.cantoScheme = "NewYale"
-                store.cantoFuzzyLazy = false
-                store.cantoInitialAbbrev = false
-                store.cantoSpaceCommitsFirst = true
+                store.cantoFuzzyLazy = true
+                store.cantoInitialAbbrev = true
+                store.cantoMixedAbbrev = true
+                store.cantoSpaceCommitsFirst = false
                 store.cantoDynamicFreq = true
                 store.cantoNumericTones = false
             }),
-            (.cangjie, "prefs-cangjie.png", {
-                store.switchCangjieGeneration(to: 5)
+            (.mixedTables, "prefs-cangjie.png", {
+                store.selectTableModule("Generic-cj5-hk-cin")
             }),
-            (.generic, "prefs-generic-cin.png", {
+            (.mixedTables, "prefs-generic-cin.png", {
                 if let relax = store.genericModules.first(where: { $0.moduleId.lowercased().contains("relaxhk") }) {
                     store.selectGenericModule(relax.moduleId)
                 } else if let first = store.genericModules.first {

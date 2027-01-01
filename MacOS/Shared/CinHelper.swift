@@ -293,16 +293,16 @@ public enum KeyKeyCinHelper {
     }
 
     /// Canonical built-in IM ordering matching `EngineRust::available_input_methods` and
-    /// `KeyKeyWin` `CinHelper.BuiltInOrderedModuleIds` (`v1.0.35+`, 12 built-in modules).
+    /// `KeyKeyWin` `CinHelper.BuiltInOrderedModuleIds` (`v1.2.1`, 12 built-in modules).
     public static let builtInOrderedModuleIds: [String] = [
         "SmartCantonese",
-        "Generic-Relaxhk-cin",
+        "BlendedMixed",
         "Generic-NewYale-cin",
+        "Generic-Relaxhk-cin",
         "Generic-simplex-cin",
         "Generic-cj-cin",
         "Generic-simplex5-hk-cin",
         "Generic-cj5-hk-cin",
-        "BlendedMixed",
         "Generic-stroke5-cin",
         "HanyuPinyin",
         "SmartMandarin",
@@ -320,8 +320,8 @@ public enum KeyKeyCinHelper {
             return i
         }
         return [
+            make("Generic-NewYale-cin", tc: "新耶魯（單字碼表）", sc: "新耶鲁（单字码表）", en: "NewYale (Single-Char Table)"),
             make("Generic-Relaxhk-cin", tc: "鬆馳耶魯", sc: "松驰耶鲁", en: "RelaxHK Cantonese (鬆馳耶魯)"),
-            make("Generic-NewYale-cin", tc: "新耶魯", sc: "新耶鲁", en: "NewYale Cantonese (新耶魯)"),
             make("Generic-simplex-cin", tc: "速成三代", sc: "速成三代", en: "Quick 3"),
             make("Generic-cj-cin", tc: "倉頡三代", sc: "仓颉三代", en: "Cangjie 3"),
             make("Generic-simplex5-hk-cin", tc: "速成五代（香港）", sc: "速成五代（香港）", en: "Quick 5 (HK)"),
@@ -370,6 +370,26 @@ public enum KeyKeyCinHelper {
     ) -> KeyKeyPlistDocument {
         let path = KeyKeyPlistStore.pathForModule(userDir: userDir, moduleSuffix: moduleId)
         let doc = KeyKeyPlistStore.load(path: path)
+        seedMissingGenericDefaults(doc: doc, userDir: userDir, moduleId: moduleId, parsedInfo: parsedInfo)
+        return doc
+    }
+
+    public static func createDefaultGenericPlist(
+        userDir: String,
+        moduleId: String,
+        parsedInfo: KeyKeyCinTableInfo? = nil
+    ) -> KeyKeyPlistDocument {
+        let doc = KeyKeyPlistDocument()
+        seedMissingGenericDefaults(doc: doc, userDir: userDir, moduleId: moduleId, parsedInfo: parsedInfo)
+        return doc
+    }
+
+    public static func seedMissingGenericDefaults(
+        doc: KeyKeyPlistDocument,
+        userDir: String,
+        moduleId: String,
+        parsedInfo: KeyKeyCinTableInfo? = nil
+    ) {
         let lower = moduleId.lowercased()
 
         var defMaxLen = "20"
@@ -445,7 +465,6 @@ public enum KeyKeyCinHelper {
                 doc.setBool("UseUiojklStrokeKeys", false)
             }
         }
-        return doc
     }
 
     public static func installCinHeadless(userDir: String, sourcePath: String) -> Result<KeyKeyCinTableInfo, KeyKeyCinError> {
