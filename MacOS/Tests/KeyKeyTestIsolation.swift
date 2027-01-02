@@ -156,11 +156,13 @@ public enum KeyKeyTestIsolation {
     public static func setEnvironmentOverridesIfNeeded() {
         let root = runRoot()
         if envValue("KEYKEY_TEST_ROOT") == nil {
-            setenv("KEYKEY_TEST_ROOT", root, 0)
+            // Overwrite blank/whitespace values normalized as absent; nonblank caller
+            // overrides never reach this branch and remain unchanged.
+            setenv("KEYKEY_TEST_ROOT", root, 1)
         }
         let user = userDir()
         if envValue("KEYKEY_USER_DIR") == nil {
-            setenv("KEYKEY_USER_DIR", user, 0)
+            setenv("KEYKEY_USER_DIR", user, 1)
         }
         let staging = updateStagingRoot()
         if envValue("KEYKEY_UPDATE_STAGING_ROOT") == nil

@@ -350,6 +350,20 @@ private func runPerm02() {
     let tmpLeftovers = snapshotTree(base).keys.filter { $0.hasSuffix(".tmp") }
     expect(tmpLeftovers.isEmpty, "D-PERM-02: no .tmp leftovers after atomic writes (leftovers=\(tmpLeftovers.prefix(5)))")
 
+    // FFI kk_plist_write path must preserve owner-only 0600 (Rust atomic writer uses umask).
+    let ffiPlistPath = (base as NSString).appendingPathComponent("ffi_plist_0600.plist")
+    let previousUmask = umask(0o022)
+    defer { umask(previousUmask) }
+    if let handle = KeyKeyPlistHandle(path: ffiPlistPath, readIfExists: false) {
+        handle.setString("Key", "Value")
+        let wrote = handle.write()
+        handle.close()
+        expect(wrote && modeOf(ffiPlistPath) == 0o600,
+               "D-PERM-02: FFI kk_plist_write preserves owner-only 0600 (mode=\(modeOf(ffiPlistPath) ?? 0))")
+    } else {
+        expect(false, "D-PERM-02: FFI plist handle opens for permission test")
+    }
+
     // Observe sibling temp modes while repeated larger writes run concurrently: no broad temp window.
     let observeDir = (base as NSString).appendingPathComponent("transient")
     mkdirMode(observeDir, 0o700)
@@ -532,6 +546,32 @@ private func runSQLiteTests(_ dataDir: String) {
            "D-SQL-01: missing DB parent created 0700 only")
     expect(sidecarPaths(forDBPath: missingDB).allSatisfy { !exists($0) },
            "D-SQL-01: tightenSQLiteArtifacts never pre-creates DB or empty sidecars")
+
+    // 4. Symlinked DB parent is rejected without processing external same-owner children.
+    let symlinkRoot = (base as NSString).appendingPathComponent("symlinkSql")
+    let outsideParent = (symlinkRoot as NSString).appendingPathComponent("outside")
+    mkdirMode(outsideParent, 0o755)
+    let outsideDB = (outsideParent as NSString).appendingPathComponent("SmartMandarinUserData.db")
+    var outsideArtifacts: [String: Data] = [:]
+    for artifact in sidecarPaths(forDBPath: outsideDB) {
+        let data = Data("outside:\(artifact)".utf8)
+        writeFixtureData(artifact, data: data, mode: 0o644)
+        outsideArtifacts[artifact] = data
+    }
+    let linkedParent = (symlinkRoot as NSString).appendingPathComponent("OVIMMandarinPackage")
+    let linkCreated = (try? fm.createSymbolicLink(atPath: linkedParent, withDestinationPath: outsideParent)) != nil
+    let linkedDB = (linkedParent as NSString).appendingPathComponent("SmartMandarinUserData.db")
+    let linkedReport = KeyKeyUserDataPermissions.tightenSQLiteArtifacts(dbPath: linkedDB)
+    expect(linkCreated && !linkedReport.isClean
+           && linkedReport.failures.contains(where: { $0.path == linkedParent && $0.step == "symlink" })
+           && linkedReport.tightenedPaths.isEmpty,
+           "D-SQL-01: symlinked DB parent rejected and reported without processing children")
+    var outsidePreserved = true
+    for (path, data) in outsideArtifacts {
+        outsidePreserved = outsidePreserved && modeOf(path) == 0o644 && readFixtureData(path) == data
+    }
+    expect(outsidePreserved,
+           "D-SQL-01: symlinked DB parent leaves external same-owner artifacts untouched at 0644")
 }
 
 // MARK: - D-MIG-01: Permissive fixture tree migrates non-destructively and stays usable
@@ -1205,6 +1245,12 @@ private func runEdge05(_ dataDir: String) {
 
     let immutableOK = setImmutable(secretFile)
     defer { if immutableOK { clearImmutable(secretFile) } }
+    if !immutableOK {
+        // Immutable flags unavailable: use a supported residual fixture (skipped symlink)
+        // so hasIssues/localized-warning assertions still exercise a real residual state.
+        let skippedLink = (root as NSString).appendingPathComponent("skipped-symlink")
+        try? fm.createSymbolicLink(atPath: skippedLink, withDestinationPath: secretFile)
+    }
 
     let report = KeyKeyUserDataPermissions.migrateUserDataTree(rootPath: root)
     expect(report.hasIssues, "D-EDGE-05: failure/residual state is exposed via hasIssues")
@@ -1280,6 +1326,27 @@ private func runISO01() {
     let hostHomePrefix = "/Use" + "rs/"
     expect(!src.isEmpty && !src.contains(hostHomePrefix),
            "D-ISO-01: test source contains no real-home path literals")
+
+    // Blank/whitespace env values are normalized as absent and overwritten before tests resolve data.
+    let savedRootPtr = getenv("KEYKEY_TEST_ROOT")
+    let savedUserPtr = getenv("KEYKEY_USER_DIR")
+    let savedRoot: String? = savedRootPtr != nil ? String(cString: savedRootPtr!) : nil
+    let savedUser: String? = savedUserPtr != nil ? String(cString: savedUserPtr!) : nil
+    defer {
+        if let value = savedRoot { setenv("KEYKEY_TEST_ROOT", value, 1) } else { unsetenv("KEYKEY_TEST_ROOT") }
+        if let value = savedUser { setenv("KEYKEY_USER_DIR", value, 1) } else { unsetenv("KEYKEY_USER_DIR") }
+    }
+    setenv("KEYKEY_TEST_ROOT", "   ", 1)
+    setenv("KEYKEY_USER_DIR", "", 1)
+    KeyKeyTestIsolation.setEnvironmentOverridesIfNeeded()
+    let replacedRootPtr = getenv("KEYKEY_TEST_ROOT")
+    let replacedUserPtr = getenv("KEYKEY_USER_DIR")
+    let replacedRoot: String = replacedRootPtr != nil ? String(cString: replacedRootPtr!) : ""
+    let replacedUser: String = replacedUserPtr != nil ? String(cString: replacedUserPtr!) : ""
+    expect(!replacedRoot.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+           && !replacedUser.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+           && replacedUser.hasPrefix(replacedRoot + "/"),
+           "D-ISO-01: blank/whitespace env overrides are replaced before user-data resolution")
 }
 
 // MARK: - Main

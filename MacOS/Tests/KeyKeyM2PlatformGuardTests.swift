@@ -861,6 +861,8 @@ private func runGuard04(dataDir: String) {
         }
         let runtime = KeyKeyRuntime(dataDir: dataDir, userDir: userDir, localeOverride: "zh_HK")
         expect(runtime.isInitialized, "P-GUARD-04: runtime initializes in isolated guard test root")
+        expect(runtime.setPrimaryInputMethod("Generic-Relaxhk-cin"),
+               "P-GUARD-04: RelaxHK input method selected for beep-producing dead-key fixture")
         let testApp = KeyKeyAppDelegate()
         testApp.runtime = runtime
         let idle = runtime.createSession()
@@ -871,20 +873,27 @@ private func runGuard04(dataDir: String) {
 
         let failingController = KeyKeyInputController(server: nil, delegate: nil, client: nil)!
         let controlController = KeyKeyInputController(server: nil, delegate: nil, client: nil)!
-        failingController.soundBeeping = FakeSoundBeep(succeeds: false)
-        controlController.soundBeeping = FakeSoundBeep(succeeds: true)
+        failingController.isSecureInputActive = { false }
+        controlController.isSecureInputActive = { false }
+        let typingFailingBeep = FakeSoundBeep(succeeds: false)
+        let typingControlBeep = FakeSoundBeep(succeeds: true)
+        failingController.soundBeeping = typingFailingBeep
+        controlController.soundBeeping = typingControlBeep
         let failingClient = TestIMKClient()
         let controlClient = TestIMKClient()
         failingController.activateServer(failingClient)
         controlController.activateServer(controlClient)
-        let eventA = makeKeyEvent(characters: "a", keyCode: 0x00)
-        let eventB = makeKeyEvent(characters: "a", keyCode: 0x00)
+        // Idle RelaxHK dead key 'q' produces a snapshot beep on a beep-producing input path.
+        let eventA = makeKeyEvent(characters: "q", keyCode: 0x0C)
+        let eventB = makeKeyEvent(characters: "q", keyCode: 0x0C)
         let outcomeA = failingController.handle(eventA, client: failingClient)
         let outcomeB = controlController.handle(eventB, client: controlClient)
-        expect(outcomeA == outcomeB
+        expect(typingFailingBeep.calls > 0 && typingControlBeep.calls > 0,
+               "P-GUARD-04: beep-producing input records a call on both failing/control beepers (\(typingFailingBeep.calls)/\(typingControlBeep.calls))")
+        expect(outcomeA == outcomeB && typingFailingBeep.calls == typingControlBeep.calls
                && failingClient.committed == controlClient.committed
                && failingClient.markedText == controlClient.markedText,
-               "P-GUARD-04: typing outcome is unchanged with failing/disabled beep (handled=\(outcomeA)/\(outcomeB), committed='\(failingClient.committed)'/'\(controlClient.committed)', marked='\(failingClient.markedText)'/'\(controlClient.markedText)')")
+               "P-GUARD-04: typing outcome is unchanged with failing/disabled beep (handled=\(outcomeA)/\(outcomeB), beeps=\(typingFailingBeep.calls)/\(typingControlBeep.calls), committed='\(failingClient.committed)'/'\(controlClient.committed)', marked='\(failingClient.markedText)'/'\(controlClient.markedText)')")
 
         // 3. Menu badge unsupported -> no badge but menu item remains functional.
         let badgeCapture = DiagnosticCapture()
