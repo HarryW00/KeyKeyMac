@@ -435,7 +435,8 @@ if [[ "$MAKE_PACKAGES" -eq 1 ]]; then
   # Remove stale artifacts from earlier/other versions before packaging so dist/
   # only ever contains the current release's pkg/dmg/sums/mode.
   rm -f "$DIST_DIR"/KeyKeyMac-*.pkg "$DIST_DIR"/KeyKeyMac-*.dmg \
-    "$DIST_DIR"/SHA256SUMS.txt "$DIST_DIR"/SIGNING_MODE
+    "$DIST_DIR"/SHA256SUMS.txt "$DIST_DIR"/SIGNING_MODE \
+    "$DIST_DIR"/KeyKeyMac-UpdateAuth.json
   PKG_COMP="$BUILD_DIR/KeyKeyMac-component.pkg"
   PKG_UNSIGNED="$BUILD_DIR/KeyKeyMac-${VERSION}-unsigned.pkg"
   PKG_OUT="$DIST_DIR/KeyKeyMac-${VERSION}.pkg"
