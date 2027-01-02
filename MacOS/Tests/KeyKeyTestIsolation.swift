@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Hermetic per-run temporary directory helpers shared by all Swift test suites.
@@ -40,18 +41,28 @@ public enum KeyKeyTestIsolation {
 
     @discardableResult
     fileprivate static func createPrivateDirectory(atPath path: String) -> Bool {
-        let fm = FileManager.default
-        do {
-            try fm.createDirectory(
-                atPath: path,
-                withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700]
-            )
-            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path)
-            return true
-        } catch {
-            return fm.fileExists(atPath: path)
+        var st = stat()
+        if Darwin.lstat(path, &st) == 0 {
+            // Never chmod an existing directory we did not create/verify (it may be an
+            // inherited KEYKEY_USER_DIR or KEYKEY_TEST_ROOT outside this run's ownership).
+            return (st.st_mode & S_IFMT) == S_IFDIR
         }
+        let parent = (path as NSString).deletingLastPathComponent
+        if !parent.isEmpty && parent != path {
+            var pst = stat()
+            if Darwin.lstat(parent, &pst) != 0 {
+                try? FileManager.default.createDirectory(atPath: parent, withIntermediateDirectories: true)
+            }
+        }
+        if Darwin.mkdir(path, 0o700) != 0 {
+            if errno == EEXIST {
+                return Darwin.lstat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR
+            }
+            return false
+        }
+        // Only tighten the directory created by this call (mode is subject to umask).
+        _ = Darwin.chmod(path, 0o700)
+        return true
     }
 
     private static func standardized(_ path: String) -> String {
@@ -88,13 +99,10 @@ public enum KeyKeyTestIsolation {
         return dir
     }
 
-    /// Per-run updater staging base (`KEYKEY_UPDATE_STAGING_ROOT` when absolute; otherwise `<runRoot>/staging`).
+    /// Per-run updater staging base, always owned by the current test run (`<runRoot>/staging`).
+    /// Inherited absolute `KEYKEY_UPDATE_STAGING_ROOT` values are ignored so cleanup can never
+    /// remove staging directories or handed-off installers belonging to another run.
     public static func updateStagingRoot() -> String {
-        if let configured = envValue("KEYKEY_UPDATE_STAGING_ROOT"), configured.hasPrefix("/") {
-            let dir = standardized(configured)
-            createPrivateDirectory(atPath: dir)
-            return dir
-        }
         let dir = standardized((runRoot() as NSString).appendingPathComponent("staging"))
         createPrivateDirectory(atPath: dir)
         return dir
@@ -165,10 +173,9 @@ public enum KeyKeyTestIsolation {
             setenv("KEYKEY_USER_DIR", user, 1)
         }
         let staging = updateStagingRoot()
-        if envValue("KEYKEY_UPDATE_STAGING_ROOT") == nil
-            || !(envValue("KEYKEY_UPDATE_STAGING_ROOT")?.hasPrefix("/") ?? false) {
-            setenv("KEYKEY_UPDATE_STAGING_ROOT", staging, 1)
-        }
+        // Always point test runs at this run's owned staging base (never reuse an inherited
+        // external absolute override that another live run may own).
+        setenv("KEYKEY_UPDATE_STAGING_ROOT", staging, 1)
         unsetenv("KEYKEYWIN_USER_DIR")
         unsetenv("KEYKEYWIN_DATA_DIR")
     }

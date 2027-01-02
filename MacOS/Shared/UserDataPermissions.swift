@@ -621,7 +621,15 @@ public enum KeyKeyUserDataPermissions {
                 failures.append(KeyKeyPermissionStepError(path: artifactPath, errno: EPERM, step: "ownership"))
                 continue
             }
-            let outcome = tightenExistingRegularFile(path: artifactPath, expected: st)
+            var outcome = TightenOutcome()
+            if (st.st_mode & 0o7777) != 0o600 {
+                if let fallback = lchmodAfterIdentityCheck(path: artifactPath, expected: st, type: S_IFREG, mode: 0o600) {
+                    outcome.failure = fallback
+                } else {
+                    outcome.changed = true
+                }
+            }
+            if hasExtendedACL(pathNoFollow: artifactPath) { outcome.residualACL = true }
             if outcome.changed { tightenedPaths.append(artifactPath) }
             if let failure = outcome.failure { failures.append(failure) }
             if outcome.residualACL { residualACLPaths.append(artifactPath) }
@@ -735,8 +743,10 @@ public enum KeyKeyUserDataPermissions {
     }
 
     /// Descriptor-pinned variant used by `tightenSQLiteArtifacts`: all path resolution is
-    /// relative to the already-verified parent directory fd (`openat`/`fstatat`/`fchmod`)
-    /// so an intermediate symlink swap cannot redirect processing outside the accepted tree.
+    /// relative to the already-verified parent directory fd (`fstatat`/`fchmodat`) so an
+    /// intermediate symlink swap cannot redirect processing outside the accepted tree. It
+    /// deliberately does not open the live SQLite DB/WAL/SHM files, because closing a
+    /// descriptor for a locked file drops the process's POSIX record locks.
     private static func tightenExistingRegularFileInDirectory(
         parentFd: Int32,
         name: String,
@@ -753,45 +763,16 @@ public enum KeyKeyUserDataPermissions {
             return outcome
         }
 
-        let fd = Darwin.openat(parentFd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-        if fd < 0 {
-            let e = errno
-            if e == ENOENT { return outcome }
-            if e == EACCES || e == EPERM {
-                // Mode 0000/0200 files cannot be opened for reading by the owner: tighten with a
-                // non-following lchmod after verifying the final component is still the same inode.
-                if let fallback = lchmodAfterIdentityCheck(path: path, expected: expected, type: S_IFREG, mode: 0o600) {
-                    outcome.failure = fallback
-                    return outcome
-                }
-                outcome.changed = true
-                if hasExtendedACL(pathNoFollow: path) { outcome.residualACL = true }
+        if (expected.st_mode & 0o7777) != 0o600 {
+            if Darwin.fchmodat(parentFd, name, 0o600, AT_SYMLINK_NOFOLLOW) != 0 {
+                let e = errno
+                if e == ENOENT { return outcome }
+                outcome.failure = KeyKeyPermissionStepError(path: path, errno: e, step: "fchmod")
                 return outcome
             }
-            outcome.failure = KeyKeyPermissionStepError(path: path, errno: e, step: "open")
-            return outcome
+            outcome.changed = true
         }
-        defer { Darwin.close(fd) }
-
-        var fst = stat()
-        guard Darwin.fstat(fd, &fst) == 0 else {
-            outcome.failure = KeyKeyPermissionStepError(path: path, errno: errno, step: "fstat")
-            return outcome
-        }
-        guard (fst.st_mode & S_IFMT) == S_IFREG,
-              fst.st_dev == expected.st_dev,
-              fst.st_ino == expected.st_ino else {
-            outcome.failure = KeyKeyPermissionStepError(path: path, errno: EIO, step: "race")
-            return outcome
-        }
-        if (fst.st_mode & 0o7777) != 0o600 {
-            if Darwin.fchmod(fd, 0o600) != 0 {
-                outcome.failure = KeyKeyPermissionStepError(path: path, errno: errno, step: "fchmod")
-            } else {
-                outcome.changed = true
-            }
-        }
-        if hasExtendedACL(fd: fd) { outcome.residualACL = true }
+        if hasExtendedACL(pathNoFollow: path) { outcome.residualACL = true }
         return outcome
     }
 

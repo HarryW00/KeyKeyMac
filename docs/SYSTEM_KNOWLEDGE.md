@@ -211,10 +211,13 @@ version or seed, use a spare user account or VM and record the OS build:
   `/Library/Application Support/KeyKeyMac/KeyKey.app.tgz` before extraction:
   path is inside the app staging directory, regular and non-symlink, non-empty
   and bounded (archive 4 GiB, per-entry 2 GiB, total 4 GiB, 50,000 entries, path
-  length 4096). It lists entries with `tar -tvzf` and its whitelist rejects
-  absolute paths, traversal (`..`), symlinks (`l`), hardlinks (`h`), devices/FIFOs
-  (`b`/`c`/`p`), unexpected top-level entries (only `KeyKey.app/...`), and any
-  count/size/length excess **before** extraction or target mutation.
+  length 4096). It streams `tar -tvzf` directly into the bounded validator so
+  entry-count/size/path-length limits are enforced as entries arrive (stopping the
+  producer on rejection while keeping tar stderr distinguishable), and its
+  whitelist rejects absolute paths, traversal (`..`), symlinks (`l`), hardlinks
+  (`h`), devices/FIFOs (`b`/`c`/`p`), unexpected top-level entries (only
+  `KeyKey.app/...`), and any count/size/length excess **before** extraction or
+  target mutation.
 - Extraction runs as the owning user into a private `0700` `mktemp -d` under
   `~/Library/Caches`. The extracted `KeyKey.app` is validated again (real
   directory, no symlinks, no special files, bounded entries/depth, required
@@ -227,9 +230,11 @@ version or seed, use a spare user account or VM and record the OS build:
   regular non-symlink root-owned readable file of bounded size containing exactly
   `adhoc` or `developer-id`; missing/invalid markers fail closed in strict
   production mode. Under `developer-id`, `codesign --verify --deep --strict` must
-  succeed and inspection must show Developer ID Application authority and
-  hardened runtime; under `adhoc`, `codesign --verify --deep --strict` must
-  succeed and the bundle is never labeled signed/notarized.
+  succeed, inspection must show Developer ID Application authority, the Apple
+  Developer ID Application certificate-chain requirement must pass via
+  `--test-requirement='=anchor apple generic and certificate ...'`, and hardened
+  runtime must be present; under `adhoc`, `codesign --verify --deep --strict`
+  must succeed and the bundle is never labeled signed/notarized.
 - **Quarantine is scoped strictly after validation:** `xattr -d
   com.apple.quarantine` is applied only to the validated app-internal staging
   archive and `xattr -dr com.apple.quarantine` only to the validated staged
@@ -242,7 +247,10 @@ version or seed, use a spare user account or VM and record the OS build:
   in a user-owned `.KeyKey.retain.*` directory until post-deployment
   verification succeeds and restores it on verification failure (including the
   EXDEV/sibling/backup-swap fallback paths); a fresh install removes the
-  unverified bundle.
+  unverified bundle. If a retention move and its reverse-swap rollback both fail,
+  the deployer exits with the dedicated rollback-failure status (97), preserves
+  the previous bundle at its recovery path, and the caller keeps staging/retain
+  directories instead of deleting the only previous copy.
 
 ### 14.3 Updater staging and honest signing-mode separation
 
@@ -263,9 +271,13 @@ version or seed, use a spare user account or VM and record the OS build:
   stale cleanup preserve it for a 300-second Installer.app grace period before
   removal; unopened staged artifacts are still cleaned immediately, and launch
   failure reports `launchFailed` and cleans up (guidance directs users to check
-  for updates/download again or use the release page). Owner-only `0600` is
-  re-enforced after successful FFI `kk_plist_write` calls as well as Swift atomic
-  writes.
+  for updates/download again or use the release page). Each staging directory
+  also records its owning Preferences PID (`.KeyKey.installer-owner`), so stale
+  cleanup in another instance preserves a live instance's verified-ready
+  package (a dead PID's directory is removed). Phrase-row strings and symbol
+  category item counts are bounded by remaining payload bytes rather than fixed
+  caps that would hide an entire list/category. Owner-only `0600` is re-enforced
+  after successful FFI `kk_plist_write` calls as well as Swift atomic writes.
 - **Honest labeling:** `dist/SIGNING_MODE` records `unsigned-unnotarized` or
   `signed-notarized` from actual build checks;
   `Tools/release/verify-signed-artifacts.sh` in unsigned mode skips only
@@ -353,8 +365,11 @@ version or seed, use a spare user account or VM and record the OS build:
   `0700`. A rejected parent (symlink, non-directory, foreign owner, failed
   tightening) returns the failure report immediately without processing
   children; accepted parents are pinned with an `O_NOFOLLOW | O_DIRECTORY`
-  descriptor and child artifacts are checked/tightened via `fstatat`/`openat`/
-  `fchmod` relative to that descriptor.
+  descriptor and child artifacts are checked/tightened via `fstatat` plus
+  `fchmodat(..., AT_SYMLINK_NOFOLLOW)` relative to that descriptor without ever
+  opening the live SQLite DB/WAL/SHM files (closing a descriptor would drop the
+  process's POSIX record locks); ACL residuals use the path-based no-follow
+  check.
 - **Documented residual window:** because sidecars are created by the shared
   Rust code, a millisecond-scale `0644` create-to-chmod window can exist on disk
   before wrapper tightening; the `0700` parent directory prevents other local

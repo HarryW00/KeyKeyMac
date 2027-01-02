@@ -119,6 +119,13 @@ ALLOWED_PREFS_STATIC_URLS = {
     "https://keithli.com/",
 }
 
+# Shared Localization (upstream v1.2.1) defines documented author/repository URL constants.
+ALLOWED_SHARED_LOCALIZATION_URLS = ALLOWED_PREFS_STATIC_URLS | {
+    "https://github.com/keithligh/KeyKeyMac",
+    "https://github.com/keithligh/KeyKeyMac/releases",
+    "https://api.github.com/repos/keithligh/KeyKeyMac/releases/latest",
+}
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -185,13 +192,20 @@ def strip_comments(text: str, lang: str = "swift") -> str:
             # Multiline raw opener `#"""` is closed only by `"""#`.
             opening_end += 2
             closing = '"""' + hashes
-        end = text.find(closing, opening_end)
-        if end == -1:
-            out.append(text[start:])
-            return n
-        end += len(closing)
-        out.append(text[start:end])
-        return end
+        interpolation_open = "\\" + hashes + "("
+        out.append(text[start:opening_end])
+        j = opening_end
+        while j < n:
+            if text.startswith(interpolation_open, j):
+                out.append(interpolation_open)
+                j = scan_swift_interpolation(j + len(interpolation_open))
+                continue
+            if text.startswith(closing, j):
+                out.append(closing)
+                return j + len(closing)
+            out.append(text[j])
+            j += 1
+        return j
 
     def scan_swift_normal_string(start: int, multiline: bool) -> int:
         opening = '"""' if multiline else '"'
@@ -895,6 +909,14 @@ def audit_source(repo_root: Path) -> list[tuple[str, str]]:
                             f"unexpected URL in Preferences file: {url}",
                         )
                     )
+            elif rel == "MacOS/Shared/Localization.swift":
+                if url not in ALLOWED_SHARED_LOCALIZATION_URLS:
+                    violations.append(
+                        (
+                            f"{rel}:{line}",
+                            f"unexpected URL in shared localization: {url}",
+                        )
+                    )
             else:
                 violations.append(
                     (f"{rel}:{line}", f"active URL not allowed in offline source: {url}")
@@ -979,33 +1001,35 @@ def audit_pkg(pkg_path: Path) -> list[tuple[str, str]]:
                 key=lambda p: (p.name != "KeyKey.app.tgz", str(p)),
             )
             if archives:
-                extract_roots: list[Path] = []
-                for index, archive in enumerate(archives):
-                    extract_root = tmp_root / f"payload-{index}"
-                    extract_root.mkdir()
-                    extract = _run_command(
-                        ["tar", "-xzf", str(archive), "-C", str(extract_root)]
+                # The installer deploys only KeyKey.app.tgz; unrelated .tgz entries in the
+                # expanded package must not satisfy the payload legal-file checks.
+                payload_archives = [p for p in archives if p.name == "KeyKey.app.tgz"]
+                if len(payload_archives) != 1:
+                    fail(
+                        "expected exactly one installer payload archive "
+                        f"'KeyKey.app.tgz' (found {len(payload_archives)})"
                     )
-                    if extract.returncode != 0:
-                        detail = (extract.stderr or "").strip()
-                        fail(
-                            f"payload extraction failed for {archive.name}: "
-                            f"{detail or 'unknown error'}"
-                        )
-                        return violations
-                    extract_roots.append(extract_root)
+                    return violations
+                archive = payload_archives[0]
+                extract_root = tmp_root / "payload"
+                extract_root.mkdir()
+                extract = _run_command(
+                    ["tar", "-xzf", str(archive), "-C", str(extract_root)]
+                )
+                if extract.returncode != 0:
+                    detail = (extract.stderr or "").strip()
+                    fail(
+                        f"payload extraction failed for {archive.name}: "
+                        f"{detail or 'unknown error'}"
+                    )
+                    return violations
 
-                archive_names = ", ".join(p.name for p in archives)
                 for rel_dir in PKG_BUNDLE_RESOURCE_DIRS:
                     for filename in REQUIRED_LEGAL_FILES:
-                        found = any(
-                            _nonempty_file(root / rel_dir / filename)
-                            for root in extract_roots
-                        )
-                        if not found:
+                        if not _nonempty_file(extract_root / rel_dir / filename):
                             fail(
                                 f"missing or empty {filename} in pkg payload "
-                                f"({archive_names}) at {rel_dir.as_posix()}"
+                                f"({archive.name}) at {rel_dir.as_posix()}"
                             )
             else:
                 # Fallback for expanded layouts exposing legal files directly under the

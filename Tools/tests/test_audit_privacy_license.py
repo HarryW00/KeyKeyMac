@@ -280,6 +280,17 @@ class SourceModeTests(AuditFixtureBase):
             violations,
         )
 
+    def test_swift_raw_string_hash_interpolation_is_scanned(self) -> None:
+        self.make_valid_repo()
+        self.write(
+            "MacOS/Shared/Shared.swift",
+            'let text = #"\\#("# //")' + '"#; let session = URLSession.shared\n',
+        )
+        violations = audit.audit_source(self.repo)
+        self.assertTrue(
+            any("URLSession" in reason for _, reason in violations), violations
+        )
+
     def test_swift_string_interpolation_nested_line_and_block_comments_are_scanned(self) -> None:
         for source in (
             'let text = "\\("//")"; let session = URLSession.shared\n',
@@ -983,6 +994,44 @@ class ArtifactsModeTests(AuditFixtureBase):
                     info = tarfile.TarInfo(rel)
                     info.size = len(data)
                     archive.addfile(info, io.BytesIO(data))
+
+    def test_pkg_unrelated_archive_cannot_satisfy_payload_legal_files(self) -> None:
+        dist = self.make_fake_dist()
+        pkg = dist / "KeyKeyMac-1.0.pkg"
+        prefs_dir = audit.PKG_BUNDLE_RESOURCE_DIRS[1].as_posix()
+
+        def fake_run(cmd):
+            if cmd[0] == "pkgutil":
+                outdir = Path(cmd[-1])
+                outdir.mkdir(parents=True, exist_ok=True)
+                payload = outdir / "KeyKeyMac-component.pkg" / "Payload"
+                self.make_payload_tgz(
+                    payload / "KeyKey.app.tgz",
+                    omit=(
+                        f"{prefs_dir}/LICENSE.txt",
+                        f"{prefs_dir}/THIRD_PARTY_NOTICES.md",
+                    ),
+                )
+                self.make_payload_tgz(payload / "extra.tgz")
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            if cmd[0] == "tar":
+                return subprocess.run(cmd, capture_output=True, text=True)
+            return subprocess.CompletedProcess(cmd, 1, "", "unexpected")
+
+        with mock.patch.object(audit, "_run_command", side_effect=fake_run):
+            violations = audit.audit_pkg(pkg)
+        self.assertTrue(violations)
+        self.assertTrue(
+            any("LICENSE.txt" in reason and prefs_dir in reason for _, reason in violations),
+            violations,
+        )
+        self.assertTrue(
+            any(
+                "THIRD_PARTY_NOTICES.md" in reason and prefs_dir in reason
+                for _, reason in violations
+            ),
+            violations,
+        )
 
     def test_pkg_inspects_payload_tgz_for_both_bundles(self) -> None:
         dist = self.make_fake_dist()

@@ -1331,6 +1331,25 @@ func runUpdaterTests() {
         expect(fm.fileExists(atPath: foreignMarker),
                "T-ISO-02: symlink entry inside base is never followed to delete outside target")
 
+        // Another live Preferences instance's verified-ready staging dir has no handoff marker;
+        // its owning PID keeps another instance's stale cleanup from deleting it.
+        let liveOwnedDir = (activeBasePath as NSString).appendingPathComponent("KeyKeyMac-Update-live-\(UUID().uuidString)")
+        try? fm.createDirectory(atPath: liveOwnedDir, withIntermediateDirectories: true)
+        let liveOwnerMarker = (liveOwnedDir as NSString).appendingPathComponent(KeyKeyUpdateChecker.stagingOwnerMarkerFileName)
+        let liveInstall = (liveOwnedDir as NSString).appendingPathComponent("KeyKeyMac-1.2.0.pkg")
+        try? Data("\(getppid())".utf8).write(to: URL(fileURLWithPath: liveOwnerMarker))
+        try? Data("live-owned".utf8).write(to: URL(fileURLWithPath: liveInstall))
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories()
+        expect(fm.fileExists(atPath: liveInstall) && fm.fileExists(atPath: liveOwnedDir),
+               "T-ISO-02: stale cleanup preserves another live Preferences instance's active staging")
+        KeyKeyUpdateChecker.cleanupStagingDirectory(containing: URL(fileURLWithPath: liveInstall))
+        expect(fm.fileExists(atPath: liveInstall),
+               "T-ISO-02: targeted cleanup also preserves another live instance's active staging")
+        try? Data("999999".utf8).write(to: URL(fileURLWithPath: liveOwnerMarker))
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories()
+        expect(!fm.fileExists(atPath: liveOwnedDir),
+               "T-ISO-02: stale cleanup removes staging owned by a dead process")
+
         // Explicit baseDir overload cleans only the requested base.
         let siblingStale = (siblingBase as NSString).appendingPathComponent("KeyKeyMac-Update-sibling-stale")
         try? fm.createDirectory(atPath: siblingStale, withIntermediateDirectories: true)
@@ -2427,6 +2446,11 @@ func runUpdaterTests() {
                        "U-PLACE-05: staged directory is 0700 and installer file is 0600")
                 expect(dir.lastPathComponent.hasPrefix("KeyKeyMac-Update-"),
                        "U-PLACE-05: staging directory uses validated KeyKeyMac-Update prefix")
+                let ownerMarker = dir.appendingPathComponent(KeyKeyUpdateChecker.stagingOwnerMarkerFileName)
+                let ownerPid = (try? String(contentsOf: ownerMarker, encoding: .utf8))?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                expect(ownerPid == String(getpid()),
+                       "U-PLACE-05: staged installer records owning Preferences PID")
                 KeyKeyUpdateChecker.cleanupStagingDirectory(containing: url, baseDir: activeBaseURL)
                 expect(!fm.fileExists(atPath: dir.path), "U-PLACE-05: scoped cleanup removes own staging directory")
             case .failure(let failure):

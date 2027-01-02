@@ -350,6 +350,48 @@ def test_interrupt_terminates_child_process_group() -> None:
         )
 
 
+def test_immediate_child_signal_after_launch_is_cleaned_up() -> None:
+    with tempfile.TemporaryDirectory(prefix="kk-early-signal-") as tmp:
+        pid_file = Path(tmp) / "child.pid"
+        child_code = (
+            "import os, signal, time; "
+            f"open({str(pid_file)!r}, 'w').write(str(os.getpid())); "
+            "os.kill(os.getppid(), signal.SIGTERM); "
+            "time.sleep(30)"
+        )
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(WRAPPER),
+                "--label",
+                "early-signal",
+                "--phase",
+                "test",
+                "--timeout",
+                "30",
+                "--",
+                sys.executable,
+                "-c",
+                child_code,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env=clean_env(),
+        )
+        check(result.returncode == 143, f"immediate child SIGTERM exits 143 (got {result.returncode})")
+        child_pid = -1
+        if pid_file.exists():
+            try:
+                child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            except ValueError:
+                child_pid = -1
+        check(
+            child_pid > 0 and wait_dead(child_pid),
+            f"signal between Popen and wait still terminates the child (pid={child_pid})",
+        )
+
+
 def test_timeout_precedence_and_validation() -> None:
     mod = load_wrapper_module()
     env = {
@@ -1998,6 +2040,7 @@ def main() -> int:
         test_timeout_diagnostic,
         test_child_and_grandchild_terminated,
         test_interrupt_terminates_child_process_group,
+        test_immediate_child_signal_after_launch_is_cleaned_up,
         test_timeout_precedence_and_validation,
         test_paths_with_spaces_cjk_emoji,
         test_static_script_wiring,

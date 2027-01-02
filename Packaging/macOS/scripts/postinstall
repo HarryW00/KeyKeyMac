@@ -159,8 +159,12 @@ if (@tst) {
         # Previous bundle now sits at $staged; retain it for post-deploy verification/rollback.
         if (!CORE::rename($staged, $backup)) {
             my $re = $!;
-            syscall(488, -2, $s_path, -2, $t_path, 2);
-            die "retaining previous bundle failed: $re\n";
+            if (syscall(488, -2, $s_path, -2, $t_path, 2) == 0) {
+                die "retaining previous bundle failed (rollback restored previous bundle): $re\n";
+            }
+            my $rollback_err = 0 + $!;
+            print STDERR "ROLLBACK_FAILED: previous bundle preserved at $staged (reverse swap errno=$rollback_err): $re\n";
+            exit 97;
         }
         exit 0;
     }
@@ -182,9 +186,14 @@ if (@tst) {
         # Previous bundle now sits at $sib; retain it at the backup path.
         if (!CORE::rename($sib, $backup)) {
             my $re = $!;
-            syscall(488, -2, $sb_path, -2, $tb_path, 2);
-            system("/bin/rm", "-rf", $sib);
-            die "retaining previous bundle failed: $re\n";
+            if (syscall(488, -2, $sb_path, -2, $tb_path, 2) == 0) {
+                system("/bin/rm", "-rf", $sib);
+                die "retaining previous bundle failed (rollback restored previous bundle): $re\n";
+            }
+            my $rollback_err = 0 + $!;
+            # Rollback failed too: $sib still holds the previous bundle; preserve it.
+            print STDERR "ROLLBACK_FAILED: previous bundle preserved at $sib (reverse swap errno=$rollback_err): $re\n";
+            exit 97;
         }
         exit 0;
     }
@@ -198,18 +207,26 @@ if (@tst) {
         }
         if (!CORE::rename($sib, $target)) {
             my $re = $!;
-            CORE::rename($bak, $target);
+            if (CORE::rename($bak, $target)) {
+                system("/bin/rm", "-rf", $sib);
+                die "install rename failed (restored previous bundle): $re\n";
+            }
+            my $rollback_err = 0 + $!;
             system("/bin/rm", "-rf", $sib);
-            die "install rename failed (restored previous bundle): $re\n";
+            print STDERR "ROLLBACK_FAILED: previous bundle preserved at $bak (restore rename errno=$rollback_err): $re\n";
+            exit 97;
         }
         # Previous bundle now sits at $bak; move it to the retained backup path.
         if (!CORE::rename($bak, $backup)) {
             my $re = $!;
             my $trash = "$parent/.KeyKey.failednew.$$." . int(rand(1000000));
-            CORE::rename($target, $trash);
-            CORE::rename($bak, $target);
-            system("/bin/rm", "-rf", $trash);
-            die "retaining previous bundle failed: $re\n";
+            if (CORE::rename($target, $trash) && CORE::rename($bak, $target)) {
+                system("/bin/rm", "-rf", $trash);
+                die "retaining previous bundle failed (rollback restored previous bundle): $re\n";
+            }
+            my $rollback_err = 0 + $!;
+            print STDERR "ROLLBACK_FAILED: previous bundle preserved at $bak (rollback errno=$rollback_err): $re\n";
+            exit 97;
         }
         exit 0;
     }
@@ -580,14 +597,46 @@ validate_staged_archive() {
         return 1
     fi
 
-    local listing="" listing_rc=0 validation_error=""
-    listing="$("$TAR_BIN" -tvzf "$archive" 2>&1)" || listing_rc=$?
-    if [ "$listing_rc" -ne 0 ]; then
-        log_error "Failed to list staged archive entries (tar rc=$listing_rc): $listing"
+    local tar_err_file="" validator_err_file="" validation_error="" tar_error=""
+    tar_err_file="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kk-postinstall-tar.XXXXXX")" || {
+        log_error "Unable to create temporary file for staged archive validation."
+        return 1
+    }
+    validator_err_file="$(/usr/bin/mktemp "${TMPDIR:-/tmp}/kk-postinstall-val.XXXXXX")" || {
+        /bin/rm -f "$tar_err_file"
+        log_error "Unable to create temporary file for staged archive entry validation."
+        return 1
+    }
+
+    # Stream archive entries into the bounded validator so limits are enforced as entries
+    # arrive; when the validator rejects early the producer receives SIGPIPE. Tar stderr and
+    # validator stderr are captured separately so failures stay distinguishable.
+    local tar_rc=0 validator_rc=0 pipe_status=() errexit_was_set=0
+    case "$-" in *e*) errexit_was_set=1 ;; esac
+    set +e
+    "$TAR_BIN" -tvzf "$archive" 2>"$tar_err_file" \
+        | /usr/bin/perl -e "$PERL_VALIDATE_ARCHIVE" "$MAX_ARCHIVE_ENTRIES" "$MAX_ENTRY_SIZE" "$MAX_TOTAL_SIZE" "$MAX_PATH_LENGTH" \
+            >/dev/null 2>"$validator_err_file"
+    pipe_status=("${PIPESTATUS[@]}")
+    if [ "$errexit_was_set" -eq 1 ]; then set -e; fi
+    tar_rc="${pipe_status[0]:-0}"
+    validator_rc="${pipe_status[1]:-0}"
+    validation_error="$(cat "$validator_err_file" 2>/dev/null || true)"
+    tar_error="$(cat "$tar_err_file" 2>/dev/null || true)"
+    /bin/rm -f "$tar_err_file" "$validator_err_file"
+
+    # If tar failed for a real reason (not just SIGPIPE from validator early-exit), surface
+    # the tar error so it stays distinguishable from a validator rejection.
+    if [ "$tar_rc" -ne 0 ] && [ "$tar_rc" -ne 141 ] && [ "$validator_rc" -ne 0 ]; then
+        log_error "Failed to list staged archive entries (tar rc=$tar_rc): $tar_error"
         return 1
     fi
-    if ! validation_error="$(printf '%s\n' "$listing" | /usr/bin/perl -e "$PERL_VALIDATE_ARCHIVE" "$MAX_ARCHIVE_ENTRIES" "$MAX_ENTRY_SIZE" "$MAX_TOTAL_SIZE" "$MAX_PATH_LENGTH" 2>&1)"; then
+    if [ "$validator_rc" -ne 0 ]; then
         log_error "Staged archive entry validation failed: $validation_error"
+        return 1
+    fi
+    if [ "$tar_rc" -ne 0 ]; then
+        log_error "Failed to list staged archive entries (tar rc=$tar_rc): $tar_error"
         return 1
     fi
     return 0
@@ -719,6 +768,11 @@ validate_expected_signature_class() {
                 log_error "developer-id signing class requires a Developer ID Application authority."
                 return 1
             fi
+            local developer_id_req='=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+            if ! "$CODESIGN_BIN" --verify --deep --strict --test-requirement="$developer_id_req" "$app" >/dev/null 2>&1; then
+                log_error "developer-id signing class requires the Apple Developer ID Application certificate chain."
+                return 1
+            fi
             if ! printf '%s\n' "$dv_out" | /usr/bin/grep -Eq 'flags=0x[0-9a-fA-F]+\(runtime\)'; then
                 log_error "developer-id signing class requires the hardened runtime flag."
                 return 1
@@ -784,7 +838,7 @@ deploy_user_bundle() {
     local im_dir="$home/Library/Input Methods"
     local caches_dir="$home/Library/Caches"
     local target_app="$im_dir/KeyKey.app"
-    local stage="" retain_dir="" restore_failed=0 rc=1 require_strict=0
+    local stage="" retain_dir="" restore_failed=0 rollback_failed=0 rc=1 require_strict=0
     if [ "$validation_mode" = "strict" ]; then
         require_strict=1
     fi
@@ -849,7 +903,9 @@ deploy_user_bundle() {
                     log_error "Failed to create user-owned rollback retain directory in '$im_dir'."
                 else
                     local backup_app="$retain_dir/previous"
-                    if run_as_user "$user" "$home" /usr/bin/perl -MErrno=EXDEV,ENOTSUP,EINVAL,EPERM,EACCES -e "$PERL_DEPLOY_BUNDLE" "$stage/KeyKey.app" "$target_app" "$backup_app"; then
+                    local deploy_rc=0
+                    run_as_user "$user" "$home" /usr/bin/perl -MErrno=EXDEV,ENOTSUP,EINVAL,EPERM,EACCES -e "$PERL_DEPLOY_BUNDLE" "$stage/KeyKey.app" "$target_app" "$backup_app" || deploy_rc=$?
+                    if [ "$deploy_rc" -eq 0 ]; then
                         if verify_deployed_bundle "$user" "$home" "$target_app" "$require_strict"; then
                             rc=0
                         else
@@ -859,6 +915,9 @@ deploy_user_bundle() {
                                 log_error "Failed to restore previous bundle state for '$target_app' as '$user' (retained backup kept at '$backup_app')."
                             fi
                         fi
+                    elif [ "$deploy_rc" -eq 97 ]; then
+                        rollback_failed=1
+                        log_error "Atomic bundle swap rollback failed for '$target_app' as '$user'; previous bundle preserved for recovery (see path reported above)."
                     else
                         log_error "Atomic bundle swap failed for '$target_app' as '$user'."
                     fi
@@ -869,10 +928,10 @@ deploy_user_bundle() {
         log_error "Archive extraction failed into '$stage' as '$user'."
     fi
 
-    if [ -n "$retain_dir" ] && [ "$restore_failed" -eq 0 ]; then
+    if [ -n "$retain_dir" ] && [ "$restore_failed" -eq 0 ] && [ "$rollback_failed" -eq 0 ]; then
         run_as_user "$user" "$home" /bin/rm -rf "$retain_dir" >/dev/null 2>&1 || true
     fi
-    if [ -n "$stage" ]; then
+    if [ -n "$stage" ] && [ "$rollback_failed" -eq 0 ]; then
         run_as_user "$user" "$home" /bin/rm -rf "$stage" >/dev/null 2>&1 || true
     fi
     return "$rc"

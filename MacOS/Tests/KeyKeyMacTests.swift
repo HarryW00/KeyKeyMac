@@ -2159,6 +2159,10 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
                    && !postinstallScript.contains("rm -rf \"$USER_APP\"")
                    && postinstallScript.contains("com.apple.inputsources com.apple.HIToolbox")
                    && postinstallScript.contains("LEGACY_REMOVABLE")
+                   && postinstallScript.contains("--test-requirement=")
+                   && postinstallScript.contains("ROLLBACK_FAILED")
+                   && !postinstallScript.contains("listing=\"$(")
+                   && postinstallScript.contains("PIPESTATUS")
                    && postinstallScript.contains("exit 1"),
                    "S12: postinstall uses SSV perl privilege drop (zero sudo, NGROUPS_MAX=16 clamped), preserves 0700 dir privacy on uid-0 heal, uses SYS_renameatx_np (zero ad-hoc staging binary execution), parses dscl -plist homes with spaces, never shell-chowns or deletes USER_APP on failure, inspects both inputsources and HIToolbox domains, keeps legacy on unknown eligibility, and exits non-zero on failed deployment")
             expect(postinstallScript.contains("--register-input-source")

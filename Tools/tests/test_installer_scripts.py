@@ -80,7 +80,7 @@ exit {rc}
     )
 
 
-def make_codesign_stub(path, log_path, verify_rc=0, dv_rc=0, dv_output=""):
+def make_codesign_stub(path, log_path, verify_rc=0, dv_rc=0, dv_output="", req_rc=0):
     qlog = shlex.quote(str(log_path))
     if dv_output and not dv_output.endswith("\n"):
         dv_output += "\n"
@@ -89,6 +89,9 @@ def make_codesign_stub(path, log_path, verify_rc=0, dv_rc=0, dv_output=""):
         f"""#!/bin/bash
 printf 'codesign %s\\n' "$*" >> {qlog}
 if [ "${{1:-}}" = "--verify" ]; then
+  case " $* " in
+    *" --test-requirement="*) exit {req_rc} ;;
+  esac
   exit {verify_rc}
 fi
 if [ "${{1:-}}" = "-dv" ] || [ "${{1:-}}" = "--display" ]; then
@@ -156,6 +159,18 @@ CODESIGN_MODES = {
             "Signature=adhoc\n"
             "Authority=Developer ID Application: Test Developer (TEAM123456)\n"
             "CodeDirectory v=20500 flags=0x10000(runtime) hashes=1+3\n"
+            "TeamIdentifier=TEAM123456\n"
+        ),
+    ),
+    "dv_requirement_fail": dict(
+        verify_rc=0,
+        req_rc=1,
+        dv_rc=0,
+        dv_output=(
+            "Identifier=com.keithli.inputmethod.KeyKey\n"
+            "CodeDirectory v=20500 size=1234 flags=0x10000(runtime) hashes=1+3\n"
+            "Authority=Developer ID Application: Test Developer (TEAM123456)\n"
+            "Authority=Developer ID Certification Authority\n"
             "TeamIdentifier=TEAM123456\n"
         ),
     ),
@@ -230,6 +245,7 @@ class InstallerFixture:
             verify_rc=cfg["verify_rc"],
             dv_rc=cfg["dv_rc"],
             dv_output=cfg["dv_output"],
+            req_rc=cfg.get("req_rc", 0),
         )
 
     def reset_calls(self):
@@ -486,7 +502,9 @@ def check_static_script_contracts(tmp_base):
         "developer-id",
         "adhoc",
         "--verify --deep --strict",
+        "--test-requirement=",
         "Developer ID Application",
+        "ROLLBACK_FAILED",
         "runtime",
         "clear_quarantine_scoped",
         "PERL_HEAL_ROOT_DIRS",
@@ -844,6 +862,11 @@ def check_developer_id_signing_class(tmp_base):
         xattr_idx = [i for i, line in enumerate(calls) if line.startswith("xattr ")]
         expect(verify_idx and dv_idx and len(xattr_idx) == 2, "developer-id runs verify+dv then scoped xattr", str(calls))
         expect(verify_idx[0] < dv_idx[0], "codesign verify runs before identity inspection", str(calls))
+        expect(
+            any("--test-requirement==anchor apple generic" in line for line in calls),
+            "developer-id verification enforces Apple Developer ID certificate chain",
+            str(calls),
+        )
         expect(dv_idx[0] < xattr_idx[0], "signing identity verification precedes quarantine clearing", str(calls))
         expect("Developer ID signed with hardened runtime" in out, "developer-id validation logged", out)
         assert_no_poison(fx)
@@ -858,6 +881,7 @@ def check_developer_id_signing_class(tmp_base):
         ("dv_fail", "identity inspection failed"),
         ("dv_empty", "identity inspection failed"),
         ("dv_adhoc_with_fake_authority", "ad-hoc signature"),
+        ("dv_requirement_fail", "certificate chain"),
     ]:
         with fixture(tmp_base, marker_mode="developer-id", codesign_mode=mode) as fx:
             fx.prepare_target()

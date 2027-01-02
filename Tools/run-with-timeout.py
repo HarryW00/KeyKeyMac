@@ -246,29 +246,16 @@ def run_command(args: ParsedArgs) -> int:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 2
 
-    try:
-        proc = subprocess.Popen(args.command, start_new_session=True)
-    except FileNotFoundError:
-        print(
-            f"[ERROR] run-with-timeout: command not found: {args.command[0]}",
-            file=sys.stderr,
-        )
-        return 127
-    except PermissionError:
-        print(
-            f"[ERROR] run-with-timeout: command not executable: {args.command[0]}",
-            file=sys.stderr,
-        )
-        return 126
-    except OSError as exc:
-        print(
-            f"[ERROR] run-with-timeout: failed to start {args.command[0]}: {exc}",
-            file=sys.stderr,
-        )
-        return 126
-
     handled_signals = (signal.SIGINT, signal.SIGTERM)
     previous_handlers: dict[int, object] = {}
+    pending_signal: int | None = None
+    waiting = False
+
+    def on_signal(signum: int, _frame: object) -> None:
+        nonlocal pending_signal
+        pending_signal = signum
+        if waiting:
+            raise WrapperInterrupted(signum)
 
     def ignore_signals_during_cleanup() -> None:
         for sig in handled_signals:
@@ -277,11 +264,45 @@ def run_command(args: ParsedArgs) -> int:
             except (OSError, ValueError):
                 pass
 
+    def restore_handlers() -> None:
+        for sig, handler in previous_handlers.items():
+            try:
+                signal.signal(sig, handler)
+            except (OSError, ValueError):
+                pass
+
+    # Install handlers before starting the child so a signal arriving between Popen and
+    # wait() is recorded and handled by the cleanup path once waiting begins.
+    for sig in handled_signals:
+        previous_handlers[sig] = signal.getsignal(sig)
+        signal.signal(sig, on_signal)
+
     try:
-        for sig in handled_signals:
-            previous_handlers[sig] = signal.getsignal(sig)
-            signal.signal(sig, _raise_wrapper_interrupted)
         try:
+            proc = subprocess.Popen(args.command, start_new_session=True)
+        except FileNotFoundError:
+            print(
+                f"[ERROR] run-with-timeout: command not found: {args.command[0]}",
+                file=sys.stderr,
+            )
+            return 127
+        except PermissionError:
+            print(
+                f"[ERROR] run-with-timeout: command not executable: {args.command[0]}",
+                file=sys.stderr,
+            )
+            return 126
+        except OSError as exc:
+            print(
+                f"[ERROR] run-with-timeout: failed to start {args.command[0]}: {exc}",
+                file=sys.stderr,
+            )
+            return 126
+
+        try:
+            waiting = True
+            if pending_signal is not None:
+                raise WrapperInterrupted(pending_signal)
             returncode = proc.wait(timeout=timeout_seconds)
         except subprocess.TimeoutExpired:
             ignore_signals_during_cleanup()
@@ -303,11 +324,7 @@ def run_command(args: ParsedArgs) -> int:
             return 128 + signal.SIGINT
         return normalize_returncode(returncode)
     finally:
-        for sig, handler in previous_handlers.items():
-            try:
-                signal.signal(sig, handler)
-            except (OSError, ValueError):
-                pass
+        restore_handlers()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
