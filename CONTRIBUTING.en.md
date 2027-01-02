@@ -26,7 +26,7 @@ KeyKey spans three repositories, with **`keithligh/KeyKeyWin`** serving as the *
 - **Small macOS bug fixes, tests, and docs:** Direct Pull Requests in this repository are welcome.
 - **Major features:** For shared engine features, new input modes, new `.plist` or FFI keys, ranking changes, or default-key changes, please open a short design issue in [`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin/issues/new/choose) first. For major macOS-native UI changes, open a short design issue in `KeyKeyMac` first so we can align UX and architecture before writing code.
 - **Protected file:** `DataTables/Relaxhk.cin` is the author's personal table; please do not modify it in PRs.
-- **Release versions:** Contributor PRs do not need to bump version numbers (`Info.plist`, `Localization.swift`, `Packaging/macOS/`, `EngineRust/Cargo.toml`, etc.) or edit `ReleaseNotes.md`; versions are updated by the maintainer at release time.
+- **Release versions:** Contributor PRs do not need to bump version numbers (`Info.plist`, `Localization.swift`, `Packaging/macOS/`, `EngineRust/Cargo.toml`, etc.) or edit `ReleaseNotes.md`; versions are updated by the maintainer at release time. Contributors must also not create tags, publish releases, merge PRs, or claim a release/merge occurred. The maintainer-only procedure is [`docs/RELEASE_PROCEDURE.md`](docs/RELEASE_PROCEDURE.md). Within an explicitly scoped release-readiness task assigned by the maintainer, truthful public-documentation corrections consistent with the existing version (for example fixing stale counts or trust wording) are permitted, but no version bump, new version heading, or release/tag/merge claim is allowed.
 
 ---
 
@@ -58,10 +58,22 @@ Prerequisites: macOS 13+, Xcode Command Line Tools, and Rust (`aarch64-apple-dar
 # Shared Rust engine unit tests (126 unit tests, plus 12 ABI + 5 Unicode boundary integration tests)
 cargo test --manifest-path EngineRust/Cargo.toml --lib
 
-# Full Universal macOS build, offline firewall audit, KeyKeyMacTests, and new M2 Swift suites
-./Tools/build-macos.sh
+# Full Universal macOS build, offline firewall audit, KeyKeyMacTests + new M2 Swift suites (KeyKeyM2*Tests), C ABI property harness, and packaging
+./Tools/build-macos.sh --package
 
-# Fixture tests (Python/shell), sync guards, FFI contract, test inventory, and surface coverage checks
+# Optional: also install to ~/Library/Input Methods/KeyKey.app for local testing
+./Tools/build-macos.sh --install-user
+
+# C ABI normal smoke/property harness and blocking AddressSanitizer gate
+./Tools/run-c-abi-tests.sh
+./Tools/run-sanitizer-tests.sh asan
+
+# Optional: TSan, Swift/Clang, and scheduled sanitizer set (pinned nightly-2026-12-30 with rust-src)
+./Tools/run-sanitizer-tests.sh tsan
+./Tools/run-sanitizer-tests.sh swift
+./Tools/run-sanitizer-tests.sh scheduled
+
+# Fixture tests (Python/shell with timeout wrapper), sync guards, FFI contract, test inventory, and surface coverage checks
 bash Tools/run-fixture-tests.sh
 python3 Tools/verify-sync-guards.py --repo-root .
 python3 Tools/check-ffi-contract.py --repo-root .
@@ -69,6 +81,13 @@ python3 Tools/test-inventory.py --check-docs
 python3 Tools/test-surface-inventory.py --repo-root .
 ```
 
-- Keep `KeyKey.app` strictly offline (zero networking symbols) and keep `EngineRust/` free of external Cargo crates.
-- Workflow and supply-chain policy (pinned actions, least-privilege permissions, build provenance): [`docs/SUPPLY_CHAIN.md`](docs/SUPPLY_CHAIN.md).
+- **Test counts and truthfulness:** Current `python3 Tools/test-inventory.py --check-docs` counts are 126 Rust unit tests, 12 ABI and 5 Unicode boundary integration tests, plus the 61-symbol C property harness (`Tools/tests/kk_abi_property.c`), M2 Swift suites (`KeyKeyM2*Tests`), and Python/shell fixture suites; do not document stale or unverified counts. Every test tier is bounded by `Tools/run-with-timeout.py` with `Tools/test-timeouts.env` and isolated temp roots.
+- **Fixed constraints:** Keep `KeyKey.app` strictly offline (zero networking symbols, zero telemetry; only the user-initiated updater inside `KeyKeyPreferences.app` may use the network); keep `EngineRust/` free of external Cargo crates and add no third-party dependencies (Python stdlib only for tools/tests); `EngineRust/`, `DataTables/`, and `Tools/BuildDatabase.py` are read-only downstream mirrors; `DataTables/Relaxhk.cin` is protected; keep `SmartCantonese` (`NewYale`) as the default input method with `Jyutping` last; keep the MIT license and never commit secrets, private keys, credentials, or Apple signing material.
+- **Procedure and security documents:**
+  - Maintainer-only release procedure (version bump, tags, publishing, key/credential prerequisites): [`docs/RELEASE_PROCEDURE.md`](docs/RELEASE_PROCEDURE.md)
+  - Workflow and supply-chain policy (pinned actions, least-privilege permissions, build provenance): [`docs/SUPPLY_CHAIN.md`](docs/SUPPLY_CHAIN.md)
+  - Frozen C ABI threading/ownership contract: [`docs/FFI_CONTRACT.md`](docs/FFI_CONTRACT.md)
+  - Offline update-signing key custody and rotation: [`docs/KEY_CUSTODY.md`](docs/KEY_CUSTODY.md)
+  - Platform fallback matrix, installer placement, and local data-permission facts: [`docs/SYSTEM_KNOWLEDGE.md`](docs/SYSTEM_KNOWLEDGE.md)
+  - M2 maintainer release-materials draft: [`docs/RELEASE_MATERIALS_M2.md`](docs/RELEASE_MATERIALS_M2.md)
 - Report security vulnerabilities privately via [GitHub Security Advisories](https://github.com/keithligh/KeyKeyMac/security/advisories/new).
