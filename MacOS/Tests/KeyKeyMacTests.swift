@@ -2243,23 +2243,28 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
 
         // Verify AppDelegate heals stale HIToolbox AppleEnabledInputSourcesPasteboard + AppleInputSourcesInUIOrderPasteboard in-process and always broadcasts 'isen' on forceInstalledNotify
         let appDelegateURL = repoRoot.appendingPathComponent("MacOS/IME/AppDelegate.swift")
+        let platformGuardSrc = (try? String(
+            contentsOf: repoRoot.appendingPathComponent("MacOS/Shared/KeyKeyPlatformGuards.swift"),
+            encoding: .utf8
+        )) ?? ""
         if let appDelegateSrc = try? String(contentsOf: appDelegateURL, encoding: .utf8) {
             expect(appDelegateSrc.contains("AppleInputSourcesInUIOrderPasteboard")
                    && appDelegateSrc.contains("AppleInputSourcesInUIOrderFlavor")
                    && appDelegateSrc.contains("rebuildUIOrderPasteboardInProcess")
-                   && appDelegateSrc.contains("defer { dlclose(handle) }")
-                   && appDelegateSrc.contains("TISCreateInputSourceList(nil, false)")
+                   && appDelegateSrc.contains("KeyKeyHIToolboxPasteboardRebuilder")
+                   && platformGuardSrc.contains("defer { lookup.closeLibrary(handle) }")
+                   && platformGuardSrc.contains("TISCreateInputSourceList(nil, false)")
                    && appDelegateSrc.contains("forceInstalledNotify && enabledInPrefs")
                    && appDelegateSrc.contains("AppleInstalledInputSourcesChangedNotification")
                    && appDelegateSrc.contains("AppleEnabledInputSourcesChangedNotification"),
-                   "S12: AppDelegate repopulates enabled/UIOrder pasteboards in-process (closing dlopen) and unconditionally broadcasts 'isen' on forceInstalledNotify")
+                   "S12: AppDelegate repopulates enabled/UIOrder pasteboards in-process via guarded HIToolbox probe (closing dlopen) and unconditionally broadcasts 'isen' on forceInstalledNotify")
             expect(appDelegateSrc.contains("--select-on-launch")
                    && appDelegateSrc.contains("selectInputSourceNotificationName")
                    && appDelegateSrc.contains("handleSelectInputSourceRequest"),
                    "S12: AppDelegate supports post-IMKServer --select-on-launch and distributed SelectInputSource requests")
-            expect(appDelegateSrc.contains("guard let copySym = dlsym(handle, \"_TSMCopySelectableInputSourcesInUIOrder\")")
+            expect(platformGuardSrc.contains("guard let copySym = lookup.resolveSymbol(in: handle, symbol: Self.copySelectableSourcesSymbol)")
                    && appDelegateSrc.components(separatedBy: "selectionChangeGeneration ==").count - 1 >= 2,
-                   "S12: AppDelegate guards pasteboard reset on _TSMCopySelectableInputSourcesInUIOrder availability and cancels delayed selection retries on superseding selection changes")
+                   "S12: guarded probe requires _TSMCopySelectableInputSourcesInUIOrder availability before pasteboard reset and AppDelegate cancels delayed selection retries on superseding selection changes")
         } else {
             expect(false, "S12: MacOS/IME/AppDelegate.swift readable at \(appDelegateURL.path)")
         }

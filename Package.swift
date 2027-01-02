@@ -20,7 +20,8 @@ let package = Package(
                 .unsafeFlags(["-Lbuild/universal", "-lkeykey_engine"]),
                 .linkedLibrary("sqlite3"),
                 .linkedFramework("CoreFoundation"),
-                .linkedFramework("AppKit")
+                .linkedFramework("AppKit"),
+                .linkedFramework("Carbon")
             ]
         )
     ]
