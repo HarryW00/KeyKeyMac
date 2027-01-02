@@ -351,12 +351,18 @@ private func updaterCandidateFrom(_ status: KeyKeyUpdateStatus) -> KeyKeyRelease
     return nil
 }
 
-private func updaterExpectedFailure(_ result: Result<String, KeyKeyUpdateFailure>, _ label: String) {
+private func updaterExpectedFailure(
+    _ result: Result<String, KeyKeyUpdateFailure>,
+    _ label: String,
+    category: KeyKeyUpdateFailureCategory
+) {
     switch result {
-    case .success:
-        expect(false, label)
+    case .success(let value):
+        expect(false, "\(label) (unexpectedly succeeded with \(value))")
     case .failure(let failure):
-        expect(true, "\(label) [\(failure.category)]")
+        let detail = failure.technicalDetail
+        expect(failure.category == category && !detail.isEmpty,
+               "\(label) [\(failure.category)] \(detail)")
     }
 }
 
@@ -435,11 +441,13 @@ func runUpdaterTests() {
 
         updaterExpectedFailure(
             KeyKeyChecksumManifest.digest(for: "", from: Data(updaterManifestLine(validHex, installerAssetName).utf8)),
-            "U-MAN-01: manifest rejects empty asset name"
+            "U-MAN-01: manifest rejects empty asset name",
+            category: .malformedChecksum
         )
         updaterExpectedFailure(
             KeyKeyChecksumManifest.digest(for: "../x", from: Data(updaterManifestLine(validHex, "../x").utf8)),
-            "U-MAN-01: manifest rejects traversal asset name"
+            "U-MAN-01: manifest rejects traversal asset name",
+            category: .malformedChecksum
         )
         expect(KeyKeyChecksumManifest.isValidDigestHex(validHex), "U-MAN-01: isValidDigestHex accepts 64 hex")
         expect(!KeyKeyChecksumManifest.isValidDigestHex(String(repeating: "a", count: 63)), "U-MAN-01: isValidDigestHex rejects 63 hex")
@@ -471,7 +479,8 @@ func runUpdaterTests() {
                     for: installerAssetName,
                     from: Data("\(badHex)  \(installerAssetName)\n".utf8)
                 ),
-                "U-MAN-02: malformed digest variant \(idx)"
+                "U-MAN-02: malformed digest variant \(idx)",
+                category: .malformedChecksum
             )
         }
 
@@ -488,7 +497,8 @@ func runUpdaterTests() {
         for (idx, line) in malformedLines.enumerated() {
             updaterExpectedFailure(
                 KeyKeyChecksumManifest.digest(for: installerAssetName, from: Data(line.utf8)),
-                "U-MAN-02: rejects malformed manifest line \(idx)"
+                "U-MAN-02: rejects malformed manifest line \(idx)",
+                category: .malformedChecksum
             )
         }
 
@@ -496,56 +506,66 @@ func runUpdaterTests() {
         let duplicateSame = "\(validHex)  \(installerAssetName)\n\(validHex)  \(installerAssetName)\n"
         updaterExpectedFailure(
             KeyKeyChecksumManifest.digest(for: installerAssetName, from: Data(duplicateSame.utf8)),
-            "U-MAN-03: rejects duplicate filename with same digest"
+            "U-MAN-03: rejects duplicate filename with same digest",
+            category: .malformedChecksum
         )
         let duplicateConflict = "\(validHex)  \(installerAssetName)\n\(zeroHex)  \(installerAssetName)\n"
         updaterExpectedFailure(
             KeyKeyChecksumManifest.digest(for: installerAssetName, from: Data(duplicateConflict.utf8)),
-            "U-MAN-03: rejects duplicate filename with conflicting digest"
+            "U-MAN-03: rejects duplicate filename with conflicting digest",
+            category: .malformedChecksum
         )
 
         // Encoding and line-ending rules
         let body = Data(updaterManifestLine(validHex, installerAssetName).utf8)
         updaterExpectedFailure(
             KeyKeyChecksumManifest.digest(for: installerAssetName, from: Data([0xEF, 0xBB, 0xBF]) + body),
-            "U-MAN-03: rejects UTF-8 BOM"
+            "U-MAN-03: rejects UTF-8 BOM",
+            category: .malformedChecksum
         )
         updaterExpectedFailure(
             KeyKeyChecksumManifest.digest(for: installerAssetName, from: Data("\(validHex)  \(installerAssetName)\r\n".utf8)),
-            "U-MAN-03: rejects CRLF line endings"
+            "U-MAN-03: rejects CRLF line endings",
+            category: .malformedChecksum
         )
         updaterExpectedFailure(
             KeyKeyChecksumManifest.digest(
                 for: installerAssetName,
                 from: Data("\(validHex)  Other.dmg\n\n\(validHex)  \(installerAssetName)\n".utf8)
             ),
-            "U-MAN-03: rejects blank interior line"
+            "U-MAN-03: rejects blank interior line",
+            category: .malformedChecksum
         )
         updaterExpectedFailure(
             KeyKeyChecksumManifest.digest(
                 for: installerAssetName,
                 from: Data("\(validHex)  Other.dmg\n   \n\(validHex)  \(installerAssetName)\n".utf8)
             ),
-            "U-MAN-03: rejects whitespace-only line"
+            "U-MAN-03: rejects whitespace-only line",
+            category: .malformedChecksum
         )
         updaterExpectedFailure(
             KeyKeyChecksumManifest.digest(for: installerAssetName, from: Data([0xFF])),
-            "U-MAN-03: rejects invalid UTF-8"
+            "U-MAN-03: rejects invalid UTF-8",
+            category: .malformedChecksum
         )
         updaterExpectedFailure(
             KeyKeyChecksumManifest.digest(for: installerAssetName, from: Data()),
-            "U-MAN-03: rejects empty manifest data"
+            "U-MAN-03: rejects empty manifest data",
+            category: .malformedChecksum
         )
         updaterExpectedFailure(
             KeyKeyChecksumManifest.digest(for: installerAssetName, from: Data("\n".utf8)),
-            "U-MAN-03: rejects newline-only manifest"
+            "U-MAN-03: rejects newline-only manifest",
+            category: .malformedChecksum
         )
         updaterExpectedFailure(
             KeyKeyChecksumManifest.digest(
                 for: installerAssetName,
                 from: Data("\(validHex)  \(installerAssetName)\n\n".utf8)
             ),
-            "U-MAN-03: rejects double trailing newline"
+            "U-MAN-03: rejects double trailing newline",
+            category: .malformedChecksum
         )
         let oversized = Data(repeating: 0x61, count: KeyKeyChecksumManifest.maxBytes + 1)
         let oversizedResult = KeyKeyChecksumManifest.digest(for: installerAssetName, from: oversized)
@@ -561,12 +581,14 @@ func runUpdaterTests() {
             let line = "\(validHex)  \(unsafe)\n"
             updaterExpectedFailure(
                 KeyKeyChecksumManifest.digest(for: installerAssetName, from: Data(line.utf8)),
-                "U-MAN-04: rejects unsafe entry filename variant \(idx)"
+                "U-MAN-04: rejects unsafe entry filename variant \(idx)",
+                category: .malformedChecksum
             )
             let mixed = "\(validHex)  \(installerAssetName)\n\(line)"
             updaterExpectedFailure(
                 KeyKeyChecksumManifest.digest(for: installerAssetName, from: Data(mixed.utf8)),
-                "U-MAN-04: rejects manifest containing unsafe filename variant \(idx)"
+                "U-MAN-04: rejects manifest containing unsafe filename variant \(idx)",
+                category: .malformedChecksum
             )
         }
     }
@@ -972,7 +994,11 @@ func runUpdaterTests() {
             expect(!fm.fileExists(atPath: installerURL.path) && !fm.fileExists(atPath: stageDir.path),
                    "U-DL-01: cleanup helper removes staged file and staging directory")
             KeyKeyUpdateChecker.cleanupStagingDirectory(containing: installerURL)
-            expect(true, "U-DL-01: cleanup helper is safe for already-removed staging path")
+            let stagingAfterRepeat = Set(updaterStagingDirs().map { $0.standardizedFileURL.path })
+            expect(!fm.fileExists(atPath: installerURL.path)
+                   && !fm.fileExists(atPath: stageDir.path)
+                   && !stagingAfterRepeat.contains(stageDir.standardizedFileURL.path),
+                   "U-DL-01: cleanup helper is safe for already-removed staging path")
 
             // Cleanup must never delete unrelated temp files or another run's staging base.
             let activeBase = KeyKeyUpdateChecker.stagingBaseDirectory().standardizedFileURL

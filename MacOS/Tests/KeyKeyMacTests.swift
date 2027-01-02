@@ -186,11 +186,14 @@ private func runUnicodeBoundaryTests() {
         } else {
             expect(false, "Q-STR-02: CinHelper UTF-16LE BOM-only succeeds")
         }
-        if case .failure = KeyKeyCinHelper.decodeTraditionalTextBytes(Data([0xFF, 0xFE, 0x41])) {
-            expect(true, "Q-STR-02: CinHelper rejects truncated UTF-16LE odd byte")
+        let truncatedUtf16Result = KeyKeyCinHelper.decodeTraditionalTextBytes(Data([0xFF, 0xFE, 0x41]))
+        let truncatedUtf16Rejected: Bool
+        if case .failure = truncatedUtf16Result {
+            truncatedUtf16Rejected = true
         } else {
-            expect(false, "Q-STR-02: CinHelper rejects truncated UTF-16LE odd byte")
+            truncatedUtf16Rejected = false
         }
+        expect(truncatedUtf16Rejected, "Q-STR-02: CinHelper rejects truncated UTF-16LE odd byte")
         let unicodeSample = "%gen_inp\n%ename 香港測試𨋢😀 e\u{0301}\n%chardef begin\na 香ABC港\n%chardef end\n"
         if case .success(let decoded) = KeyKeyCinHelper.decodeTraditionalTextBytes(Data(unicodeSample.utf8)) {
             expect(decoded == unicodeSample, "Q-STR-02: CinHelper round-trips CJK/HKSCS/emoji/combining UTF-8")
@@ -220,11 +223,14 @@ private func runUnicodeBoundaryTests() {
         } else {
             expect(false, "Q-STR-02: CustomAssociatedPhrases parses Unicode sample")
         }
-        if case .failure = KeyKeyPlistStore.parseCustomAssociatedPhrasesBytes(Data([0xEF, 0xBB, 0xBF, 0xE9])) {
-            expect(true, "Q-STR-02: CustomAssociatedPhrases rejects invalid UTF-8 after BOM")
+        let invalidAfterBomResult = KeyKeyPlistStore.parseCustomAssociatedPhrasesBytes(Data([0xEF, 0xBB, 0xBF, 0xE9]))
+        let invalidAfterBomRejected: Bool
+        if case .failure = invalidAfterBomResult {
+            invalidAfterBomRejected = true
         } else {
-            expect(false, "Q-STR-02: CustomAssociatedPhrases rejects invalid UTF-8 after BOM")
+            invalidAfterBomRejected = false
         }
+        expect(invalidAfterBomRejected, "Q-STR-02: CustomAssociatedPhrases rejects invalid UTF-8 after BOM")
     }
 }
 

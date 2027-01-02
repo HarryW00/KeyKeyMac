@@ -264,8 +264,9 @@ private func runPerm01(_ dataDir: String) {
     )
     let installResult = KeyKeyCinHelper.installCinHeadless(userDir: root, sourcePath: sourceCin)
     switch installResult {
-    case .success:
-        expect(true, "D-PERM-01: custom .cin install succeeds")
+    case .success(let info):
+        expect(!info.filePath.isEmpty && exists(info.filePath) && modeOf(info.filePath) == 0o600,
+               "D-PERM-01: custom .cin install succeeds")
     case .failure(let err):
         expect(false, "D-PERM-01: custom .cin install failed (\(err.message))")
     }
@@ -1169,7 +1170,7 @@ private func runEdge04() {
         aclSetOK = false
     }
     if aclSetOK {
-        expect(true, "D-EDGE-04: extended ACL fixture applied via chmod +a")
+        expect(testHasExtendedACL(aclFile), "D-EDGE-04: extended ACL fixture applied via chmod +a")
         let aclReport = KeyKeyUserDataPermissions.migrateUserDataTree(rootPath: aclRoot)
         expect(aclReport.residualACLCount >= 1 && aclReport.residualACLPaths.contains(aclFile),
                "D-EDGE-04: extended ACL residual path reported honestly")
@@ -1271,7 +1272,8 @@ private func runISO01() {
         expect(std.hasPrefix(runRoot + "/") || std == runRoot,
                "D-ISO-01: KEYKEY_USER_DIR is scoped inside KEYKEY_TEST_ROOT")
     } else {
-        expect(true, "D-ISO-01: no ambient KEYKEY_USER_DIR (fallback root isolation active)")
+        expect(env["KEYKEY_USER_DIR"] == nil,
+               "D-ISO-01: no ambient KEYKEY_USER_DIR (fallback root isolation active)")
     }
     let src = (try? String(contentsOfFile: #filePath, encoding: .utf8)) ?? ""
     // Construct the forbidden host-path prefix at runtime so this assertion never trips itself.

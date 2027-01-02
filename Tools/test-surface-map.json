@@ -1,0 +1,556 @@
+{
+  "MacOS/Shared/CinHelper.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "MacOS/Tests/KeyKeyM2DataPermissionTests.swift",
+      "MacOS/Tests/KeyKeyM2BoundaryFuzzTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Shared/KeyKeyBundleValidation.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyM2InstallerPlacementTests.swift",
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/tests/test_installer_scripts.py",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Shared/KeyKeyEngineWrapper.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "MacOS/Tests/KeyKeyM2BoundaryFuzzTests.swift",
+      "Tools/tests/test_ffi_contract.py",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Shared/KeyKeyIconRenderer.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Shared/KeyKeyPlatformGuards.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyM2PlatformGuardTests.swift",
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Shared/KeyKeyTheme.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "MacOS/Tests/KeyKeyM2PlatformGuardTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Shared/KeyKeyWireDecoder.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyM2BoundaryFuzzTests.swift",
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/tests/test_ffi_contract.py",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Shared/Localization.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Shared/MacKeyTranslator.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Shared/PlistStore.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "MacOS/Tests/KeyKeyM2DataPermissionTests.swift",
+      "MacOS/Tests/KeyKeyM2BoundaryFuzzTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Shared/UserDataPermissions.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyM2DataPermissionTests.swift",
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/IME/AppDelegate.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "MacOS/Tests/KeyKeyM2PlatformGuardTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/IME/CandidatePanel.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/IME/FloatingBarPanel.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/IME/FloatingInputBufferPanel.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/IME/KeyKeyInputController.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "MacOS/Tests/KeyKeyM2BoundaryFuzzTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/IME/PunctuationKeyboardPanel.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/IME/SymbolPanel.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/IME/ToolTipAndToastPanel.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/IME/main.swift": {
+    "type": "automated",
+    "suites": [
+      "Tools/build-macos.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "MacOS/Preferences/PreferencesMain.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "MacOS/Tests/KeyKeyM2PlatformGuardTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Preferences/PreferencesStore.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "MacOS/Tests/KeyKeyM2DataPermissionTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Preferences/PreferencesTabsCore.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/tests/test_audit_privacy_license.py",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Preferences/PreferencesTabsExtra.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Preferences/UpdateAuthenticity.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyUpdaterTests.swift",
+      "Tools/tests/test_update_auth_tool.py",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Preferences/UpdateChecker.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyUpdaterTests.swift",
+      "Tools/tests/test_audit_privacy_license.py",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Preferences/UpdateCoordinator.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyUpdaterTests.swift",
+      "MacOS/Tests/KeyKeyM2PlatformGuardTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Preferences/UpdateModels.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyUpdaterTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "MacOS/Preferences/UpdateStrings.swift": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyUpdaterTests.swift",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "Tools/BuildDatabase.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_sync_guards.py",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/IconGen.swift": {
+    "type": "automated",
+    "suites": [
+      "Tools/build-macos.sh",
+      "MacOS/Tests/KeyKeyMacTests.swift"
+    ]
+  },
+  "Tools/LicenseGen.swift": {
+    "type": "automated",
+    "suites": [
+      "Tools/build-macos.sh",
+      "MacOS/Tests/KeyKeyMacTests.swift"
+    ]
+  },
+  "Tools/ScreenshotGen.swift": {
+    "type": "manual-only",
+    "rationale": "Generates README screenshots for visual review; AppKit/SwiftUI rasterization is non-deterministic across OS and SDK versions, so it is not a golden CI suite and is not invoked by build, CI, or tests.",
+    "command": "./Tools/build-macos.sh --package && swiftc -O -sdk \"$(xcrun --show-sdk-path)\" -D KEYKEY_SCREENSHOT_GEN -import-objc-header include/keykey_engine_ffi.h MacOS/Shared/*.swift MacOS/Preferences/*.swift $(find MacOS/IME -maxdepth 1 -name '*.swift' ! -name main.swift | LC_ALL=C sort) build/generated/KeyKeyBuildConfig.swift Tools/ScreenshotGen.swift build/universal/libkeykey_engine.a -lsqlite3 -framework CoreFoundation -framework CoreText -framework AppKit -framework SwiftUI -framework Carbon -framework InputMethodKit -framework CryptoKit -framework Security -o build/ScreenshotGen && build/ScreenshotGen build/stage/KeyKey.app/Contents/Resources docs/assets",
+    "smoke": "tmp=$(mktemp -d) && trap 'rm -rf \"$tmp\"' EXIT && version=$(sed -n 's/^version = \"\\([^\"]*\\)\".*/\\1/p' EngineRust/Cargo.toml | tr -d '\\r' | head -n 1) && python3 Tools/generate-release-config.py --config Tools/release-channel.conf --version \"$version\" --output \"$tmp/KeyKeyBuildConfig.swift\" >/dev/null && swiftc -typecheck -sdk \"$(xcrun --show-sdk-path)\" -D KEYKEY_SCREENSHOT_GEN -import-objc-header include/keykey_engine_ffi.h $(find MacOS/Shared MacOS/Preferences -maxdepth 1 -name '*.swift' | LC_ALL=C sort) $(find MacOS/IME -maxdepth 1 -name '*.swift' ! -name main.swift | LC_ALL=C sort) \"$tmp/KeyKeyBuildConfig.swift\" Tools/ScreenshotGen.swift -framework AppKit -framework CoreGraphics -framework CoreText -framework SwiftUI -framework Carbon -framework InputMethodKit -framework Security -framework CryptoKit"
+  },
+  "Tools/audit-privacy-license.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_audit_privacy_license.py",
+      "Tools/tests/test_ffi_contract.py",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/build-macos.sh": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_test_harness.py",
+      "MacOS/Tests/KeyKeyM2InstallerPlacementTests.swift",
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/check-ffi-contract.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_ffi_contract.py",
+      "Tools/run-c-abi-tests.sh",
+      "Tools/run-fixture-tests.sh"
+    ]
+  },
+  "Tools/check-version-consistency.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_config_version.py",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "Tools/ci-attestation-support.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_ci_workflows.py",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/generate-release-config.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_config_version.py",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "Tools/run-c-abi-tests.sh": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_c_abi_property.py",
+      "Tools/tests/test_test_harness.py",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/run-fixture-tests.sh": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_test_harness.py",
+      "Tools/tests/test_ci_workflows.py",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/run-sanitizer-tests.sh": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_c_abi_property.py",
+      "Tools/tests/test_test_harness.py",
+      ".github/workflows/ci-sanitizers.yml"
+    ]
+  },
+  "Tools/run-with-timeout.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_test_harness.py",
+      "Tools/tests/test_ci_workflows.py"
+    ]
+  },
+  "Tools/sync-from-keykeywin.sh": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_sync_guards.py",
+      "Tools/tests/test_audit_privacy_license.py"
+    ]
+  },
+  "Tools/sync-guards.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_sync_guards.py",
+      "Tools/tests/test_ffi_contract.py"
+    ]
+  },
+  "Tools/test-inventory.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_test_harness.py",
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/test-surface-inventory.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_test_harness.py",
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/verify-sync-guards.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_sync_guards.py",
+      "Tools/tests/test_ffi_contract.py",
+      "Tools/run-fixture-tests.sh"
+    ]
+  },
+  "Tools/release/keykey-update-auth.swift": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_update_auth_tool.py",
+      "MacOS/Tests/KeyKeyUpdaterTests.swift"
+    ]
+  },
+  "Tools/release/notarize-and-staple.sh": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_release_pipeline.sh",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "Tools/release/render-release-notes.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_render_notes.py",
+      "Tools/tests/test_release_docs.py"
+    ]
+  },
+  "Tools/release/sign-installer.sh": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_installer_scripts.py",
+      "Tools/tests/test_release_pipeline.sh"
+    ]
+  },
+  "Tools/release/verify-release-assets.sh": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_release_pipeline.sh",
+      "Tools/tests/test_ci_workflows.py"
+    ]
+  },
+  "Tools/release/verify-signed-artifacts.sh": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_release_pipeline.sh",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "Tools/tests/test_audit_privacy_license.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/tests/test_c_abi_property.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/tests/test_ci_workflows.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/tests/test_config_version.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/tests/test_ffi_contract.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/tests/test_installer_scripts.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/tests/test_release_docs.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/tests/test_release_pipeline.sh": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/tests/test_render_notes.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/tests/test_sync_guards.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/tests/test_test_harness.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/tests/test_update_auth_tool.py": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-fixture-tests.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/tests/kk_abi_property.c": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_c_abi_property.py",
+      "Tools/run-c-abi-tests.sh",
+      ".github/workflows/ci-sanitizers.yml"
+    ]
+  },
+  "Tools/tests/kk_abi_smoke.c": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-c-abi-tests.sh",
+      "Tools/build-macos.sh",
+      ".github/workflows/ci-release.yml"
+    ]
+  },
+  "Tools/tests/kk_swift_sanitizer_smoke.swift": {
+    "type": "automated",
+    "suites": [
+      "Tools/run-sanitizer-tests.sh",
+      "Tools/tests/test_c_abi_property.py",
+      ".github/workflows/ci-sanitizers.yml"
+    ]
+  },
+  "Packaging/macOS/scripts/postinstall": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyM2InstallerPlacementTests.swift",
+      "Tools/tests/test_installer_scripts.py",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "Packaging/macOS/scripts/preinstall": {
+    "type": "automated",
+    "suites": [
+      "Tools/tests/test_installer_scripts.py",
+      "Tools/tests/test_release_pipeline.sh",
+      "Tools/build-macos.sh"
+    ]
+  },
+  "Packaging/macOS/Uninstall KeyKeyMac.command": {
+    "type": "automated",
+    "suites": [
+      "MacOS/Tests/KeyKeyMacTests.swift",
+      "MacOS/Tests/KeyKeyM2InstallerPlacementTests.swift",
+      "Tools/tests/test_installer_scripts.py"
+    ]
+  },
+  "EngineRust/tests/ffi_abi_smoke.rs": {
+    "type": "automated",
+    "suites": [
+      "Tools/build-macos.sh",
+      "Tools/tests/test_ffi_contract.py"
+    ]
+  },
+  "EngineRust/tests/text_boundary_unicode.rs": {
+    "type": "automated",
+    "suites": [
+      "Tools/build-macos.sh",
+      "Tools/tests/test_ffi_contract.py"
+    ]
+  }
+}

@@ -9,6 +9,7 @@ static wiring of the build/test shell scripts.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -24,6 +25,11 @@ FIXTURE_RUNNER = ROOT / "Tools/run-fixture-tests.sh"
 BUILD_SCRIPT = ROOT / "Tools/build-macos.sh"
 C_ABI_SCRIPT = ROOT / "Tools/run-c-abi-tests.sh"
 SANITIZER_SCRIPT = ROOT / "Tools/run-sanitizer-tests.sh"
+INVENTORY_TOOL = ROOT / "Tools/test-inventory.py"
+SURFACE_TOOL = ROOT / "Tools/test-surface-inventory.py"
+SURFACE_MAP = ROOT / "Tools/test-surface-map.json"
+WORKFLOW_DIR = ROOT / ".github" / "workflows"
+RELEASE_WORKFLOWS = sorted(WORKFLOW_DIR.glob("ci-release*.yml"))
 
 REQUIRED_TIMEOUTS = {
     "KEYKEY_TIMEOUT_BUILD": "900",
@@ -94,6 +100,20 @@ def load_wrapper_module():
     spec = importlib.util.spec_from_file_location("kk_run_with_timeout_fixture", WRAPPER)
     if spec is None or spec.loader is None:
         raise RuntimeError("unable to load run-with-timeout.py module")
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+def load_python_module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"unable to load module from {path}")
     module = importlib.util.module_from_spec(spec)
     previous = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
@@ -1016,6 +1036,603 @@ def test_timeout_wrapper_unique_tmpdir_concurrency() -> None:
         )
 
 
+
+def test_inventory_parser_fixtures() -> None:
+    inventory = load_python_module("kk_test_inventory_fixture", INVENTORY_TOOL)
+    with tempfile.TemporaryDirectory(prefix="kk-inventory-parser-") as tmp_text:
+        tmp = Path(tmp_text)
+        (tmp / "EngineRust" / "src").mkdir(parents=True)
+        (tmp / "EngineRust" / "tests").mkdir(parents=True)
+        (tmp / "Tools" / "tests").mkdir(parents=True)
+        (tmp / "MacOS" / "Tests").mkdir(parents=True)
+        (tmp / "EngineRust" / "src" / "lib.rs").write_text(
+            "#[test]\n"
+            "fn alpha() {}\n"
+            "// #[test]\n"
+            "// fn commented_out() {}\n"
+            "/*\n"
+            "#[test]\n"
+            "fn block_commented() {}\n"
+            "*/\n"
+            "#[test]\n"
+            "#[ignore]\n"
+            "fn ignored_one() {}\n"
+            "#[cfg(test)]\n"
+            "mod tests {\n"
+            "    #[test]\n"
+            "    fn beta() {}\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (tmp / "EngineRust" / "tests" / "ffi_abi_smoke.rs").write_text(
+            "#[test]\nfn abi_one() {}\n#[test]\nfn abi_two() {}\n", encoding="utf-8"
+        )
+        (tmp / "EngineRust" / "tests" / "text_boundary_unicode.rs").write_text(
+            "#[test]\nfn unicode_one() {}\n", encoding="utf-8"
+        )
+        (tmp / "Tools" / "tests" / "kk_abi_smoke.c").write_text(
+            "/* 1. First */\nint main(void) { return 0; }\n/* 2. Second */\n", encoding="utf-8"
+        )
+        (tmp / "Tools" / "tests" / "kk_abi_property.c").write_text(
+            "#define KK_EXPECTED_SYMBOLS 2u\n"
+            "#define KK_CASE(sym, fam, valid_fn, malformed_fn) { #sym, fam, valid_fn, malformed_fn }\n"
+            "static const KkSymbolCase cases[] = {\n"
+            '    KK_CASE(kk_alpha, "memory", a, b),\n'
+            "    // KK_CASE(kk_commented, \"memory\", a, b),\n"
+            '    /* KK_CASE(kk_block, "memory", a, b), */\n'
+            '    KK_CASE(kk_beta, "runtime", a, b),\n'
+            "};\n",
+            encoding="utf-8",
+        )
+        (tmp / "MacOS" / "Tests" / "KeyKeyMacTests.swift").write_text(
+            "private func runAllTests() {\n"
+            '    expect(false, "Q-STR-02: fixture sample")\n'
+            '    // expect(false, "S9: commented")\n'
+            '    expect(false, "S1: second sample")\n'
+            "}\n",
+            encoding="utf-8",
+        )
+        (tmp / "Tools" / "tests" / "test_dummy.py").write_text(
+            "import unittest\n"
+            "class SampleTests(unittest.TestCase):\n"
+            "    def test_a(self):\n"
+            "        pass\n"
+            "    def test_b(self):\n"
+            "        pass\n"
+            "    # def test_comment(self): pass\n"
+            '    TEXT = "def test_in_string(self): pass"\n'
+            "def test_top():\n"
+            "    pass\n"
+            "@unittest.skip(\"later\")\n"
+            "def test_skipped():\n"
+            "    pass\n",
+            encoding="utf-8",
+        )
+        (tmp / "Tools" / "tests" / "test_dummy.sh").write_text(
+            '#!/usr/bin/env bash\nassert_failure "one"\nassert_failure "two"\n', encoding="utf-8"
+        )
+        derived = inventory.derive_inventory(tmp)
+        check(
+            derived["rust_unit"]["total"] == 3
+            and derived["rust_unit"]["ignored"] == 1
+            and derived["rust_unit"]["cfg_test_modules"] == 1,
+            f"comment-stripped Rust unit counting reports 3 tests, 1 #[ignore], 1 cfg(test) ({derived['rust_unit']})",
+        )
+        check(
+            derived["rust_integration"]["files"]["ffi_abi_smoke.rs"]["tests"] == 2
+            and derived["rust_integration"]["files"]["text_boundary_unicode.rs"]["tests"] == 1,
+            "Rust integration tests counted per file",
+        )
+        check(
+            derived["c_harness"]["files"]["kk_abi_property.c"]["cases"] == 2
+            and derived["c_harness"]["files"]["kk_abi_smoke.c"]["cases"] == 2
+            and derived["c_harness"]["files"]["kk_abi_property.c"]["marker"] == "KK_CASE",
+            f"C harness table/section counts ignore commented entries ({derived['c_harness']['files']})",
+        )
+        swift_files = derived["swift_suites"]["files"]
+        check(
+            "KeyKeyMacTests.swift" in swift_files
+            and swift_files["KeyKeyMacTests.swift"]["ids"] == ["Q-STR-02", "S1"]
+            and swift_files["KeyKeyMacTests.swift"]["entry_functions"] == ["runAllTests"],
+            f"Swift suite parser counts IDs and entry function ({swift_files})",
+        )
+        dummy = derived["python_suites"]["files"]["test_dummy.py"]
+        check(
+            dummy["test_functions"] == 4
+            and dummy["skipped"] == 1
+            and dummy["test_names"].count("SampleTests.test_a") == 1,
+            f"Python AST parser counts def test_ functions and reports skips separately ({dummy})",
+        )
+        check(
+            derived["shell_suites"]["files"]["test_dummy.sh"]["case_invocations"] == 2,
+            "shell suite parser counts case marker invocations",
+        )
+        check(not derived["errors"], f"clean parser fixture has no inventory errors ({derived['errors']})")
+
+        # Duplicate names fail visibly.
+        (tmp / "EngineRust" / "src" / "dup.rs").write_text(
+            "#[test]\nfn same_name() {}\n#[test]\nfn same_name() {}\n", encoding="utf-8"
+        )
+        (tmp / "Tools" / "tests" / "test_dups.py").write_text(
+            "def test_same():\n    pass\ndef test_same():\n    pass\n", encoding="utf-8"
+        )
+        (tmp / "MacOS" / "Tests" / "KeyKeyM2FakeTests.swift").write_text(
+            "private func runAllTests() {\n"
+            '    expect(false, "Q-STR-02: duplicate ID across suite files")\n'
+            "}\n",
+            encoding="utf-8",
+        )
+        dup_derived = inventory.derive_inventory(tmp)
+        combined_errors = "\n".join(dup_derived["errors"])
+        check(
+            "duplicate Rust test name 'same_name'" in combined_errors
+            and "duplicate Python test name 'test_same'" in combined_errors
+            and "duplicate Swift test ID 'Q-STR-02'" in combined_errors,
+            f"duplicate test names/IDs are reported with file names ({combined_errors})",
+        )
+        check(
+            dup_derived["rust_unit"]["total"] == 5,
+            "duplicate Rust test names are still counted before failing",
+        )
+
+    result = subprocess.run(
+        [sys.executable, str(INVENTORY_TOOL), "--repo-root", str(ROOT), "--json"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=clean_env(),
+    )
+    parsed_ok = False
+    try:
+        payload = json.loads(result.stdout)
+        parsed_ok = (
+            payload["rust_unit"]["total"] == 126
+            and payload["rust_integration"]["files"]["ffi_abi_smoke.rs"]["tests"] == 12
+            and payload["rust_integration"]["files"]["text_boundary_unicode.rs"]["tests"] == 5
+            and payload["c_harness"]["files"]["kk_abi_property.c"]["cases"] == 61
+            and payload["c_harness"]["files"]["kk_abi_smoke.c"]["cases"] == 6
+            and payload["swift_suites"]["count"] >= 6
+            and payload["swift_suites"]["m2_suites"] == 4
+        )
+    except (json.JSONDecodeError, KeyError, TypeError):
+        parsed_ok = False
+    check(
+        result.returncode == 0 and parsed_ok,
+        f"test-inventory.py --json emits current derived counts (rc={result.returncode})",
+    )
+
+
+def _write_mini_inventory_repo(root: Path) -> None:
+    (root / "EngineRust" / "src").mkdir(parents=True)
+    (root / "EngineRust" / "tests").mkdir(parents=True)
+    (root / "Tools" / "tests").mkdir(parents=True)
+    (root / "MacOS" / "Tests").mkdir(parents=True)
+    (root / "docs").mkdir(parents=True)
+    (root / "EngineRust" / "src" / "lib.rs").write_text(
+        "#[test]\nfn a() {}\n#[test]\nfn b() {}\n", encoding="utf-8"
+    )
+    (root / "EngineRust" / "tests" / "ffi_abi_smoke.rs").write_text(
+        "#[test]\nfn abi() {}\n", encoding="utf-8"
+    )
+    (root / "EngineRust" / "tests" / "text_boundary_unicode.rs").write_text(
+        "#[test]\nfn unicode() {}\n", encoding="utf-8"
+    )
+    (root / "MacOS" / "Tests" / "KeyKeyMacTests.swift").write_text(
+        'private func runAllTests() {\n    expect(false, "S1: fixture")\n}\n',
+        encoding="utf-8",
+    )
+    (root / "Tools" / "tests" / "test_dummy.py").write_text(
+        "def test_one():\n    pass\n", encoding="utf-8"
+    )
+    commands = (
+        "bash Tools/run-fixture-tests.sh\n"
+        "python3 Tools/verify-sync-guards.py --repo-root .\n"
+        "python3 Tools/check-ffi-contract.py --repo-root .\n"
+        "python3 Tools/test-inventory.py --check-docs\n"
+        "python3 Tools/test-surface-inventory.py --repo-root .\n"
+    )
+    (root / "README.md").write_text(
+        "Rust 測試 (2 單元 + 1 ABI + 1 Unicode)\nKeyKeyM2\nC ABI property harness\n" + commands,
+        encoding="utf-8",
+    )
+    (root / "README.en.md").write_text(
+        "Rust tests (2 unit + 1 ABI + 1 Unicode)\nKeyKeyM2\nC ABI property harness\n" + commands,
+        encoding="utf-8",
+    )
+    (root / "CONTRIBUTING.md").write_text(
+        "2 項\n1 ABI\n1 Unicode\n" + commands, encoding="utf-8"
+    )
+    (root / "CONTRIBUTING.en.md").write_text(
+        "2 unit\n1 ABI\n1 Unicode\n" + commands, encoding="utf-8"
+    )
+    (root / "ReleaseNotes.md").write_text(
+        "2 項 Rust 核心單元測試\n2 Rust unit tests\n", encoding="utf-8"
+    )
+    (root / "docs" / "RELEASE_PROCEDURE.md").write_text(
+        "2 Rust unit tests\n1 ABI smoke tests\n1 Unicode boundary tests\n" + commands,
+        encoding="utf-8",
+    )
+
+
+def test_inventory_docs_check_fixtures() -> None:
+    current = subprocess.run(
+        [sys.executable, str(INVENTORY_TOOL), "--repo-root", str(ROOT), "--check-docs"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=clean_env(),
+    )
+    check(
+        current.returncode == 0
+        and "[PASS] Test inventory verified" in current.stdout
+        and "126 Rust unit" in current.stdout,
+        f"current repo docs inventory check passes truthfully (rc={current.returncode})",
+    )
+
+    def run_check(root: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(INVENTORY_TOOL), "--repo-root", str(root), "--check-docs"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env=clean_env(),
+        )
+
+    with tempfile.TemporaryDirectory(prefix="kk-inventory-docs-") as tmp_text:
+        tmp = Path(tmp_text)
+        _write_mini_inventory_repo(tmp)
+        baseline = run_check(tmp)
+        check(
+            baseline.returncode == 0 and "[PASS] Test inventory verified" in baseline.stdout,
+            f"mini inventory docs fixture passes (rc={baseline.returncode}, err={baseline.stderr!r})",
+        )
+
+        readme = tmp / "README.md"
+        original_readme = readme.read_text(encoding="utf-8")
+        for stale in ("114", "107"):
+            readme.write_text(
+                original_readme + f"\nVerified all {stale} Rust unit tests\n", encoding="utf-8"
+            )
+            result = run_check(tmp)
+            combined = result.stdout + result.stderr
+            check(
+                result.returncode != 0
+                and "[FAIL]" in combined
+                and "README.md" in combined
+                and stale in combined,
+                f"stale count {stale} fails naming README.md (rc={result.returncode})",
+            )
+
+        readme.write_text(
+            original_readme.replace("1 ABI", "9 ABI"), encoding="utf-8"
+        )
+        wrong_abi = run_check(tmp)
+        check(
+            wrong_abi.returncode != 0
+            and "README.md" in wrong_abi.stderr
+            and "missing documented claim token" in wrong_abi.stderr,
+            "wrong ABI count fails naming README.md and missing claim token",
+        )
+        readme.write_text(
+            original_readme.replace("1 Unicode", "7 Unicode"), encoding="utf-8"
+        )
+        wrong_unicode = run_check(tmp)
+        check(
+            wrong_unicode.returncode != 0
+            and "README.md" in wrong_unicode.stderr
+            and "missing documented claim token" in wrong_unicode.stderr,
+            "wrong Unicode count fails naming README.md and missing claim token",
+        )
+        readme.write_text(original_readme, encoding="utf-8")
+
+        contributing_en = tmp / "CONTRIBUTING.en.md"
+        original_contributing_en = contributing_en.read_text(encoding="utf-8")
+        contributing_en.write_text(
+            original_contributing_en.replace("bash Tools/run-fixture-tests.sh\n", ""),
+            encoding="utf-8",
+        )
+        missing_runner = run_check(tmp)
+        check(
+            missing_runner.returncode != 0
+            and "CONTRIBUTING.en.md" in missing_runner.stderr
+            and "bash Tools/run-fixture-tests.sh" in missing_runner.stderr,
+            "missing runner command fails naming CONTRIBUTING.en.md and the claim",
+        )
+        contributing_en.write_text(original_contributing_en, encoding="utf-8")
+
+        release_notes = tmp / "ReleaseNotes.md"
+        release_notes.write_text(
+            release_notes.read_text(encoding="utf-8") + "\nRust 單元測試 (107)\n",
+            encoding="utf-8",
+        )
+        stale_notes = run_check(tmp)
+        check(
+            stale_notes.returncode != 0
+            and "ReleaseNotes.md" in stale_notes.stderr
+            and "107" in stale_notes.stderr,
+            "stale ReleaseNotes count fails naming file and claim",
+        )
+
+
+def _write_mini_surface_repo(root: Path) -> Path:
+    (root / "MacOS" / "Shared").mkdir(parents=True)
+    (root / "Tools" / "tests").mkdir(parents=True)
+    (root / "MacOS" / "Shared" / "Foo.swift").write_text("public enum Foo {}\n", encoding="utf-8")
+    (root / "Tools" / "tests" / "test_dummy.py").write_text(
+        "# run-fixture-tests.sh discovers test_*.py\ndef test_one():\n    pass\n",
+        encoding="utf-8",
+    )
+    (root / "Tools" / "run-fixture-tests.sh").write_text(
+        "#!/usr/bin/env bash\nfind Tools/tests -name 'test_*.py' -o -name 'test_*.sh'\n",
+        encoding="utf-8",
+    )
+    (root / "Tools" / "build-macos.sh").write_text("#!/usr/bin/env bash\necho build\n", encoding="utf-8")
+    (root / "Tools" / "ScreenshotGen.swift").write_text("// visual generator\n", encoding="utf-8")
+    map_path = root / "Tools" / "test-surface-map.json"
+    valid_map = {
+        "MacOS/Shared/Foo.swift": {
+            "type": "automated",
+            "suites": ["Tools/tests/test_dummy.py"],
+        },
+        "Tools/tests/test_dummy.py": {
+            "type": "automated",
+            "suites": ["Tools/run-fixture-tests.sh"],
+        },
+        "Tools/run-fixture-tests.sh": {
+            "type": "automated",
+            "suites": ["Tools/tests/test_dummy.py"],
+        },
+        "Tools/build-macos.sh": {
+            "type": "automated",
+            "suites": ["Tools/tests/test_dummy.py"],
+        },
+        "Tools/ScreenshotGen.swift": {
+            "type": "manual-only",
+            "rationale": "visual generator for manual review",
+            "command": "echo render",
+            "smoke": "true",
+        },
+    }
+    map_path.write_text(json.dumps(valid_map, indent=2), encoding="utf-8")
+    return map_path
+
+
+def test_surface_inventory_fixtures() -> None:
+    with tempfile.TemporaryDirectory(prefix="kk-surface-fixture-") as tmp_text:
+        tmp = Path(tmp_text)
+        map_path = _write_mini_surface_repo(tmp)
+        base_map = json.loads(map_path.read_text(encoding="utf-8"))
+
+        def run_surface(extra_args: list[str] | None = None) -> subprocess.CompletedProcess[str]:
+            args = [sys.executable, str(SURFACE_TOOL), "--repo-root", str(tmp)]
+            if extra_args:
+                args.extend(extra_args)
+            return subprocess.run(
+                args, capture_output=True, text=True, timeout=30, env=clean_env()
+            )
+
+        def write_map(data: dict) -> None:
+            map_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        valid = run_surface()
+        check(
+            valid.returncode == 0 and "[PASS] Surface inventory verified" in valid.stdout,
+            f"valid surface map fixture passes (rc={valid.returncode}, err={valid.stderr!r})",
+        )
+        smoke_pass = run_surface(["--check-smoke"])
+        check(
+            smoke_pass.returncode == 0
+            and "smoke checks passed: Tools/ScreenshotGen.swift" in smoke_pass.stdout,
+            "surface --check-smoke executes manual-only smoke command",
+        )
+
+        unlisted = dict(base_map)
+        del unlisted["MacOS/Shared/Foo.swift"]
+        write_map(unlisted)
+        result = run_surface()
+        check(
+            result.returncode != 0
+            and "unlisted surface: MacOS/Shared/Foo.swift" in result.stderr,
+            "unlisted surface fails naming the path",
+        )
+
+        missing_path = dict(base_map)
+        missing_path["Tools/missing.py"] = {
+            "type": "automated",
+            "suites": ["Tools/tests/test_dummy.py"],
+        }
+        write_map(missing_path)
+        result = run_surface()
+        check(
+            result.returncode != 0
+            and "Tools/missing.py: map path does not exist" in result.stderr,
+            "map entry referencing a missing path fails naming the path",
+        )
+
+        missing_suite = json.loads(json.dumps(base_map))
+        missing_suite["MacOS/Shared/Foo.swift"]["suites"] = ["Tools/tests/nope.py"]
+        write_map(missing_suite)
+        result = run_surface()
+        check(
+            result.returncode != 0
+            and "MacOS/Shared/Foo.swift: automated suite does not exist: Tools/tests/nope.py"
+            in result.stderr,
+            "automated entry with missing suite fails naming surface and suite",
+        )
+
+        no_rationale = json.loads(json.dumps(base_map))
+        no_rationale["Tools/ScreenshotGen.swift"]["rationale"] = " "
+        write_map(no_rationale)
+        result = run_surface()
+        check(
+            result.returncode != 0
+            and "Tools/ScreenshotGen.swift: manual-only entry requires a non-empty 'rationale'"
+            in result.stderr,
+            "manual-only entry without rationale fails",
+        )
+
+        no_command = json.loads(json.dumps(base_map))
+        no_command["Tools/ScreenshotGen.swift"]["command"] = ""
+        write_map(no_command)
+        result = run_surface()
+        check(
+            result.returncode != 0
+            and "Tools/ScreenshotGen.swift: manual-only entry requires a non-empty reproducible 'command'"
+            in result.stderr,
+            "manual-only entry without reproducible command fails",
+        )
+
+        contract_manual = json.loads(json.dumps(base_map))
+        contract_manual["Tools/build-macos.sh"] = {
+            "type": "manual-only",
+            "rationale": "should not be allowed",
+            "command": "echo forbidden",
+        }
+        write_map(contract_manual)
+        result = run_surface()
+        check(
+            result.returncode != 0
+            and "Tools/build-macos.sh: required contract surface cannot be manual-only"
+            in result.stderr,
+            "required build contract cannot be manual-only",
+        )
+
+        write_map(base_map)
+
+    current = subprocess.run(
+        [sys.executable, str(SURFACE_TOOL), "--repo-root", str(ROOT), "--check-smoke"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=clean_env(),
+    )
+    check(
+        current.returncode == 0
+        and "[PASS] Surface inventory verified" in current.stdout
+        and "smoke checks passed: Tools/ScreenshotGen.swift" in current.stdout,
+        f"current repo surface inventory and ScreenshotGen typecheck smoke pass "
+        f"(rc={current.returncode}, err={current.stderr[-400:]!r})",
+    )
+    check(SURFACE_MAP.is_file(), "Tools/test-surface-map.json exists")
+
+
+def test_runner_wiring_and_docs_static() -> None:
+    runner_text = FIXTURE_RUNNER.read_text(encoding="utf-8")
+    for needle in [
+        "-name 'test_*.py'",
+        "-name 'test_*.sh'",
+        "verify-sync-guards.py",
+        "check-ffi-contract.py",
+        "test-inventory.py",
+        "--check-docs",
+        "test-surface-inventory.py",
+        "check-ffi-contract",
+        "test-inventory",
+        "test-surface-inventory",
+        "run-with-timeout.py",
+        "python-fixtures",
+    ]:
+        check(needle in runner_text, f"fixture runner invokes/wires {needle!r}")
+
+    check(
+        len(RELEASE_WORKFLOWS) >= 2,
+        f"both release workflows are present ({[w.name for w in RELEASE_WORKFLOWS]})",
+    )
+    for workflow in RELEASE_WORKFLOWS:
+        text = workflow.read_text(encoding="utf-8")
+        check(
+            "bash Tools/run-fixture-tests.sh" in text,
+            f"{workflow.relative_to(ROOT)} invokes the single fixture runner",
+        )
+        check(
+            "for t in test_" not in text and "Tools/tests/test_" not in text,
+            f"{workflow.relative_to(ROOT)} has no hardcoded fixture suite loop",
+        )
+
+    docs = {
+        "README.md": ROOT / "README.md",
+        "README.en.md": ROOT / "README.en.md",
+        "CONTRIBUTING.md": ROOT / "CONTRIBUTING.md",
+        "CONTRIBUTING.en.md": ROOT / "CONTRIBUTING.en.md",
+        "docs/RELEASE_PROCEDURE.md": ROOT / "docs/RELEASE_PROCEDURE.md",
+    }
+    required_doc_commands = [
+        "bash Tools/run-fixture-tests.sh",
+        "python3 Tools/verify-sync-guards.py --repo-root .",
+        "python3 Tools/check-ffi-contract.py --repo-root .",
+        "python3 Tools/test-inventory.py --check-docs",
+        "python3 Tools/test-surface-inventory.py --repo-root .",
+    ]
+    for rel, path in docs.items():
+        text = path.read_text(encoding="utf-8")
+        for command in required_doc_commands:
+            check(command in text, f"{rel} documents local test command {command!r}")
+
+
+def _scan_assertion_hygiene(root: Path) -> list[str]:
+    patterns = [
+        ("always-true-expect", re.compile(r"expect\s*\(\s*" + "true" + r"\s*,")),
+        ("always-true-xctest-assert", re.compile(r"XCTAssertTrue\s*\(\s*" + "true" + r"\s*\)")),
+        ("python-assert-true", re.compile(r"^\s*assert\s+" + "True" + r"\b")),
+        ("python-if-true", re.compile(r"\bif\s+" + "true" + r"\s*:")),
+    ]
+    violations: list[str] = []
+    scan_dirs = [root / "MacOS" / "Tests", root / "Tools" / "tests"]
+    for base in scan_dirs:
+        if not base.is_dir():
+            continue
+        for path in sorted(base.iterdir()):
+            if not path.is_file() or path.suffix not in (".swift", ".py", ".sh"):
+                continue
+            try:
+                lines = path.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+            for lineno, line in enumerate(lines, 1):
+                stripped = line.strip()
+                if stripped.startswith(("//", "/*", "*", "#")):
+                    continue
+                for label, pattern in patterns:
+                    if pattern.search(line):
+                        violations.append(f"{path.relative_to(root).as_posix()}:{lineno}:{label}")
+    return violations
+
+
+def test_assertion_hygiene() -> None:
+    violations = _scan_assertion_hygiene(ROOT)
+    check(
+        violations == [],
+        f"test sources have no always-true/no-op assertions ({violations})",
+    )
+    with tempfile.TemporaryDirectory(prefix="kk-assertion-hygiene-") as tmp_text:
+        tmp = Path(tmp_text)
+        (tmp / "MacOS" / "Tests").mkdir(parents=True)
+        (tmp / "Tools" / "tests").mkdir(parents=True)
+        (tmp / "MacOS" / "Tests" / "Bad.swift").write_text(
+            "func f() {\n"
+            '    expect(' + 'true, "bad")\n'
+            "    XCTAssertTrue(" + "true)\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (tmp / "Tools" / "tests" / "bad.py").write_text(
+            "def test_bad():\n"
+            "    assert " + "True\n"
+            "    if " + "true" + ":\n"
+            "        pass\n",
+            encoding="utf-8",
+        )
+        found = _scan_assertion_hygiene(tmp)
+        check(
+            len(found) == 4
+            and any(entry.startswith("MacOS/Tests/Bad.swift:2:") for entry in found)
+            and any(entry.startswith("MacOS/Tests/Bad.swift:3:") for entry in found)
+            and any(entry.startswith("Tools/tests/bad.py:2:") for entry in found)
+            and any(entry.startswith("Tools/tests/bad.py:3:") for entry in found),
+            f"assertion hygiene checker flags each fixture pattern with file:line ({found})",
+        )
+
+
 def main() -> int:
     tests = [
         test_fast_command_and_exit_codes,
@@ -1029,6 +1646,11 @@ def main() -> int:
         test_concurrent_run_isolation_simulation,
         test_swift_test_isolation_static_audit,
         test_timeout_wrapper_unique_tmpdir_concurrency,
+        test_inventory_parser_fixtures,
+        test_inventory_docs_check_fixtures,
+        test_surface_inventory_fixtures,
+        test_runner_wiring_and_docs_static,
+        test_assertion_hygiene,
     ]
     for test in tests:
         try:

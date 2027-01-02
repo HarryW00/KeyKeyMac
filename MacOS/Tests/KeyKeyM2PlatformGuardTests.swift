@@ -363,21 +363,25 @@ private func runGuard02(dataDir: String) {
         } else {
             expect(false, "P-GUARD-02: CFString accessor returns value for CFString")
         }
+        let stringAccessorRejectedBool: Bool
         if case .malformed = KeyKeyTISPropertyAccessor.stringResult(from: boolPtr, propertyName: "Bundle ID") {
-            expect(true, "P-GUARD-02: string accessor flags CFBoolean as typed malformed")
+            stringAccessorRejectedBool = true
         } else {
-            expect(false, "P-GUARD-02: string accessor flags CFBoolean as malformed")
+            stringAccessorRejectedBool = false
         }
+        expect(stringAccessorRejectedBool, "P-GUARD-02: string accessor flags CFBoolean as typed malformed")
         let wrongString = KeyKeyTISPropertyAccessor.string(
             from: boolPtr, propertyName: "Bundle ID", diagnostics: diagnostics
         )
         expect(wrongString == nil, "P-GUARD-02: wrong-type string property returns nil without crash")
 
+        let boolAccessorRejectedString: Bool
         if case .malformed = KeyKeyTISPropertyAccessor.boolResult(from: stringPtr, propertyName: "IsEnabled") {
-            expect(true, "P-GUARD-02: bool accessor flags CFString as typed malformed")
+            boolAccessorRejectedString = true
         } else {
-            expect(false, "P-GUARD-02: bool accessor flags CFString as malformed")
+            boolAccessorRejectedString = false
         }
+        expect(boolAccessorRejectedString, "P-GUARD-02: bool accessor flags CFString as typed malformed")
         expect(KeyKeyTISPropertyAccessor.bool(from: stringPtr, propertyName: "IsEnabled", diagnostics: diagnostics) == false,
                "P-GUARD-02: wrong-type boolean property falls back to false")
         expect(KeyKeyTISPropertyAccessor.bool(from: boolPtr, propertyName: "IsEnabled") == true,

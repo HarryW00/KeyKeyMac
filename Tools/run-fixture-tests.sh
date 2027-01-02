@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Run all Python/shell fixture suites under bounded timeouts.
+# Run all Python/shell fixture suites plus global sync/contract/inventory checks
+# under bounded timeouts.
 #
 # Usage:
 #   Tools/run-fixture-tests.sh [SUITE_NAME ...]
 #
 # With no arguments every sorted Tools/tests/test_*.py and
 # Tools/tests/test_*.sh suite is executed, followed by
-# Tools/verify-sync-guards.py.  Optional arguments restrict the run to matching
-# suites (basename or repo-relative/full path); an unknown name is an error.
+# Tools/verify-sync-guards.py, Tools/check-ffi-contract.py,
+# Tools/test-inventory.py --check-docs, and Tools/test-surface-inventory.py.
+# Optional arguments restrict the fixture suites to matching names (basename or
+# repo-relative/full path); global checks still run; an unknown name is an error.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -134,20 +137,32 @@ for suite in ${SELECTED[@]+"${SELECTED[@]}"}; do
   fi
 done
 
-TOTAL_COUNT=$((TOTAL_COUNT + 1))
-rc=0
-python3 "$WRAPPER" --label verify-sync-guards --phase test \
-  --tier python-fixtures -- python3 "$ROOT_DIR/Tools/verify-sync-guards.py" \
-  --repo-root "$ROOT_DIR" || rc=$?
-if [[ "$rc" -eq 0 ]]; then
-  RUN_COUNT=$((RUN_COUNT + 1))
-else
-  FAILED+=("verify-sync-guards")
-fi
+run_global_check() {
+  local label="$1"
+  shift
+  TOTAL_COUNT=$((TOTAL_COUNT + 1))
+  local rc=0
+  python3 "$WRAPPER" --label "$label" --phase test \
+    --tier python-fixtures -- "$@" || rc=$?
+  if [[ "$rc" -eq 0 ]]; then
+    RUN_COUNT=$((RUN_COUNT + 1))
+  else
+    FAILED+=("$label")
+  fi
+}
+
+run_global_check verify-sync-guards \
+  python3 "$ROOT_DIR/Tools/verify-sync-guards.py" --repo-root "$ROOT_DIR"
+run_global_check check-ffi-contract \
+  python3 "$ROOT_DIR/Tools/check-ffi-contract.py" --repo-root "$ROOT_DIR"
+run_global_check test-inventory \
+  python3 "$ROOT_DIR/Tools/test-inventory.py" --repo-root "$ROOT_DIR" --check-docs
+run_global_check test-surface-inventory \
+  python3 "$ROOT_DIR/Tools/test-surface-inventory.py" --repo-root "$ROOT_DIR"
 
 if [[ "${#FAILED[@]}" -gt 0 ]]; then
   echo "[FAIL] Fixture suites failed: ${FAILED[*]}" >&2
   exit 1
 fi
 
-echo "[PASS] All fixture suites passed ($RUN_COUNT suites)"
+echo "[PASS] All fixture suites passed ($RUN_COUNT suites and global checks)"
