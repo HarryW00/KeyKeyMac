@@ -548,6 +548,15 @@ def run_sign_tests(ctx: Ctx) -> None:
         res = ctx.verify(plain_tag_out, tag=VERSION)
         check(res.returncode == 0, f"verify with tag==version failed: {res.stderr.strip()[:160]!r}")
 
+    # Uppercase V tag prefix is accepted consistently with release discovery.
+    upper_tag = "V" + VERSION
+    upper_tag_out = ctx.outputs / "upper-tag.json"
+    res = ctx.run(*sign_args(ctx, upper_tag_out, tag=upper_tag))
+    check(res.returncode == 0, f"sign with uppercase V tag failed: {res.stderr.strip()[:160]!r}")
+    if res.returncode == 0:
+        res = ctx.verify(upper_tag_out, tag=upper_tag)
+        check(res.returncode == 0, f"verify with uppercase V tag failed: {res.stderr.strip()[:160]!r}")
+
     # --- Sign failure matrix: output directory must stay free of outputs/temp files ---
     def expect_sign_failure(label: str, args: list) -> None:
         before = dir_snapshot(ctx.sign_fail_dir)

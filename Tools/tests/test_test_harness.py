@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -291,6 +292,106 @@ def test_child_and_grandchild_terminated() -> None:
     )
 
 
+def test_interrupt_terminates_child_process_group() -> None:
+    for sig, expected_rc in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                str(WRAPPER),
+                "--label",
+                f"interrupt-{sig}",
+                "--phase",
+                "test",
+                "--timeout",
+                "30",
+                "--",
+                "bash",
+                "-c",
+                "echo $$; sleep 30 & echo $!; wait",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=clean_env(),
+        )
+        try:
+            child_line = proc.stdout.readline().strip() if proc.stdout else ""
+            grandchild_line = proc.stdout.readline().strip() if proc.stdout else ""
+            proc.send_signal(sig)
+            try:
+                returncode = proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+                returncode = -1
+        finally:
+            if proc.stdout:
+                proc.stdout.close()
+            if proc.stderr:
+                proc.stderr.close()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        try:
+            child_pid = int(child_line)
+            grandchild_pid = int(grandchild_line)
+        except ValueError:
+            child_pid = grandchild_pid = -1
+        check(
+            returncode == expected_rc,
+            f"wrapper interruption signal {sig} exits {expected_rc} (got {returncode})",
+        )
+        check(
+            child_pid > 0
+            and grandchild_pid > 0
+            and wait_dead(child_pid)
+            and wait_dead(grandchild_pid),
+            f"wrapper interruption signal {sig} terminates child process group",
+        )
+
+
+def test_immediate_child_signal_after_launch_is_cleaned_up() -> None:
+    with tempfile.TemporaryDirectory(prefix="kk-early-signal-") as tmp:
+        pid_file = Path(tmp) / "child.pid"
+        child_code = (
+            "import os, signal, time; "
+            f"open({str(pid_file)!r}, 'w').write(str(os.getpid())); "
+            "os.kill(os.getppid(), signal.SIGTERM); "
+            "time.sleep(30)"
+        )
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(WRAPPER),
+                "--label",
+                "early-signal",
+                "--phase",
+                "test",
+                "--timeout",
+                "30",
+                "--",
+                sys.executable,
+                "-c",
+                child_code,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env=clean_env(),
+        )
+        check(result.returncode == 143, f"immediate child SIGTERM exits 143 (got {result.returncode})")
+        child_pid = -1
+        if pid_file.exists():
+            try:
+                child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            except ValueError:
+                child_pid = -1
+        check(
+            child_pid > 0 and wait_dead(child_pid),
+            f"signal between Popen and wait still terminates the child (pid={child_pid})",
+        )
+
+
 def test_timeout_precedence_and_validation() -> None:
     mod = load_wrapper_module()
     env = {
@@ -512,6 +613,43 @@ def test_static_script_wiring() -> None:
     check(
         result.returncode == 0 and result.stdout.strip() == "KEYKEY_TIMEOUT_PYTHON_FIXTURES=123",
         "Tools/test-timeouts.env preserves caller tier overrides",
+    )
+
+    phase_source = (
+        'set -euo pipefail; source "$1"; shift; '
+        'for name in "$@"; do printf "%s=%s\\n" "$name" "${!name}"; done'
+    )
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            phase_source,
+            "timeouts-env-phase-override",
+            str(TIMEOUTS_ENV),
+            "KEYKEY_TIMEOUT_SWIFT_TESTS",
+            "KEYKEY_TIMEOUT_RUST_BUILD",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        env=clean_env(
+            {
+                "KEYKEY_TEST_TIMEOUT_SECONDS": "600",
+                "KEYKEY_BUILD_TIMEOUT_SECONDS": "1200",
+            }
+        ),
+    )
+    parsed_phase = dict(
+        line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
+    )
+    check(
+        result.returncode == 0
+        and parsed_phase
+        == {
+            "KEYKEY_TIMEOUT_SWIFT_TESTS": "600",
+            "KEYKEY_TIMEOUT_RUST_BUILD": "1200",
+        },
+        "Tools/test-timeouts.env tier defaults inherit global phase overrides",
     )
 
     build_text = BUILD_SCRIPT.read_text(encoding="utf-8")
@@ -901,9 +1039,11 @@ def test_swift_test_isolation_static_audit() -> None:
         "func stagingBaseDirectory() -> URL" in checker_text
         and "KEYKEY_UPDATE_STAGING_ROOT" in checker_text
         and "FileManager.default.temporaryDirectory" in checker_text
-        and "cleanupStaleStagingDirectories(baseDir: URL? = nil)" in checker_text
+        and "public static func cleanupStaleStagingDirectories(" in checker_text
+        and "gracePeriod: TimeInterval = handedOffInstallerGracePeriod" in checker_text
+        and "handedOffInstallerGracePeriod" in checker_text
         and "isSymbolicLink" in checker_text,
-        "UpdateChecker resolves env-scoped staging base with symlink-safe direct-child cleanup",
+        "UpdateChecker resolves env-scoped staging base with symlink-safe direct-child cleanup and handoff grace",
     )
     check(
         "private static func resolvedStagingBase(_ override: URL?) -> URL" in checker_text
@@ -1899,6 +2039,8 @@ def main() -> int:
         test_fast_command_and_exit_codes,
         test_timeout_diagnostic,
         test_child_and_grandchild_terminated,
+        test_interrupt_terminates_child_process_group,
+        test_immediate_child_signal_after_launch_is_cleaned_up,
         test_timeout_precedence_and_validation,
         test_paths_with_spaces_cjk_emoji,
         test_static_script_wiring,

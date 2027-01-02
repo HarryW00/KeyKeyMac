@@ -119,6 +119,13 @@ ALLOWED_PREFS_STATIC_URLS = {
     "https://keithli.com/",
 }
 
+# Shared Localization (upstream v1.2.1) defines documented author/repository URL constants.
+ALLOWED_SHARED_LOCALIZATION_URLS = ALLOWED_PREFS_STATIC_URLS | {
+    "https://github.com/keithligh/KeyKeyMac",
+    "https://github.com/keithligh/KeyKeyMac/releases",
+    "https://api.github.com/repos/keithligh/KeyKeyMac/releases/latest",
+}
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -177,6 +184,106 @@ def strip_comments(text: str, lang: str = "swift") -> str:
     def emit_masked(chunk: str) -> None:
         out.append("".join("\n" if ch == "\n" else " " for ch in chunk))
 
+    def scan_swift_raw_string(start: int, match: re.Match[str]) -> int:
+        hashes = match.group(1)
+        opening_end = match.end()
+        closing = '"' + hashes
+        if text.startswith('""', opening_end):
+            # Multiline raw opener `#"""` is closed only by `"""#`.
+            opening_end += 2
+            closing = '"""' + hashes
+        interpolation_open = "\\" + hashes + "("
+        out.append(text[start:opening_end])
+        j = opening_end
+        while j < n:
+            if text.startswith(interpolation_open, j):
+                out.append(interpolation_open)
+                j = scan_swift_interpolation(j + len(interpolation_open))
+                continue
+            if text.startswith(closing, j):
+                out.append(closing)
+                return j + len(closing)
+            out.append(text[j])
+            j += 1
+        return j
+
+    def scan_swift_normal_string(start: int, multiline: bool) -> int:
+        opening = '"""' if multiline else '"'
+        closing = opening
+        j = start + len(opening)
+        out.append(opening)
+        while j < n:
+            if text[j] == "\\":
+                if j + 1 < n and text[j + 1] == "(":
+                    # Swift string interpolation: scan the embedded expression as code so
+                    # nested strings/parentheses/comments cannot terminate the outer string
+                    # or mask following code as a comment.
+                    out.append("\\(")
+                    j = scan_swift_interpolation(j + 2)
+                    continue
+                out.append(text[j : j + 2])
+                j += 2
+                continue
+            if text.startswith(closing, j):
+                out.append(closing)
+                return j + len(closing)
+            out.append(text[j])
+            j += 1
+        return j
+
+    def scan_swift_interpolation(start: int) -> int:
+        j = start
+        depth = 1
+        while j < n:
+            if text.startswith("//", j):
+                k = text.find("\n", j)
+                if k == -1:
+                    k = n
+                emit_masked(text[j:k])
+                j = k
+                continue
+            if text.startswith("/*", j):
+                block_depth = 1
+                k = j + 2
+                while k < n and block_depth > 0:
+                    if text.startswith("/*", k):
+                        block_depth += 1
+                        k += 2
+                    elif text.startswith("*/", k):
+                        block_depth -= 1
+                        k += 2
+                    else:
+                        k += 1
+                emit_masked(text[j:k])
+                j = k
+                continue
+            if text.startswith('"""', j):
+                j = scan_swift_normal_string(j, multiline=True)
+                continue
+            if text[j] == '"':
+                j = scan_swift_normal_string(j, multiline=False)
+                continue
+            if text[j] == "#":
+                m = _SWIFT_RAW_PREFIX_RE.match(text, j)
+                if m:
+                    j = scan_swift_raw_string(j, m)
+                    continue
+            if text[j] == "(":
+                depth += 1
+                out.append("(")
+                j += 1
+                continue
+            if text[j] == ")":
+                depth -= 1
+                out.append(")")
+                j += 1
+                if depth == 0:
+                    return j
+                continue
+            out.append(text[j])
+            j += 1
+        return j
+
     while i < n:
         c = text[i]
 
@@ -197,35 +304,23 @@ def strip_comments(text: str, lang: str = "swift") -> str:
                     i = end
                     continue
 
-        # Swift extended string: #"..."#, ##"..."##...
+        # Swift extended string: #"..."#, ##"..."##, #"""..."""#...
         if lang == "swift" and c == "#":
             m = _SWIFT_RAW_PREFIX_RE.match(text, i)
             if m:
-                hashes = m.group(1)
-                opening_end = m.end()
-                closing = '"' + hashes
-                end = text.find(closing, opening_end)
-                if end == -1:
-                    out.append(text[i:])
-                    break
-                end += len(closing)
-                out.append(text[i:end])
-                i = end
+                i = scan_swift_raw_string(i, m)
                 continue
 
         # Swift multiline string: """..."""
         if lang == "swift" and text.startswith('"""', i):
-            end = text.find('"""', i + 3)
-            if end == -1:
-                out.append(text[i:])
-                break
-            end += 3
-            out.append(text[i:end])
-            i = end
+            i = scan_swift_normal_string(i, multiline=True)
             continue
 
         # Normal double-quoted string literal.
         if c == '"':
+            if lang == "swift":
+                i = scan_swift_normal_string(i, multiline=False)
+                continue
             j = i + 1
             while j < n:
                 if text[j] == "\\":
@@ -517,6 +612,51 @@ def _parse_build_array(text: str, name: str, repo_root: Path) -> list[str] | Non
     return [_normalize_repo_entry(tok, repo_root) for tok in raw_tokens if tok.strip()]
 
 
+_BUILD_DISCOVERY_DIRS = {
+    "SHARED_SRCS": "MacOS/Shared",
+    "IME_SRCS": "MacOS/IME",
+    "PREFS_SRCS": "MacOS/Preferences",
+}
+
+
+def _build_array_uses_discovery(text: str, name: str, rel_dir: str) -> bool:
+    append_loop = re.search(
+        r"(?m)^\s*" + re.escape(name) + r"\+=\s*\(\s*\"\$source_file\"\s*\)",
+        text,
+    )
+    find_cmd = re.search(
+        r"find\s+\"\$ROOT_DIR/"
+        + re.escape(rel_dir)
+        + r"\"\s+-maxdepth\s+1\s+-type\s+f\s+-name\s+'\*\.swift'",
+        text,
+    )
+    return bool(append_loop and find_cmd)
+
+
+def _resolve_build_array(text: str, name: str, repo_root: Path) -> list[str] | None:
+    """Resolve a build source array, including files populated by the discovery loops."""
+    parsed = _parse_build_array(text, name, repo_root)
+    if parsed is None:
+        return None
+    rel_dir = _BUILD_DISCOVERY_DIRS.get(name)
+    if not rel_dir or not _build_array_uses_discovery(text, name, rel_dir):
+        return parsed
+    base = repo_root / rel_dir
+    discovered: list[str] = []
+    if base.is_dir():
+        for path in base.iterdir():
+            if path.is_symlink() or not path.is_file():
+                continue
+            if path.name.endswith(".swift"):
+                discovered.append(path.relative_to(repo_root).as_posix())
+    discovered.sort(key=lambda entry: entry.encode("utf-8"))
+    resolved = list(parsed)
+    for entry in discovered:
+        if entry not in resolved:
+            resolved.append(entry)
+    return resolved
+
+
 def _swiftc_command_blocks(script_text: str) -> list[str]:
     lines = script_text.splitlines()
     blocks: list[str] = []
@@ -600,9 +740,9 @@ def audit_source(repo_root: Path) -> list[tuple[str, str]]:
         prefs_srcs: list[str] | None = None
     else:
         build_script = _read_text(build_script_path)
-        shared_srcs = _parse_build_array(build_script, "SHARED_SRCS", repo_root)
-        ime_srcs = _parse_build_array(build_script, "IME_SRCS", repo_root)
-        prefs_srcs = _parse_build_array(build_script, "PREFS_SRCS", repo_root)
+        shared_srcs = _resolve_build_array(build_script, "SHARED_SRCS", repo_root)
+        ime_srcs = _resolve_build_array(build_script, "IME_SRCS", repo_root)
+        prefs_srcs = _resolve_build_array(build_script, "PREFS_SRCS", repo_root)
 
         for name, parsed in (
             ("SHARED_SRCS", shared_srcs),
@@ -769,6 +909,14 @@ def audit_source(repo_root: Path) -> list[tuple[str, str]]:
                             f"unexpected URL in Preferences file: {url}",
                         )
                     )
+            elif rel == "MacOS/Shared/Localization.swift":
+                if url not in ALLOWED_SHARED_LOCALIZATION_URLS:
+                    violations.append(
+                        (
+                            f"{rel}:{line}",
+                            f"unexpected URL in shared localization: {url}",
+                        )
+                    )
             else:
                 violations.append(
                     (f"{rel}:{line}", f"active URL not allowed in offline source: {url}")
@@ -853,47 +1001,63 @@ def audit_pkg(pkg_path: Path) -> list[tuple[str, str]]:
                 key=lambda p: (p.name != "KeyKey.app.tgz", str(p)),
             )
             if archives:
-                extract_roots: list[Path] = []
-                for index, archive in enumerate(archives):
-                    extract_root = tmp_root / f"payload-{index}"
-                    extract_root.mkdir()
-                    extract = _run_command(
-                        ["tar", "-xzf", str(archive), "-C", str(extract_root)]
+                # The installer deploys only KeyKey.app.tgz; unrelated .tgz entries in the
+                # expanded package must not satisfy the payload legal-file checks.
+                payload_archives = [p for p in archives if p.name == "KeyKey.app.tgz"]
+                if len(payload_archives) != 1:
+                    fail(
+                        "expected exactly one installer payload archive "
+                        f"'KeyKey.app.tgz' (found {len(payload_archives)})"
                     )
-                    if extract.returncode != 0:
-                        detail = (extract.stderr or "").strip()
-                        fail(
-                            f"payload extraction failed for {archive.name}: "
-                            f"{detail or 'unknown error'}"
-                        )
-                        return violations
-                    extract_roots.append(extract_root)
+                    return violations
+                archive = payload_archives[0]
+                extract_root = tmp_root / "payload"
+                extract_root.mkdir()
+                extract = _run_command(
+                    ["tar", "-xzf", str(archive), "-C", str(extract_root)]
+                )
+                if extract.returncode != 0:
+                    detail = (extract.stderr or "").strip()
+                    fail(
+                        f"payload extraction failed for {archive.name}: "
+                        f"{detail or 'unknown error'}"
+                    )
+                    return violations
 
-                archive_names = ", ".join(p.name for p in archives)
                 for rel_dir in PKG_BUNDLE_RESOURCE_DIRS:
                     for filename in REQUIRED_LEGAL_FILES:
-                        found = any(
-                            _nonempty_file(root / rel_dir / filename)
-                            for root in extract_roots
-                        )
-                        if not found:
+                        if not _nonempty_file(extract_root / rel_dir / filename):
                             fail(
                                 f"missing or empty {filename} in pkg payload "
-                                f"({archive_names}) at {rel_dir.as_posix()}"
+                                f"({archive.name}) at {rel_dir.as_posix()}"
                             )
             else:
-                # Fallback for expanded layouts exposing legal files directly.
-                present: set[str] = set()
-                for entry in expand_dir.rglob("*"):
-                    if entry.is_file() and entry.name in REQUIRED_LEGAL_FILES:
-                        try:
-                            if entry.stat().st_size > 0:
-                                present.add(entry.name)
-                        except OSError:
-                            continue
-                for filename in REQUIRED_LEGAL_FILES:
-                    if filename not in present:
-                        fail(f"missing or empty {filename} in expanded package")
+                # Fallback for expanded layouts exposing legal files directly under the
+                # expected per-bundle resource directories (never accept a matching filename
+                # found anywhere else in the expanded package).
+                payload_roots: list[Path] = []
+                if (expand_dir / "KeyKey.app").is_dir() and not (expand_dir / "KeyKey.app").is_symlink():
+                    payload_roots.append(expand_dir)
+                for app_entry in expand_dir.rglob("KeyKey.app"):
+                    if app_entry.is_symlink() or not app_entry.is_dir():
+                        continue
+                    root = app_entry.parent
+                    if root not in payload_roots:
+                        payload_roots.append(root)
+                if not payload_roots:
+                    fail("expanded package does not contain a KeyKey.app payload root")
+                else:
+                    for rel_dir in PKG_BUNDLE_RESOURCE_DIRS:
+                        for filename in REQUIRED_LEGAL_FILES:
+                            found = any(
+                                _nonempty_file(root / rel_dir / filename)
+                                for root in payload_roots
+                            )
+                            if not found:
+                                fail(
+                                    f"missing or empty {filename} in expanded package "
+                                    f"at {rel_dir.as_posix()}"
+                                )
     except Exception as exc:  # noqa: BLE001 - report tool failures as violations
         fail(f"package verification error: {exc}")
     return violations

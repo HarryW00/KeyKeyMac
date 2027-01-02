@@ -17,8 +17,6 @@ private enum KeyKeyWireLimits {
     static let maxAnnotations = 65_536
     static let maxInputMethods = 4_096
     static let maxSymbolCategories = 8_192
-    static let maxSymbolItems = 65_536
-    static let maxPhraseRows = 262_144
 }
 
 public final class KeyKeyWireReader {
@@ -82,10 +80,11 @@ public final class KeyKeyWireReader {
         return Int32(bitPattern: u)
     }
 
-    public func readString() -> String? {
+    public func readString(maxBytes: Int? = nil) -> String? {
         guard let byteLenU32 = readU32() else { return nil }
         let byteLen = Int(byteLenU32)
-        guard byteLen <= KeyKeyWireLimits.maxStringBytes else { return nil }
+        let limit = maxBytes ?? KeyKeyWireLimits.maxStringBytes
+        guard byteLen <= limit else { return nil }
         let count = validByteCount
         guard pos >= 0, pos <= count, count - pos >= byteLen else { return nil }
         if byteLen == 0 {
@@ -486,7 +485,10 @@ public struct KeyKeySymbolCategory: Equatable {
                 return []
             }
             let itemCount = Int(itemCountU32)
-            guard itemCount <= KeyKeyWireLimits.maxSymbolItems, itemCount <= r.remainingBytes / 8 else {
+            // The producer can emit arbitrarily many nonempty lines for a custom category;
+            // bound by available payload bytes instead of a fixed item-count cap that would
+            // hide the entire category list.
+            guard itemCount <= r.remainingBytes / 8 else {
                 return []
             }
             var items: [String] = []
@@ -517,7 +519,10 @@ public struct KeyKeyPhraseRow: Equatable, Identifiable {
 
     public static func decodeSingle(_ raw: KkBytes) -> KeyKeyPhraseRow? {
         let r = KeyKeyWireReader(raw)
-        guard let phrase = r.readString(), let reading = r.readString() else { return nil }
+        // Phrase strings are bounded by the remaining payload bytes rather than the generic
+        // 4 MiB string cap: one unusual imported phrase must not hide the whole phrase list.
+        guard let phrase = r.readString(maxBytes: r.remainingBytes),
+              let reading = r.readString(maxBytes: r.remainingBytes) else { return nil }
         guard !r.hasRemainingBytes else { return nil }
         return KeyKeyPhraseRow(phrase: phrase, reading: reading)
     }
@@ -526,11 +531,15 @@ public struct KeyKeyPhraseRow: Equatable, Identifiable {
         let r = KeyKeyWireReader(raw)
         guard let countU32 = r.readU32() else { return [] }
         let count = Int(countU32)
-        guard count <= KeyKeyWireLimits.maxPhraseRows, count <= r.remainingBytes / 8 else { return [] }
+        // No artificial row-count cap: the producer can legitimately store more than
+        // 262,144 phrases. The remaining-byte bound still rejects impossible counts before
+        // allocation (each row requires two 4-byte string lengths minimum).
+        guard count <= r.remainingBytes / 8 else { return [] }
         var out: [KeyKeyPhraseRow] = []
         out.reserveCapacity(count)
         for _ in 0..<count {
-            guard let p = r.readString(), let rd = r.readString() else { return [] }
+            guard let p = r.readString(maxBytes: r.remainingBytes),
+                  let rd = r.readString(maxBytes: r.remainingBytes) else { return [] }
             out.append(KeyKeyPhraseRow(phrase: p, reading: rd))
         }
         guard !r.hasRemainingBytes else { return [] }

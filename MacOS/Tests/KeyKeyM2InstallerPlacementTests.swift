@@ -523,6 +523,17 @@ private func runPlace01() {
            == "invalidInfoPlist",
            "P-PLACE-01: corrupt nested preferences Info.plist yields .invalidInfoPlist")
 
+    let prefsMissingPlist = base + "/prefs-missing-plist/KeyKey.app"
+    let prefsMissingPlistPath = prefsMissingPlist
+        + "/Contents/SharedSupport/KeyKeyPreferences.app/Contents/Info.plist"
+    if makeBundle(at: prefsMissingPlist) {
+        _ = try? fm.removeItem(atPath: prefsMissingPlistPath)
+    }
+    expect(!exists(prefsMissingPlistPath)
+           && failureCategory(KeyKeyBundleValidator.validateStagedBundle(at: prefsMissingPlist))
+           == "missingInfoPlist",
+           "P-PLACE-01: missing nested preferences Info.plist yields .missingInfoPlist")
+
     // Bounded walk caps.
     expect(failureCategory(validateWithLimits(valid, limits: KeyKeyBundleWalkLimits(maxEntries: 3, maxDepth: 64, maxTotalBytes: 100_000_000)))
            == "tooLarge",
@@ -827,6 +838,33 @@ private func runPlace02() {
     expect(failureCategory(KeyKeyBundleValidator.validateDeploymentTarget(targetPath: symlinkParent + "/KeyKey.app"))
            == "targetInvalid",
            "P-PLACE-02: pre-validated symlink parent rejected as .targetInvalid")
+
+    // Aliased staged path through a symlinked ancestor resolves to the target inode; deployment
+    // must reject before modifying/deleting the installed bundle.
+    let aliasRoot = base + "/aliased-deploy"
+    let aliasTargetParent = aliasRoot + "/targets/Input Methods"
+    let aliasTarget = aliasTargetParent + "/KeyKey.app"
+    expect(makeBundle(at: aliasTarget, version: "6.0.0"),
+           "P-PLACE-02: created alias target fixture")
+    let aliasLink = aliasRoot + "/stage-link"
+    expect(mkdir(aliasRoot)
+           && (try? fm.createSymbolicLink(atPath: aliasLink, withDestinationPath: aliasTargetParent)) != nil,
+           "P-PLACE-02: created symlinked ancestor alias fixture")
+    let aliasStaged = aliasLink + "/KeyKey.app"
+    expect(failureCategory(KeyKeyBundleValidator.validateDeploymentTarget(
+        targetPath: aliasTarget,
+        stagedPath: aliasStaged
+    )) == "targetInvalid",
+           "P-PLACE-02: validateDeploymentTarget rejects aliased staged/target inode as .targetInvalid")
+    let aliasBefore = treeSnapshot(aliasTarget)
+    var aliasRejected = false
+    do {
+        try KeyKeyBundleDeployer.deployBundleAtomically(stagedPath: aliasStaged, targetPath: aliasTarget)
+    } catch {
+        aliasRejected = true
+    }
+    expect(aliasRejected && treeSnapshot(aliasTarget) == aliasBefore && exists(aliasTarget),
+           "P-PLACE-02: aliased staged/target inode rejected before modifying or deleting installed bundle")
 }
 
 // MARK: - P-PLACE-03: build script --install-user / marker packaging static contracts

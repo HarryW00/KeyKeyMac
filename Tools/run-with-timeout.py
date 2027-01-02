@@ -54,6 +54,18 @@ class UsageError(Exception):
     """Raised for invalid command-line usage or timeout configuration."""
 
 
+class WrapperInterrupted(Exception):
+    """Raised from a signal handler when the wrapper itself is interrupted."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(f"wrapper interrupted by signal {signum}")
+        self.signum = signum
+
+
+def _raise_wrapper_interrupted(signum: int, _frame: object) -> None:
+    raise WrapperInterrupted(signum)
+
+
 class ParsedArgs:
     def __init__(
         self,
@@ -234,40 +246,85 @@ def run_command(args: ParsedArgs) -> int:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 2
 
-    try:
-        proc = subprocess.Popen(args.command, start_new_session=True)
-    except FileNotFoundError:
-        print(
-            f"[ERROR] run-with-timeout: command not found: {args.command[0]}",
-            file=sys.stderr,
-        )
-        return 127
-    except PermissionError:
-        print(
-            f"[ERROR] run-with-timeout: command not executable: {args.command[0]}",
-            file=sys.stderr,
-        )
-        return 126
-    except OSError as exc:
-        print(
-            f"[ERROR] run-with-timeout: failed to start {args.command[0]}: {exc}",
-            file=sys.stderr,
-        )
-        return 126
+    handled_signals = (signal.SIGINT, signal.SIGTERM)
+    previous_handlers: dict[int, object] = {}
+    pending_signal: int | None = None
+    waiting = False
+
+    def on_signal(signum: int, _frame: object) -> None:
+        nonlocal pending_signal
+        pending_signal = signum
+        if waiting:
+            raise WrapperInterrupted(signum)
+
+    def ignore_signals_during_cleanup() -> None:
+        for sig in handled_signals:
+            try:
+                signal.signal(sig, signal.SIG_IGN)
+            except (OSError, ValueError):
+                pass
+
+    def restore_handlers() -> None:
+        for sig, handler in previous_handlers.items():
+            try:
+                signal.signal(sig, handler)
+            except (OSError, ValueError):
+                pass
+
+    # Install handlers before starting the child so a signal arriving between Popen and
+    # wait() is recorded and handled by the cleanup path once waiting begins.
+    for sig in handled_signals:
+        previous_handlers[sig] = signal.getsignal(sig)
+        signal.signal(sig, on_signal)
 
     try:
-        returncode = proc.wait(timeout=timeout_seconds)
-    except subprocess.TimeoutExpired:
-        _terminate_process_group(proc)
-        print(
-            f"[TIMEOUT] {label} exceeded {_format_seconds(timeout_seconds)}s "
-            f"(phase={args.phase}); terminated process group {proc.pid}",
-            file=sys.stderr,
-            flush=True,
-        )
-        return TIMEOUT_EXIT_CODE
+        try:
+            proc = subprocess.Popen(args.command, start_new_session=True)
+        except FileNotFoundError:
+            print(
+                f"[ERROR] run-with-timeout: command not found: {args.command[0]}",
+                file=sys.stderr,
+            )
+            return 127
+        except PermissionError:
+            print(
+                f"[ERROR] run-with-timeout: command not executable: {args.command[0]}",
+                file=sys.stderr,
+            )
+            return 126
+        except OSError as exc:
+            print(
+                f"[ERROR] run-with-timeout: failed to start {args.command[0]}: {exc}",
+                file=sys.stderr,
+            )
+            return 126
 
-    return normalize_returncode(returncode)
+        try:
+            waiting = True
+            if pending_signal is not None:
+                raise WrapperInterrupted(pending_signal)
+            returncode = proc.wait(timeout=timeout_seconds)
+        except subprocess.TimeoutExpired:
+            ignore_signals_during_cleanup()
+            _terminate_process_group(proc)
+            print(
+                f"[TIMEOUT] {label} exceeded {_format_seconds(timeout_seconds)}s "
+                f"(phase={args.phase}); terminated process group {proc.pid}",
+                file=sys.stderr,
+                flush=True,
+            )
+            return TIMEOUT_EXIT_CODE
+        except WrapperInterrupted as exc:
+            ignore_signals_during_cleanup()
+            _terminate_process_group(proc)
+            return 128 + exc.signum
+        except KeyboardInterrupt:
+            ignore_signals_during_cleanup()
+            _terminate_process_group(proc)
+            return 128 + signal.SIGINT
+        return normalize_returncode(returncode)
+    finally:
+        restore_handlers()
 
 
 def main(argv: Sequence[str] | None = None) -> int:

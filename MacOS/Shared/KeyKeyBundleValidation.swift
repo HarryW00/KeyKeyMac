@@ -112,6 +112,26 @@ public enum KeyKeyBundleSigningClass: Equatable, CustomStringConvertible {
         guard let team = teamID, !team.isEmpty else {
             return .invalid(reason: "non-ad-hoc signature lacks a Developer ID team identifier")
         }
+        // A certificate-backed signature with a team identifier is not sufficient: an
+        // Apple Development certificate also qualifies. Require the Developer ID
+        // Application certificate chain before reporting `.developerID`.
+        let developerIDRequirementString =
+            "anchor apple generic " +
+            "and certificate 1[field.1.2.840.113635.100.6.2.6] exists " +
+            "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+        var developerIDRequirement: SecRequirement?
+        let requirementStatus = SecRequirementCreateWithString(
+            developerIDRequirementString as CFString,
+            SecCSFlags(rawValue: 0),
+            &developerIDRequirement
+        )
+        guard requirementStatus == errSecSuccess, let requirement = developerIDRequirement else {
+            return .invalid(reason: "unable to build Developer ID requirement (OSStatus \(requirementStatus))")
+        }
+        let developerIDStatus = SecStaticCodeCheckValidity(code, validityFlags, requirement)
+        guard developerIDStatus == errSecSuccess else {
+            return .invalid(reason: "signature does not satisfy Developer ID Application certificate requirement (OSStatus \(developerIDStatus))")
+        }
         return .developerID(identifier: identifier, teamID: team)
     }
 
@@ -449,6 +469,17 @@ public enum KeyKeyBundleValidator {
                 return .failure(.targetInvalid(reason: "target parent is not a directory"))
             }
         }
+
+        if let stagedPath = stagedPath {
+            var targetStat = stat()
+            var stagedStat = stat()
+            if Darwin.lstat(targetPath, &targetStat) == 0,
+               Darwin.lstat(stagedPath, &stagedStat) == 0,
+               targetStat.st_dev == stagedStat.st_dev,
+               targetStat.st_ino == stagedStat.st_ino {
+                return .failure(.targetInvalid(reason: "staged and target resolve to the same bundle"))
+            }
+        }
         return .success(())
     }
 
@@ -529,21 +560,15 @@ public enum KeyKeyBundleValidator {
         if kind != S_IFDIR { return .notDirectory }
 
         let prefsPlistRelative = defaultPreferencesRelativeAppPath + "/Contents/Info.plist"
-        var plistStat = stat()
-        if Darwin.lstat(prefsAppPath + "/Contents/Info.plist", &plistStat) == 0 {
-            if (plistStat.st_mode & S_IFMT) == S_IFLNK { return .symlinkRejected }
-            let plistResult = validateInfoPlist(
-                at: prefsAppPath + "/Contents/Info.plist",
-                relativePath: prefsPlistRelative,
-                expectedBundleIdentifier: defaultPreferencesBundleIdentifier,
-                expectedExecutable: defaultPreferencesExecutableName,
-                expectedVersion: expectedVersion
-            )
-            if case .failure(let error) = plistResult {
-                return error
-            }
-        } else if errno != ENOENT {
-            return .unreadable(path: prefsPlistRelative, errno: errno)
+        let plistResult = validateInfoPlist(
+            at: prefsAppPath + "/Contents/Info.plist",
+            relativePath: prefsPlistRelative,
+            expectedBundleIdentifier: defaultPreferencesBundleIdentifier,
+            expectedExecutable: defaultPreferencesExecutableName,
+            expectedVersion: expectedVersion
+        )
+        if case .failure(let error) = plistResult {
+            return error
         }
 
         return validateExecutable(

@@ -371,7 +371,15 @@ pub extern "C" fn kk_session_clear(s: *mut KkSession) {
         lock.lock()
         defer { lock.unlock() }
         guard let handle = raw else { return false }
-        return kk_plist_write(handle) != 0
+        guard kk_plist_write(handle) != 0 else { return false }
+        // Rust's atomic writer creates the replacement with the process umask (0644),
+        // so re-enforce owner-only 0600 after every successful FFI plist write.
+        if let failure = KeyKeyUserDataPermissions.tightenFile(path: path) {
+            NSLog("[KeyKey] FFI plist write permissions tightening failed (step=%@, errno=%d)",
+                  failure.step, failure.errno)
+            return false
+        }
+        return true
     }"""
     plist_unlocked = """    @discardableResult
     public func write() -> Bool {
