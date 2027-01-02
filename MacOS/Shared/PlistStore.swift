@@ -1117,6 +1117,12 @@ public enum KeyKeyBundleDeployer {
             if targetKind != S_IFDIR {
                 throw KeyKeyBundleValidationError.targetInvalid(reason: "target exists and is not a directory bundle")
             }
+            var stagedStat = stat()
+            if Darwin.lstat(stagedPath, &stagedStat) == 0,
+               stagedStat.st_dev == targetStat.st_dev,
+               stagedStat.st_ino == targetStat.st_ino {
+                throw KeyKeyBundleValidationError.targetInvalid(reason: "staged and target resolve to the same bundle")
+            }
             clearOwnedImmutableFlagsRecursively(at: targetURL)
 
             if Darwin.renamex_np(stagedPath, targetPath, UInt32(RENAME_SWAP)) == 0 {

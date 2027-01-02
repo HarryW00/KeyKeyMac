@@ -451,22 +451,62 @@ public enum KeyKeyUserDataPermissions {
         var tightenedPaths: [String] = []
         var failures: [KeyKeyPermissionStepError] = []
         var residualACLPaths: [String] = []
-
         let parent = (dbPath as NSString).deletingLastPathComponent
+
+        func makeReport() -> KeyKeySQLiteTighteningReport {
+            return KeyKeySQLiteTighteningReport(
+                dbPath: dbPath,
+                parentDirectory: parent,
+                tightenedPaths: tightenedPaths,
+                failures: failures,
+                residualACLPaths: residualACLPaths
+            )
+        }
+
+        var parentFd: Int32 = -1
+        defer {
+            if parentFd >= 0 { Darwin.close(parentFd) }
+        }
+
         if !parent.isEmpty && parent != dbPath {
             var pst = stat()
             if Darwin.lstat(parent, &pst) == 0 {
                 if (pst.st_mode & S_IFMT) == S_IFLNK {
+                    // Never process children through a rejected symlinked parent.
                     failures.append(KeyKeyPermissionStepError(path: parent, errno: ELOOP, step: "symlink"))
-                } else if (pst.st_mode & S_IFMT) != S_IFDIR {
+                    return makeReport()
+                }
+                if (pst.st_mode & S_IFMT) != S_IFDIR {
                     failures.append(KeyKeyPermissionStepError(path: parent, errno: ENOTDIR, step: "type"))
-                } else if pst.st_uid != Darwin.geteuid() {
+                    return makeReport()
+                }
+                if pst.st_uid != Darwin.geteuid() {
                     failures.append(KeyKeyPermissionStepError(path: parent, errno: EPERM, step: "ownership"))
-                } else {
-                    let outcome = tightenExistingDirectory(path: parent, expected: pst)
-                    if outcome.changed { tightenedPaths.append(parent) }
-                    if let failure = outcome.failure { failures.append(failure) }
-                    if outcome.residualACL { residualACLPaths.append(parent) }
+                    return makeReport()
+                }
+                let outcome = tightenExistingDirectory(path: parent, expected: pst)
+                if outcome.changed { tightenedPaths.append(parent) }
+                if let failure = outcome.failure {
+                    failures.append(failure)
+                    return makeReport()
+                }
+                if outcome.residualACL { residualACLPaths.append(parent) }
+                let fd = Darwin.open(parent, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
+                if fd < 0 {
+                    failures.append(KeyKeyPermissionStepError(path: parent, errno: errno, step: "open"))
+                    return makeReport()
+                }
+                parentFd = fd
+                var fst = stat()
+                guard Darwin.fstat(fd, &fst) == 0 else {
+                    failures.append(KeyKeyPermissionStepError(path: parent, errno: errno, step: "fstat"))
+                    return makeReport()
+                }
+                guard (fst.st_mode & S_IFMT) == S_IFDIR,
+                      fst.st_dev == pst.st_dev,
+                      fst.st_ino == pst.st_ino else {
+                    failures.append(KeyKeyPermissionStepError(path: parent, errno: EIO, step: "race"))
+                    return makeReport()
                 }
             } else {
                 let e = errno
@@ -474,14 +514,35 @@ public enum KeyKeyUserDataPermissions {
                     if createParentDirectory {
                         if let err = ensureOwnerOnlyDirectoryChain(path: parent) {
                             failures.append(err)
-                        } else if let err = ensureOwnerOnlyDirectory(path: parent) {
-                            failures.append(err)
-                        } else {
-                            tightenedPaths.append(parent)
+                            return makeReport()
                         }
+                        if let err = ensureOwnerOnlyDirectory(path: parent) {
+                            failures.append(err)
+                            return makeReport()
+                        }
+                        tightenedPaths.append(parent)
+                        let fd = Darwin.open(parent, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
+                        if fd < 0 {
+                            failures.append(KeyKeyPermissionStepError(path: parent, errno: errno, step: "open"))
+                            return makeReport()
+                        }
+                        parentFd = fd
+                        var fst = stat()
+                        guard Darwin.fstat(fd, &fst) == 0 else {
+                            failures.append(KeyKeyPermissionStepError(path: parent, errno: errno, step: "fstat"))
+                            return makeReport()
+                        }
+                        guard (fst.st_mode & S_IFMT) == S_IFDIR,
+                              fst.st_uid == Darwin.geteuid() else {
+                            failures.append(KeyKeyPermissionStepError(path: parent, errno: EIO, step: "race"))
+                            return makeReport()
+                        }
+                    } else {
+                        return makeReport()
                     }
                 } else {
                     failures.append(KeyKeyPermissionStepError(path: parent, errno: e, step: "lstat"))
+                    return makeReport()
                 }
             }
         }
@@ -494,6 +555,47 @@ public enum KeyKeyUserDataPermissions {
             dbPath + ".epoch"
         ]
         for artifactPath in candidatePaths where !artifactPath.isEmpty {
+            if parentFd >= 0 {
+                let name = (artifactPath as NSString).lastPathComponent
+                guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else { continue }
+                var st = stat()
+                if Darwin.fstatat(parentFd, name, &st, AT_SYMLINK_NOFOLLOW) != 0 {
+                    let e = errno
+                    if e != ENOENT {
+                        failures.append(KeyKeyPermissionStepError(path: artifactPath, errno: e, step: "lstat"))
+                    }
+                    continue
+                }
+                let kind = st.st_mode & S_IFMT
+                if kind == S_IFLNK {
+                    failures.append(KeyKeyPermissionStepError(path: artifactPath, errno: ELOOP, step: "symlink"))
+                    continue
+                }
+                if kind != S_IFREG {
+                    failures.append(KeyKeyPermissionStepError(path: artifactPath, errno: EINVAL, step: "type"))
+                    continue
+                }
+                if st.st_nlink > 1 {
+                    failures.append(KeyKeyPermissionStepError(path: artifactPath, errno: EPERM, step: "hardlink"))
+                    continue
+                }
+                if st.st_uid != Darwin.geteuid() {
+                    failures.append(KeyKeyPermissionStepError(path: artifactPath, errno: EPERM, step: "ownership"))
+                    continue
+                }
+                let outcome = tightenExistingRegularFileInDirectory(
+                    parentFd: parentFd,
+                    name: name,
+                    path: artifactPath,
+                    expected: st
+                )
+                if outcome.changed { tightenedPaths.append(artifactPath) }
+                if let failure = outcome.failure { failures.append(failure) }
+                if outcome.residualACL { residualACLPaths.append(artifactPath) }
+                continue
+            }
+
+            // Degenerate path without a parent directory: path-based fallback.
             var st = stat()
             if Darwin.lstat(artifactPath, &st) != 0 {
                 let e = errno
@@ -525,13 +627,7 @@ public enum KeyKeyUserDataPermissions {
             if outcome.residualACL { residualACLPaths.append(artifactPath) }
         }
 
-        return KeyKeySQLiteTighteningReport(
-            dbPath: dbPath,
-            parentDirectory: parent,
-            tightenedPaths: tightenedPaths,
-            failures: failures,
-            residualACLPaths: residualACLPaths
-        )
+        return makeReport()
     }
 
     // MARK: - Diagnostics (non-secret)
@@ -636,6 +732,67 @@ public enum KeyKeyUserDataPermissions {
         var changed: Bool = false
         var failure: KeyKeyPermissionStepError? = nil
         var residualACL: Bool = false
+    }
+
+    /// Descriptor-pinned variant used by `tightenSQLiteArtifacts`: all path resolution is
+    /// relative to the already-verified parent directory fd (`openat`/`fstatat`/`fchmod`)
+    /// so an intermediate symlink swap cannot redirect processing outside the accepted tree.
+    private static func tightenExistingRegularFileInDirectory(
+        parentFd: Int32,
+        name: String,
+        path: String,
+        expected: stat
+    ) -> TightenOutcome {
+        var outcome = TightenOutcome()
+        if expected.st_uid != Darwin.geteuid() {
+            outcome.failure = KeyKeyPermissionStepError(path: path, errno: EPERM, step: "ownership")
+            return outcome
+        }
+        if expected.st_nlink > 1 {
+            if hasExtendedACL(pathNoFollow: path) { outcome.residualACL = true }
+            return outcome
+        }
+
+        let fd = Darwin.openat(parentFd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        if fd < 0 {
+            let e = errno
+            if e == ENOENT { return outcome }
+            if e == EACCES || e == EPERM {
+                // Mode 0000/0200 files cannot be opened for reading by the owner: tighten with a
+                // non-following lchmod after verifying the final component is still the same inode.
+                if let fallback = lchmodAfterIdentityCheck(path: path, expected: expected, type: S_IFREG, mode: 0o600) {
+                    outcome.failure = fallback
+                    return outcome
+                }
+                outcome.changed = true
+                if hasExtendedACL(pathNoFollow: path) { outcome.residualACL = true }
+                return outcome
+            }
+            outcome.failure = KeyKeyPermissionStepError(path: path, errno: e, step: "open")
+            return outcome
+        }
+        defer { Darwin.close(fd) }
+
+        var fst = stat()
+        guard Darwin.fstat(fd, &fst) == 0 else {
+            outcome.failure = KeyKeyPermissionStepError(path: path, errno: errno, step: "fstat")
+            return outcome
+        }
+        guard (fst.st_mode & S_IFMT) == S_IFREG,
+              fst.st_dev == expected.st_dev,
+              fst.st_ino == expected.st_ino else {
+            outcome.failure = KeyKeyPermissionStepError(path: path, errno: EIO, step: "race")
+            return outcome
+        }
+        if (fst.st_mode & 0o7777) != 0o600 {
+            if Darwin.fchmod(fd, 0o600) != 0 {
+                outcome.failure = KeyKeyPermissionStepError(path: path, errno: errno, step: "fchmod")
+            } else {
+                outcome.changed = true
+            }
+        }
+        if hasExtendedACL(fd: fd) { outcome.residualACL = true }
+        return outcome
     }
 
     private static func tightenExistingRegularFile(path: String, expected: stat) -> TightenOutcome {

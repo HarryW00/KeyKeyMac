@@ -64,6 +64,7 @@ private final class KeyKeyBoundedHTTPDelegate: NSObject, URLSessionDataDelegate,
     private var response: HTTPURLResponse?
     private var finished = false
     private var continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
+    private var pendingResult: Result<(Data, HTTPURLResponse), Error>?
     private var hopCount = 0
     private weak var session: URLSession?
 
@@ -80,6 +81,15 @@ private final class KeyKeyBoundedHTTPDelegate: NSObject, URLSessionDataDelegate,
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 lock.lock()
+                if let pending = pendingResult {
+                    // `finish` ran on the delegate queue before the continuation was
+                    // registered (for example an immediately-cancelled task). Resume
+                    // once with the stored result instead of dropping it forever.
+                    pendingResult = nil
+                    lock.unlock()
+                    continuation.resume(with: pending)
+                    return
+                }
                 self.continuation = continuation
                 lock.unlock()
                 task.resume()
@@ -98,6 +108,9 @@ private final class KeyKeyBoundedHTTPDelegate: NSObject, URLSessionDataDelegate,
         finished = true
         let continuation = self.continuation
         self.continuation = nil
+        if continuation == nil {
+            pendingResult = result
+        }
         buffer.removeAll(keepingCapacity: false)
         lock.unlock()
         continuation?.resume(with: result)
@@ -830,6 +843,10 @@ public enum KeyKeyUpdateChecker {
     // MARK: - Staging Base & Cleanup Helpers
 
     public static let stagingDirectoryPrefix = "KeyKeyMac-Update-"
+    /// Grace period during which a successfully handed-off installer package is kept
+    /// available for Installer.app to read (independent of the UI ready state).
+    public static let handedOffInstallerGracePeriod: TimeInterval = 300
+    private static let handoffMarkerFileName = ".KeyKey.installer-handoff"
 
     /// Base directory for updater staging. Resolves the test-only
     /// `KEYKEY_UPDATE_STAGING_ROOT` override when it is an absolute path;
@@ -895,10 +912,13 @@ public enum KeyKeyUpdateChecker {
         return directories.sorted { $0.path < $1.path }
     }
 
-    /// Removes the app-owned staging directory containing `url` if and only if the
-    /// directory itself is a direct, non-symlink `KeyKeyMac-Update-*` child of the
-    /// resolved staging base. Never deletes other temporary files or another run's dirs.
-    public static func cleanupStagingDirectory(containing url: URL, baseDir: URL? = nil) {
+    /// Records that the staged installer has been handed to Installer.app so cleanup
+    /// paths (including app termination and next launch) keep it through the grace period.
+    public static func markStagedInstallerHandedOff(
+        containing url: URL,
+        baseDir: URL? = nil,
+        at timestamp: Date = Date()
+    ) {
         let fm = FileManager.default
         let base = resolvedStagingBase(baseDir)
         let dir = url.deletingLastPathComponent().standardizedFileURL
@@ -908,14 +928,81 @@ public enum KeyKeyUpdateChecker {
         guard fm.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else {
             return
         }
+        let markerPath = dir.appendingPathComponent(handoffMarkerFileName).path
+        try? KeyKeyPlistStore.writeTextAtomic(
+            path: markerPath,
+            utf8Content: String(timestamp.timeIntervalSince1970),
+            requireNonEmpty: true
+        )
+    }
+
+    private static func handedOffTimestamp(containingDirectory dir: URL) -> Date? {
+        let markerURL = dir.appendingPathComponent(handoffMarkerFileName)
+        var st = stat()
+        guard Darwin.lstat(markerURL.path, &st) == 0,
+              (st.st_mode & S_IFMT) == S_IFREG,
+              st.st_uid == Darwin.geteuid(),
+              st.st_nlink == 1,
+              st.st_size <= 128 else {
+            return nil
+        }
+        let raw = (try? String(contentsOf: markerURL, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard let seconds = TimeInterval(raw), seconds.isFinite, seconds > 0 else { return nil }
+        return Date(timeIntervalSince1970: seconds)
+    }
+
+    private static func isWithinHandoffGrace(
+        directory dir: URL,
+        gracePeriod: TimeInterval,
+        now: Date
+    ) -> Bool {
+        guard gracePeriod > 0, let handedOffAt = handedOffTimestamp(containingDirectory: dir) else {
+            return false
+        }
+        return now.timeIntervalSince(handedOffAt) < gracePeriod
+    }
+
+    /// Removes the app-owned staging directory containing `url` if and only if the
+    /// directory itself is a direct, non-symlink `KeyKeyMac-Update-*` child of the
+    /// resolved staging base. Never deletes other temporary files or another run's dirs.
+    /// A directory handed off to Installer.app is retained until its grace period expires
+    /// unless `ignoringHandoffGrace` is set (used by the expiry timer).
+    public static func cleanupStagingDirectory(
+        containing url: URL,
+        baseDir: URL? = nil,
+        ignoringHandoffGrace: Bool = false,
+        gracePeriod: TimeInterval = handedOffInstallerGracePeriod,
+        now: Date = Date()
+    ) {
+        let fm = FileManager.default
+        let base = resolvedStagingBase(baseDir)
+        let dir = url.deletingLastPathComponent().standardizedFileURL
+        guard isDirectStagingChild(dir, of: base) else { return }
+        if isSymbolicLink(dir) { return }
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else {
+            return
+        }
+        if !ignoringHandoffGrace, isWithinHandoffGrace(directory: dir, gracePeriod: gracePeriod, now: now) {
+            return
+        }
         try? fm.removeItem(at: dir)
     }
 
     /// Best-effort removal of stale `KeyKeyMac-Update-*` directories under the
     /// resolved staging base only. Only direct app-owned prefix directories are touched.
-    public static func cleanupStaleStagingDirectories(baseDir: URL? = nil) {
+    /// Directories handed off to Installer.app within the grace period are preserved.
+    public static func cleanupStaleStagingDirectories(
+        baseDir: URL? = nil,
+        gracePeriod: TimeInterval = handedOffInstallerGracePeriod,
+        now: Date = Date()
+    ) {
         let fm = FileManager.default
         for item in stagingDirectories(baseDir: baseDir) {
+            if isWithinHandoffGrace(directory: item, gracePeriod: gracePeriod, now: now) {
+                continue
+            }
             try? fm.removeItem(at: item)
         }
     }

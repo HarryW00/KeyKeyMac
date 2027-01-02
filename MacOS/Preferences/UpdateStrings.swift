@@ -132,9 +132,9 @@ public enum KeyKeyUpdateStrings {
             )
             guidance = KeyKeyLocalization.t(
                 lang,
-                zhHK: "請重試，檢查檔案權限，或開啟已驗證檔案或發佈頁面手動處理。",
-                zhCN: "请重试，检查文件权限，或打开已验证文件或发布页面手动处理。",
-                en: "Retry, check file permissions, or open the verified file or release page manually."
+                zhHK: "請重新檢查更新並重新下載安裝檔，或開啟發佈頁面手動下載並核對 SHA-256。",
+                zhCN: "请重新检查更新并重新下载安装文件，或打开发布页面手动下载并核对 SHA-256。",
+                en: "Check for updates and download the installer again, or open the release page to download and verify it manually."
             )
         case .unsignedBuild:
             title = KeyKeyLocalization.t(

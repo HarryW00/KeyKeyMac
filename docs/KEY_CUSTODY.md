@@ -98,6 +98,11 @@ swift Tools/release/keykey-update-auth.swift sign \
   trailing newline). The output file is that object with `"signature"` inserted
   in sorted order plus exactly one trailing newline, and is written atomically
   with mode `0600`.
+- `Tools/build-macos.sh --package` removes any stale
+  `dist/KeyKeyMac-UpdateAuth.json` alongside old pkg/dmg/checksum artifacts, so
+  signing must be redone after a rebuild/repackaging before upload. Tag prefixes
+  `X.Y.Z`, `vX.Y.Z`, and `VX.Y.Z` are accepted consistently across release
+  discovery, statement parsing, signing, and verification.
 - No Apple credentials are needed. Independent SHA-256 verification
   (`shasum -a 256 -c SHA256SUMS.txt`) remains the recommended cross-check for
   people downloading release artifacts.
