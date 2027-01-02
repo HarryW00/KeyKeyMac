@@ -177,6 +177,24 @@ struct GeneralTabView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                // Non-modal, non-fatal owner-only data permission warning (shown only when the
+                // bounded startup/load migration found residual/unwritable entries).
+                if let permissionWarning = store.userDataPermissionWarning, !permissionWarning.isEmpty {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                        Text(permissionWarning)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(8)
+                    .background(Color.orange.opacity(0.10))
+                    .cornerRadius(6)
+                    .accessibilityIdentifier("UserDataPermissionWarning")
+                }
+
                 GroupBox(store.t("啟用的輸入法模組", "启用的输入法模块", "Enabled Input Methods")) {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(store.moduleRows) { row in

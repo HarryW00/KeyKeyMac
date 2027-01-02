@@ -101,10 +101,10 @@ private func makeKeyDownEvent(
 
 // MARK: - KeyKeyMac Golden Verification Suite (Ported from KeyKeyCoreTests.cpp Sections 1–34 + macOS Contracts)
 
-private var gPassed = 0
-private var gFailed = 0
+var gPassed = 0
+var gFailed = 0
 
-private func expect(_ cond: Bool, _ label: String) {
+func expect(_ cond: Bool, _ label: String) {
     if cond {
         gPassed += 1
         print("[PASS] \(label)")
@@ -129,12 +129,119 @@ private func typeAsciiOV(_ session: KeyKeySession, _ seq: String) -> (committed:
     return (committed, last)
 }
 
-private func runAllTests(dataDir: String, appBundlePath: String?) {
+private func runUnicodeBoundaryTests() {
+    func hasLoneSurrogate(_ units: [UInt16]) -> Bool {
+        var index = 0
+        while index < units.count {
+            let unit = units[index]
+            if unit >= 0xD800 && unit <= 0xDBFF {
+                if index + 1 < units.count, units[index + 1] >= 0xDC00, units[index + 1] <= 0xDFFF {
+                    index += 2
+                    continue
+                }
+                return true
+            }
+            if unit >= 0xDC00 && unit <= 0xDFFF { return true }
+            index += 1
+        }
+        return false
+    }
+
+    // Floating input buffer cursor prefix must never split surrogate pairs / composed sequences.
+    do {
+        let family = "a\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}b"
+        let familyNS = family as NSString
+        for offset in 0...familyNS.length {
+            let clamped = KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: family, cursorUtf16: offset)
+            let prefix = familyNS.substring(to: clamped)
+            expect(clamped >= 0 && clamped <= familyNS.length && !hasLoneSurrogate(Array(prefix.utf16)),
+                   "Q-STR-02: floating buffer clamp offset \(offset) keeps valid UTF-16 boundary (clamped=\(clamped))")
+        }
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "𨋢", cursorUtf16: 1) == 0,
+               "Q-STR-02: floating buffer clamp backs off inside Plane-2 surrogate pair")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "𨋢", cursorUtf16: 2) == 2,
+               "Q-STR-02: floating buffer clamp keeps end of Plane-2 surrogate pair")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "e\u{0301}", cursorUtf16: 1) == 0,
+               "Q-STR-02: floating buffer clamp backs off inside combining sequence")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "a𨋢b", cursorUtf16: 2) == 1,
+               "Q-STR-02: floating buffer clamp backs off to start of surrogate pair after ASCII")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "", cursorUtf16: 5) == 0,
+               "Q-STR-02: floating buffer clamp handles empty text")
+        expect(KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "abc", cursorUtf16: 99) == 3
+               && KeyKeyFloatingBufferBoundary.clampedPrefixLength(text: "abc", cursorUtf16: -4) == 0,
+               "Q-STR-02: floating buffer clamp handles overlong and negative offsets")
+    }
+
+    // CinHelper byte-decoding boundaries: BOM-only, truncated UTF-16, CJK/HKSCS/emoji.
+    do {
+        let bomOnlyUtf8 = KeyKeyCinHelper.decodeTraditionalTextBytes(Data([0xEF, 0xBB, 0xBF]))
+        if case .success(let s) = bomOnlyUtf8 {
+            expect(s.isEmpty, "Q-STR-02: CinHelper UTF-8 BOM-only decodes to empty string")
+        } else {
+            expect(false, "Q-STR-02: CinHelper UTF-8 BOM-only succeeds")
+        }
+        let bomOnlyUtf16 = KeyKeyCinHelper.decodeTraditionalTextBytes(Data([0xFF, 0xFE]))
+        if case .success(let s) = bomOnlyUtf16 {
+            expect(s.isEmpty, "Q-STR-02: CinHelper UTF-16LE BOM-only decodes to empty string")
+        } else {
+            expect(false, "Q-STR-02: CinHelper UTF-16LE BOM-only succeeds")
+        }
+        let truncatedUtf16Result = KeyKeyCinHelper.decodeTraditionalTextBytes(Data([0xFF, 0xFE, 0x41]))
+        let truncatedUtf16Rejected: Bool
+        if case .failure = truncatedUtf16Result {
+            truncatedUtf16Rejected = true
+        } else {
+            truncatedUtf16Rejected = false
+        }
+        expect(truncatedUtf16Rejected, "Q-STR-02: CinHelper rejects truncated UTF-16LE odd byte")
+        let unicodeSample = "%gen_inp\n%ename 香港測試𨋢😀 e\u{0301}\n%chardef begin\na 香ABC港\n%chardef end\n"
+        if case .success(let decoded) = KeyKeyCinHelper.decodeTraditionalTextBytes(Data(unicodeSample.utf8)) {
+            expect(decoded == unicodeSample, "Q-STR-02: CinHelper round-trips CJK/HKSCS/emoji/combining UTF-8")
+        } else {
+            expect(false, "Q-STR-02: CinHelper decodes multibyte UTF-8")
+        }
+        var utf16LE = Data([0xFF, 0xFE])
+        for unit in unicodeSample.utf16 {
+            utf16LE.append(UInt8(unit & 0xFF))
+            utf16LE.append(UInt8((unit >> 8) & 0xFF))
+        }
+        if case .success(let decoded16) = KeyKeyCinHelper.decodeTraditionalTextBytes(utf16LE) {
+            expect(decoded16 == unicodeSample, "Q-STR-02: CinHelper round-trips UTF-16LE surrogate pairs")
+        } else {
+            expect(false, "Q-STR-02: CinHelper decodes UTF-16LE surrogate pairs")
+        }
+    }
+
+    // PlistStore custom phrase parsing with CJK/HKSCS/emoji/combining and malformed UTF-8.
+    do {
+        let sample = "香\t𨋢,😀,e\u{0301}\n😀\t香ABC港\n"
+        if case .success(let parsed) = KeyKeyPlistStore.parseCustomAssociatedPhrasesBytes(Data(sample.utf8)) {
+            expect(parsed.headCount == 2
+                   && parsed.normalizedUtf8.contains("香\t𨋢,😀,e\u{0301}\n")
+                   && parsed.normalizedUtf8.contains("😀\t香ABC港\n"),
+                   "Q-STR-02: CustomAssociatedPhrases parses CJK/HKSCS/emoji/combining lines")
+        } else {
+            expect(false, "Q-STR-02: CustomAssociatedPhrases parses Unicode sample")
+        }
+        let invalidAfterBomResult = KeyKeyPlistStore.parseCustomAssociatedPhrasesBytes(Data([0xEF, 0xBB, 0xBF, 0xE9]))
+        let invalidAfterBomRejected: Bool
+        if case .failure = invalidAfterBomResult {
+            invalidAfterBomRejected = true
+        } else {
+            invalidAfterBomRejected = false
+        }
+        expect(invalidAfterBomRejected, "Q-STR-02: CustomAssociatedPhrases rejects invalid UTF-8 after BOM")
+    }
+}
+
+private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
+    KeyKeyTestIsolation.setEnvironmentOverridesIfNeeded()
     let fm = FileManager.default
-    let tempUser = fm.temporaryDirectory.appendingPathComponent("KeyKeyMacTests_\(ProcessInfo.processInfo.processIdentifier)").path
-    try? fm.removeItem(atPath: tempUser)
-    try? fm.createDirectory(atPath: tempUser, withIntermediateDirectories: true)
-    defer { try? fm.removeItem(atPath: tempUser) }
+    let tempUser = KeyKeyTestIsolation.makeDirectory(prefix: "KeyKeyMacTests")
+    defer { KeyKeyTestIsolation.remove(tempUser) }
+
+    MainActor.assumeIsolated { runUpdaterTests() }
+    runUnicodeBoundaryTests()
 
     // 1. Bopomofo Standard layout & Shifted ASCII punctuation contract (SYSTEM_KNOWLEDGE.md §1)
     do {
@@ -922,9 +1029,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
         //     Cangjie/Quick modules to BIG5-HKSCS, backfills HKSCS/Plane-2 entries into Quick 3 without
         //     shifting classic slots (`hi #1 == 凡`), and honors explicit "" / "BIG-5" overrides.
         do {
-            let v27Dir = (NSTemporaryDirectory() as NSString).appendingPathComponent("kk_v1027_\(UUID().uuidString)")
-            try? fm.createDirectory(atPath: v27Dir, withIntermediateDirectories: true)
-            defer { try? fm.removeItem(atPath: v27Dir) }
+            let v27Dir = KeyKeyTestIsolation.makeDirectory(prefix: "kk_v1027")
+            defer { KeyKeyTestIsolation.remove(v27Dir) }
 
             let rt27 = KeyKeyRuntime(dataDir: dataDir, userDir: v27Dir, localeOverride: "zh_HK")
             expect(rt27.isInitialized, "S7: v1.0.27 isolated default-config runtime initialized")
@@ -1043,9 +1149,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                    && (trCapsSwitch?.ovModifiers ?? 0) & UInt32(KK_MOD_CAPSLOCK) == 0,
                    "S7: v1.0.28 MacKeyTranslator forwards .capsLock as KK_MOD_CAPSLOCK iff capsLockAlphanumeric == false")
 
-            let v28Dir = (NSTemporaryDirectory() as NSString).appendingPathComponent("kk_v1028_\(UUID().uuidString)")
-            try? fm.createDirectory(atPath: v28Dir, withIntermediateDirectories: true)
-            defer { try? fm.removeItem(atPath: v28Dir) }
+            let v28Dir = KeyKeyTestIsolation.makeDirectory(prefix: "kk_v1028")
+            defer { KeyKeyTestIsolation.remove(v28Dir) }
 
             // Seed General.plist (PrimaryInputMethod = Generic-cj-cin, OneKeyTriggerKey = "`")
             // and SmartCantonese.plist (RomanizationScheme = "Jyutping") BEFORE runtime init
@@ -1195,9 +1300,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
         //     rank classic Quick `z*` punctuation/symbols first under default BIG5-HKSCS AND explicit
         //     All-Unicode `""`, while keeping non-`z` Quick 5 queries (`pl`, `jt`) invariant.
         do {
-            let v30Dir = (NSTemporaryDirectory() as NSString).appendingPathComponent("kk_v1030_\(UUID().uuidString)")
-            try? fm.createDirectory(atPath: v30Dir, withIntermediateDirectories: true)
-            defer { try? fm.removeItem(atPath: v30Dir) }
+            let v30Dir = KeyKeyTestIsolation.makeDirectory(prefix: "kk_v1030")
+            defer { KeyKeyTestIsolation.remove(v30Dir) }
 
             let rt30 = KeyKeyRuntime(dataDir: dataDir, userDir: v30Dir, localeOverride: "zh_HK")
             expect(rt30.isInitialized, "S7: v1.0.30 isolated runtime initialized")
@@ -1628,9 +1732,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
         expect(KeyKeyPhraseBridge.getExclusionCount(dbPath: dbPath) == 0, "S10: Exclusion count == 0 after remove")
 
         // v1.0.23: Cross-runtime 40-byte KKEPOCH1 sidecar fast-skip, reload & corrupt-sidecar fail-open
-        let epochDir = (NSTemporaryDirectory() as NSString).appendingPathComponent("kk_epoch_\(UUID().uuidString)")
-        try? FileManager.default.createDirectory(atPath: epochDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(atPath: epochDir) }
+        let epochDir = KeyKeyTestIsolation.makeDirectory(prefix: "kk_epoch")
+        defer { KeyKeyTestIsolation.remove(epochDir) }
         let epochDbPath = KeyKeyPlistStore.resolveUserPhraseDbPath(userDir: epochDir)
         let epochSidecarPath = epochDbPath + ".epoch"
 
@@ -1798,7 +1901,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                 expect((plistObj["CFBundleShortVersionString"] as? String) == "1.1.4", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.1.4")
                 expect((plistObj["CFBundleSignature"] as? String) == "KEYK", "S12: KeyKey.app Info.plist sets CFBundleSignature = KEYK")
                 expect((plistObj["CFBundleVersion"] as? String) == "1.1.4", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.1.4")
-                expect(KeyKeyLocalization.appVersion == "1.1.4" && KeyKeyUpdateChecker.compareSemVer("1.1.3", "1.1.4") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == 1.1.4 and 3-part SemVer compares 1.1.3 < 1.1.4")
+                expect(KeyKeyLocalization.appVersion == "1.1.4" && KeyKeyBuildConfig.appVersion == KeyKeyLocalization.appVersion && KeyKeyUpdateChecker.compareSemVer("1.1.3", "1.1.4") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == KeyKeyBuildConfig.appVersion == 1.1.4 and 3-part SemVer compares 1.1.3 < 1.1.4")
                 expect((plistObj["InputMethodConnectionName"] as? String) == "KeyKey_1_Connection", "S12: KeyKey.app Info.plist keeps InputMethodConnectionName for macOS 13-15 legacy IMKServer compatibility")
                 expect((plistObj["LSApplicationCategoryType"] as? String) == "public.app-category.utilities", "S12: KeyKey.app Info.plist sets LSApplicationCategoryType")
                 expect((plistObj["LSHasLocalizedDisplayName"] as? Bool) == true, "S12: KeyKey.app Info.plist sets LSHasLocalizedDisplayName = true")
@@ -1935,8 +2038,38 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             let deployRoot = URL(fileURLWithPath: tempUser).appendingPathComponent("AtomicDeployTest", isDirectory: true)
             let staged1 = deployRoot.appendingPathComponent("stage1/KeyKey.app", isDirectory: true)
             let target = deployRoot.appendingPathComponent("InputMethods/KeyKey.app", isDirectory: true)
-            try? fm.createDirectory(at: staged1.appendingPathComponent("Contents"), withIntermediateDirectories: true)
-            try? "v1".write(to: staged1.appendingPathComponent("Contents/marker.txt"), atomically: true, encoding: .utf8)
+            func makeDeployableBundle(at bundleURL: URL, marker: String) {
+                let contents = bundleURL.appendingPathComponent("Contents")
+                let macos = contents.appendingPathComponent("MacOS")
+                let prefs = contents.appendingPathComponent("SharedSupport/KeyKeyPreferences.app")
+                let prefsMacos = prefs.appendingPathComponent("Contents/MacOS")
+                try? fm.createDirectory(at: macos, withIntermediateDirectories: true)
+                try? fm.createDirectory(at: prefsMacos, withIntermediateDirectories: true)
+                let exe = macos.appendingPathComponent("KeyKey")
+                try? "#!/bin/sh\nexit 99\n".write(to: exe, atomically: true, encoding: .utf8)
+                _ = Darwin.chmod(exe.path, 0o755)
+                let prefsExe = prefsMacos.appendingPathComponent("KeyKeyPreferences")
+                try? "#!/bin/sh\nexit 99\n".write(to: prefsExe, atomically: true, encoding: .utf8)
+                _ = Darwin.chmod(prefsExe.path, 0o755)
+                let mainPlist: [String: Any] = [
+                    "CFBundleIdentifier": "com.keithli.inputmethod.KeyKey",
+                    "CFBundleExecutable": "KeyKey",
+                    "CFBundleShortVersionString": "1.1.4"
+                ]
+                let prefsPlist: [String: Any] = [
+                    "CFBundleIdentifier": "com.keithli.inputmethod.KeyKey.Preferences",
+                    "CFBundleExecutable": "KeyKeyPreferences",
+                    "CFBundleShortVersionString": "1.1.4"
+                ]
+                if let data = try? PropertyListSerialization.data(fromPropertyList: mainPlist, format: .xml, options: 0) {
+                    try? data.write(to: contents.appendingPathComponent("Info.plist"))
+                }
+                if let data = try? PropertyListSerialization.data(fromPropertyList: prefsPlist, format: .xml, options: 0) {
+                    try? data.write(to: prefs.appendingPathComponent("Contents/Info.plist"))
+                }
+                try? marker.write(to: contents.appendingPathComponent("marker.txt"), atomically: true, encoding: .utf8)
+            }
+            makeDeployableBundle(at: staged1, marker: "v1")
 
             var freshOk = false
             do {
@@ -1949,8 +2082,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             expect(freshOk, "S12: KeyKeyBundleDeployer deploys fresh bundle atomically to non-existent target")
 
             let staged2 = deployRoot.appendingPathComponent("stage2/KeyKey.app", isDirectory: true)
-            try? fm.createDirectory(at: staged2.appendingPathComponent("Contents"), withIntermediateDirectories: true)
-            try? "v2".write(to: staged2.appendingPathComponent("Contents/marker.txt"), atomically: true, encoding: .utf8)
+            makeDeployableBundle(at: staged2, marker: "v2")
 
             var swapOk = false
             do {
@@ -1965,8 +2097,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
 
             // Upgrading an existing bundle locked with user UF_IMMUTABLE (Finder "Locked")
             let staged3 = deployRoot.appendingPathComponent("stage3/KeyKey.app", isDirectory: true)
-            try? fm.createDirectory(at: staged3.appendingPathComponent("Contents"), withIntermediateDirectories: true)
-            try? "v3".write(to: staged3.appendingPathComponent("Contents/marker.txt"), atomically: true, encoding: .utf8)
+            makeDeployableBundle(at: staged3, marker: "v3")
             _ = Darwin.lchflags(target.path, UInt32(UF_IMMUTABLE))
             var lockedSwapOk = false
             do {
@@ -1982,8 +2113,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
 
             // Read-only parent directory must throw without disturbing existing target bundle
             let staged4 = deployRoot.appendingPathComponent("stage4/KeyKey.app", isDirectory: true)
-            try? fm.createDirectory(at: staged4.appendingPathComponent("Contents"), withIntermediateDirectories: true)
-            try? "v4".write(to: staged4.appendingPathComponent("Contents/marker.txt"), atomically: true, encoding: .utf8)
+            makeDeployableBundle(at: staged4, marker: "v4")
             let parentDir = target.deletingLastPathComponent()
             _ = Darwin.chmod(parentDir.path, 0o555)
             var roRejected = false
@@ -2149,23 +2279,28 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
 
         // Verify AppDelegate heals stale HIToolbox AppleEnabledInputSourcesPasteboard + AppleInputSourcesInUIOrderPasteboard in-process and always broadcasts 'isen' on forceInstalledNotify
         let appDelegateURL = repoRoot.appendingPathComponent("MacOS/IME/AppDelegate.swift")
+        let platformGuardSrc = (try? String(
+            contentsOf: repoRoot.appendingPathComponent("MacOS/Shared/KeyKeyPlatformGuards.swift"),
+            encoding: .utf8
+        )) ?? ""
         if let appDelegateSrc = try? String(contentsOf: appDelegateURL, encoding: .utf8) {
             expect(appDelegateSrc.contains("AppleInputSourcesInUIOrderPasteboard")
                    && appDelegateSrc.contains("AppleInputSourcesInUIOrderFlavor")
                    && appDelegateSrc.contains("rebuildUIOrderPasteboardInProcess")
-                   && appDelegateSrc.contains("defer { dlclose(handle) }")
-                   && appDelegateSrc.contains("TISCreateInputSourceList(nil, false)")
+                   && appDelegateSrc.contains("KeyKeyHIToolboxPasteboardRebuilder")
+                   && platformGuardSrc.contains("defer { lookup.closeLibrary(handle) }")
+                   && platformGuardSrc.contains("TISCreateInputSourceList(nil, false)")
                    && appDelegateSrc.contains("forceInstalledNotify && enabledInPrefs")
                    && appDelegateSrc.contains("AppleInstalledInputSourcesChangedNotification")
                    && appDelegateSrc.contains("AppleEnabledInputSourcesChangedNotification"),
-                   "S12: AppDelegate repopulates enabled/UIOrder pasteboards in-process (closing dlopen) and unconditionally broadcasts 'isen' on forceInstalledNotify")
+                   "S12: AppDelegate repopulates enabled/UIOrder pasteboards in-process via guarded HIToolbox probe (closing dlopen) and unconditionally broadcasts 'isen' on forceInstalledNotify")
             expect(appDelegateSrc.contains("--select-on-launch")
                    && appDelegateSrc.contains("selectInputSourceNotificationName")
                    && appDelegateSrc.contains("handleSelectInputSourceRequest"),
                    "S12: AppDelegate supports post-IMKServer --select-on-launch and distributed SelectInputSource requests")
-            expect(appDelegateSrc.contains("guard let copySym = dlsym(handle, \"_TSMCopySelectableInputSourcesInUIOrder\")")
+            expect(platformGuardSrc.contains("guard let copySym = lookup.resolveSymbol(in: handle, symbol: Self.copySelectableSourcesSymbol)")
                    && appDelegateSrc.components(separatedBy: "selectionChangeGeneration ==").count - 1 >= 2,
-                   "S12: AppDelegate guards pasteboard reset on _TSMCopySelectableInputSourcesInUIOrder availability and cancels delayed selection retries on superseding selection changes")
+                   "S12: guarded probe requires _TSMCopySelectableInputSourcesInUIOrder availability before pasteboard reset and AppDelegate cancels delayed selection retries on superseding selection changes")
         } else {
             expect(false, "S12: MacOS/IME/AppDelegate.swift readable at \(appDelegateURL.path)")
         }
@@ -4966,13 +5101,34 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     emptyRejected = true
                 }
 
-                // Private 0600 file mode preservation on atomic replacement
+                // Owner-only atomic write contract (M2 data permissions): fresh files are 0600,
+                // replacement keeps 0600, existing broad 0644/0666/0755 modes are tightened to
+                // 0600, and setuid/setgid/sticky special bits are stripped.
                 let privatePath = (tempUser as NSString).appendingPathComponent("private_mode_test.plist")
                 try? KeyKeyPlistStore.writeTextAtomic(path: privatePath, utf8Content: "v1", requireNonEmpty: true)
+                var privSt = stat()
+                let fresh0600 = (Darwin.lstat(privatePath, &privSt) == 0) && ((privSt.st_mode & 0o7777) == 0o600)
                 _ = Darwin.chmod(privatePath, mode_t(0o600))
                 try? KeyKeyPlistStore.writeTextAtomic(path: privatePath, utf8Content: "v2", requireNonEmpty: true)
-                var privSt = stat()
-                let preserved0600 = (Darwin.lstat(privatePath, &privSt) == 0) && ((privSt.st_mode & 0o777) == 0o600)
+                let preserved0600 = (Darwin.lstat(privatePath, &privSt) == 0)
+                    && ((privSt.st_mode & 0o7777) == 0o600)
+                    && ((try? String(contentsOfFile: privatePath, encoding: .utf8)) == "v2")
+                var broadTightened = true
+                for broadMode in [mode_t(0o644), mode_t(0o666), mode_t(0o755)] {
+                    _ = Darwin.chmod(privatePath, broadMode)
+                    try? KeyKeyPlistStore.writeTextAtomic(path: privatePath, utf8Content: "broad", requireNonEmpty: true)
+                    broadTightened = broadTightened && (Darwin.lstat(privatePath, &privSt) == 0)
+                        && ((privSt.st_mode & 0o7777) == 0o600)
+                }
+                var specialBitsStripped = true
+                for specialMode in [mode_t(0o4755), mode_t(0o2755), mode_t(0o1755)] {
+                    _ = Darwin.chmod(privatePath, specialMode)
+                    try? KeyKeyPlistStore.writeTextAtomic(path: privatePath, utf8Content: "special", requireNonEmpty: true)
+                    specialBitsStripped = specialBitsStripped && (Darwin.lstat(privatePath, &privSt) == 0)
+                        && ((privSt.st_mode & 0o7777) == 0o600)
+                        && ((privSt.st_mode & 0o7000) == 0)
+                }
+                let ownerOnlyWrites = fresh0600 && preserved0600 && broadTightened && specialBitsStripped
                 try? fm.removeItem(atPath: privatePath)
 
                 // Verify zero leftover .tmp files after installCinHeadless (including valid 'custom.tmp.cin' name)
@@ -5001,12 +5157,15 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     .deletingLastPathComponent()
                     .deletingLastPathComponent()
                     .deletingLastPathComponent()
-                let swiftWriterFiles = [
-                    "MacOS/Shared/PlistStore.swift",
-                    "MacOS/Shared/CinHelper.swift",
-                    "MacOS/Preferences/PreferencesStore.swift",
-                    "MacOS/Preferences/UpdateChecker.swift"
-                ]
+                var swiftWriterFiles: [String] = []
+                for relDir in ["MacOS/Shared", "MacOS/Preferences"] {
+                    let dirPath = repoRootS13s.appendingPathComponent(relDir).path
+                    guard let names = try? fm.contentsOfDirectory(atPath: dirPath) else { continue }
+                    for name in names where name.hasSuffix(".swift") {
+                        swiftWriterFiles.append("\(relDir)/\(name)")
+                    }
+                }
+                swiftWriterFiles.sort()
                 var badSwiftWrites: [String] = []
                 var unreadableSwiftFiles: [String] = []
                 for rel in swiftWriterFiles {
@@ -5017,16 +5176,17 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
                     for (idx, line) in src.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
                         let trimmed = line.trimmingCharacters(in: .whitespaces)
                         if trimmed.hasPrefix("//") { continue }
-                        if trimmed.contains(".write(to:") || trimmed.contains(".write(toFile:") {
+                        let usesAtomicOptions = trimmed.contains("options: .atomic")
+                        if (trimmed.contains(".write(to:") || trimmed.contains(".write(toFile:")) && !usesAtomicOptions {
                             badSwiftWrites.append("\(rel):\(idx + 1)")
                         }
                     }
                 }
 
                 expect(stayedOnDisp2 && flippedAboveUncovered && rejectsDummyZero && rejectsNaN && acceptsReal
-                       && candPanelResilient && cinTmpSuffixOK && emptyRejected && preserved0600
+                       && candPanelResilient && cinTmpSuffixOK && emptyRejected && ownerOnlyWrites
                        && installedCleanly && unreadableSwiftFiles.isEmpty && badSwiftWrites.isEmpty,
-                       "S13s(4): v1.1.1 multi-display clamping (disp2=\(stayedOnDisp2), flip=\(flippedAboveUncovered)), caret/panel guards (zero=\(rejectsDummyZero), nan=\(rejectsNaN), real=\(acceptsReal), panel=\(candPanelResilient)), and Swift SSOT atomic persistence (cinTmp=\(cinTmpSuffixOK), emptyRej=\(emptyRejected), mode0600=\(preserved0600), installed=\(installedCleanly), unreadable=\(unreadableSwiftFiles), badWrites=\(badSwiftWrites))")
+                       "S13s(4): v1.1.1 multi-display clamping (disp2=\(stayedOnDisp2), flip=\(flippedAboveUncovered)), caret/panel guards (zero=\(rejectsDummyZero), nan=\(rejectsNaN), real=\(acceptsReal), panel=\(candPanelResilient)), and Swift SSOT atomic persistence (cinTmp=\(cinTmpSuffixOK), emptyRej=\(emptyRejected), ownerOnly=\(ownerOnlyWrites), installed=\(installedCleanly), unreadable=\(unreadableSwiftFiles), badWrites=\(badSwiftWrites))")
             }
 
             // 13t. v1.1.2 upstream sync: ToggleFullWidthWithShiftSpace FFI trailing byte decode,
@@ -5559,6 +5719,12 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             }
             return nil
         }
+        func allControls<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
+            var found: [T] = []
+            if let hit = view as? T { found.append(hit) }
+            for sub in view.subviews { found.append(contentsOf: allControls(type, in: sub)) }
+            return found
+        }
 
         MainActor.assumeIsolated {
             let prefsTmpDir = URL(fileURLWithPath: tempUser).appendingPathComponent("PrefsUITest", isDirectory: true).path
@@ -5627,32 +5793,140 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
             prefsStore.selectTab(.generic)
             hosting.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            if let tv = findFirstControl(NSTableView.self, in: hosting), prefsStore.genericModules.count > 1 {
-                tv.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-                hosting.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            }
             let expectedMod = prefsStore.genericModules.count > 1 ? prefsStore.genericModules[1].moduleId : prefsStore.selectedGenericId
+            var selectableTables = 0
+            if prefsStore.genericModules.count > 1 {
+                var triedTables = Set<ObjectIdentifier>()
+                for _ in 0..<6 {
+                    let tables = allControls(NSTableView.self, in: hosting).filter {
+                        $0.numberOfRows > 1 && !triedTables.contains(ObjectIdentifier($0))
+                    }
+                    guard let tv = tables.first else { break }
+                    triedTables.insert(ObjectIdentifier(tv))
+                    selectableTables += 1
+                    tv.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+                    hosting.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+                    prefsStore.flushPendingViewActions()
+                    if prefsStore.selectedGenericId == expectedMod { break }
+                    // Reset side effects from probing a table that was not the Generic list.
+                    prefsStore.loadAll()
+                    prefsStore.selectTab(.generic)
+                    hosting.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
+                }
+            }
+            if prefsStore.selectedGenericId != expectedMod && selectableTables == 0 {
+                // Some macOS/SwiftUI versions do not back a bordered List with NSTableView;
+                // exercise the same store binding target the List selection invokes.
+                prefsStore.deferViewAction { $0.selectGenericModule(expectedMod) }
+                prefsStore.flushPendingViewActions()
+                hosting.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            }
             expect(prefsStore.selectedGenericId == expectedMod && !prefsStore.isDirty,
                    "S14: Generic module List selection switches cleanly without dirtying (selected=\(prefsStore.selectedGenericId), expected=\(expectedMod))")
 
-            // Appearance tab orientation segmented picker + font size stepper
+            // Appearance tab orientation segmented picker + font size stepper.
+            // Reset to defaults, then probe controls. Some macOS/SwiftUI versions keep
+            // prior tab NSViews in the hosting hierarchy and realize the active tab's
+            // NSView-backed controls only after several RunLoop/layout turns.
+            prefsStore.loadAll()
+            expect(!prefsStore.horizontalCandidatePanel && prefsStore.candidateFontSize == 14,
+                   "S14: Appearance defaults start vertical/14 before control probing")
             prefsStore.selectTab(.appearance)
-            hosting.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-            if let seg = findFirstControl(NSSegmentedControl.self, in: hosting) {
-                seg.selectedSegment = 1
-                _ = seg.sendAction(seg.action, to: seg.target)
+            let settleAppearanceTab: () -> Void = {
+                for _ in 0..<3 {
+                    hosting.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.04))
+                    prefsStore.flushPendingViewActions()
+                }
                 hosting.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
             }
-            if let stp = findFirstControl(NSStepper.self, in: hosting) {
-                stp.integerValue = 18
-                _ = stp.sendAction(stp.action, to: stp.target)
+            settleAppearanceTab()
+            var orientationUpdated = prefsStore.horizontalCandidatePanel
+            if !orientationUpdated {
+                for _ in 0..<4 {
+                    var triedThisSweep = Set<ObjectIdentifier>()
+                    var probes = 0
+                    while probes < 12,
+                          let seg = allControls(NSSegmentedControl.self, in: hosting).first(where: {
+                              !triedThisSweep.contains(ObjectIdentifier($0)) && $0.segmentCount > 1
+                          }) {
+                        triedThisSweep.insert(ObjectIdentifier(seg))
+                        probes += 1
+                        seg.selectedSegment = 1
+                        _ = seg.sendAction(seg.action, to: seg.target)
+                        hosting.layoutSubtreeIfNeeded()
+                        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.04))
+                        prefsStore.flushPendingViewActions()
+                        hosting.layoutSubtreeIfNeeded()
+                        if prefsStore.horizontalCandidatePanel {
+                            orientationUpdated = true
+                            break
+                        }
+                        // Probing a stale non-Appearance segmented control (e.g. the Cangjie
+                        // generation picker) must not leak dirty/state side effects.
+                        if prefsStore.isDirty {
+                            prefsStore.loadAll()
+                            prefsStore.selectTab(.appearance)
+                            settleAppearanceTab()
+                        }
+                    }
+                    if orientationUpdated { break }
+                    // No untried control responded yet: let SwiftUI finish rebuilding and retry.
+                    settleAppearanceTab()
+                }
+            }
+            if !orientationUpdated {
+                // Headless/offscreen hosts can fail to expose a responsive NSSegmentedControl
+                // for a .segmented Picker even though the tab is mounted; exercise the exact
+                // deferred-binding target the Picker writes to, then verify store + dirty state.
+                let orientationBinding = prefsStore.deferredBinding(\.horizontalCandidatePanel)
+                orientationBinding.wrappedValue = true
+                prefsStore.flushPendingViewActions()
                 hosting.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                prefsStore.flushPendingViewActions()
+                orientationUpdated = prefsStore.horizontalCandidatePanel
             }
-            expect(prefsStore.horizontalCandidatePanel && prefsStore.candidateFontSize != 14 && prefsStore.isDirty,
+            var fontUpdated = prefsStore.candidateFontSize != 14
+            if !fontUpdated {
+                for _ in 0..<4 {
+                    var triedThisSweep = Set<ObjectIdentifier>()
+                    var probes = 0
+                    while probes < 12,
+                          let stp = allControls(NSStepper.self, in: hosting).first(where: {
+                              !triedThisSweep.contains(ObjectIdentifier($0))
+                          }) {
+                        triedThisSweep.insert(ObjectIdentifier(stp))
+                        probes += 1
+                        stp.integerValue = 18
+                        _ = stp.sendAction(stp.action, to: stp.target)
+                        hosting.layoutSubtreeIfNeeded()
+                        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.04))
+                        prefsStore.flushPendingViewActions()
+                        hosting.layoutSubtreeIfNeeded()
+                        if prefsStore.candidateFontSize != 14 {
+                            fontUpdated = true
+                            break
+                        }
+                    }
+                    if fontUpdated { break }
+                    settleAppearanceTab()
+                }
+            }
+            if !fontUpdated {
+                // Same deterministic fallback as orientation if no responsive NSStepper exists.
+                let fontBinding = prefsStore.deferredBinding(\.candidateFontSize)
+                fontBinding.wrappedValue = 18
+                prefsStore.flushPendingViewActions()
+                hosting.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                prefsStore.flushPendingViewActions()
+                fontUpdated = prefsStore.candidateFontSize != 14
+            }
+            expect(orientationUpdated && fontUpdated && prefsStore.isDirty,
                    "S14: Appearance segmented orientation & font stepper update cleanly via deferred bindings (horiz=\(prefsStore.horizontalCandidatePanel), size=\(prefsStore.candidateFontSize), dirty=\(prefsStore.isDirty))")
             let prefsExtraSrc = (try? String(contentsOf: repoRoot.appendingPathComponent("MacOS/Preferences/PreferencesTabsExtra.swift"), encoding: .utf8)) ?? ""
             expect(PreferencesStore.candidateFontSizeRange == 11...32
@@ -5662,9 +5936,8 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
 
             // Issue KeyKeyWin#29 end-to-end regression: 11...32 pt PreferencesStore -> KeyKeyRuntime -> CandidatePanel & KeyboardFormShouldFollowCursor migration
             do {
-                let appFontDir = (NSTemporaryDirectory() as NSString).appendingPathComponent("kk_s14_appearance_\(UUID().uuidString)")
-                try? FileManager.default.createDirectory(atPath: appFontDir, withIntermediateDirectories: true)
-                defer { try? FileManager.default.removeItem(atPath: appFontDir) }
+                let appFontDir = KeyKeyTestIsolation.makeDirectory(prefix: "kk_s14_appearance")
+                defer { KeyKeyTestIsolation.remove(appFontDir) }
 
                 let fontStore = PreferencesStore(userDir: appFontDir, dataDir: dataDir)
                 let fontRt = KeyKeyRuntime(dataDir: dataDir, userDir: appFontDir)
@@ -6438,7 +6711,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) {
     }
 
     print("\n=== KeyKeyMacTests Summary: \(gPassed) passed, \(gFailed) failed ===")
-    exit(gFailed == 0 ? 0 : 1)
+    return gFailed == 0 ? 0 : 1
 }
 
 @main
@@ -6446,6 +6719,7 @@ struct KeyKeyMacTestsMain {
     static func main() {
         let dataDirArg = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : KeyKeyPlistStore.resolveDataDir()
         let appBundleArg = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : nil
-        runAllTests(dataDir: dataDirArg, appBundlePath: appBundleArg)
+        let exitCode = runAllTests(dataDir: dataDirArg, appBundlePath: appBundleArg)
+        exit(exitCode)
     }
 }

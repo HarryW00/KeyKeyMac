@@ -4,11 +4,6 @@ import Foundation
 
 public enum KeyKeyLocalization {
     public static let appVersion = "1.1.4"
-    public static let authorLinkedInURL = "https://www.linkedin.com/in/keithlihk/"
-    public static let authorWebsiteURL = "https://keithli.com/"
-    public static let githubRepoURL = "https://github.com/keithligh/KeyKeyMac"
-    public static let githubReleasesPageURL = "https://github.com/keithligh/KeyKeyMac/releases"
-    public static let githubReleasesApiURL = "https://api.github.com/repos/keithligh/KeyKeyMac/releases/latest"
 
     public static func normalizeUiLanguage(_ tag: String) -> String {
         let lower = tag.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -349,6 +344,32 @@ public enum KeyKeyLocalization {
             CandidateColorOption(key: "LightGray", label: t(lang, zhHK: "淺灰 (LightGray)", zhCN: "浅灰 (LightGray)", en: "Light Gray")),
             CandidateColorOption(key: "White", label: t(lang, zhHK: "白色 (White)", zhCN: "白色 (White)", en: "White"))
         ]
+    }
+
+    // MARK: - Owner-Only Data Permission Warning
+
+    /// Localized non-modal warning shown when startup/preferences permission migration could
+    /// not fully enforce owner-only (0700/0600) access. `representativePaths` are root-relative
+    /// (no file contents or secrets). Callers must not display this when the migration is clean.
+    public static func userDataPermissionWarning(
+        lang: String,
+        changedCount: Int,
+        failureCount: Int,
+        residualACLCount: Int,
+        skippedCount: Int,
+        incomplete: Bool,
+        representativePaths: [String]
+    ) -> String {
+        let pathList = representativePaths.isEmpty ? "—" : representativePaths.prefix(3).joined(separator: ", ")
+        let limitZhHK = incomplete ? "；已達檢查上限，部分項目未檢查" : ""
+        let limitZhCN = incomplete ? "；已达检查上限，部分项目未检查" : ""
+        let limitEn = incomplete ? "; inspection stopped at the safety limit" : ""
+        return t(
+            lang,
+            zhHK: "部分 KeyKey 使用者資料仍未能設定為只限擁有者存取（已修正 \(changedCount) 項、失敗 \(failureCount) 項、ACL 殘留 \(residualACLCount) 項、略過 \(skippedCount) 項\(limitZhHK)）。請檢查：\(pathList)。資料未被刪除，應用程式仍可正常使用。",
+            zhCN: "部分 KeyKey 用户数据仍未能设置为仅限所有者访问（已修正 \(changedCount) 项、失败 \(failureCount) 项、ACL 残留 \(residualACLCount) 项、跳过 \(skippedCount) 项\(limitZhCN)）。请检查：\(pathList)。数据未被删除，应用程序仍可正常使用。",
+            en: "Some KeyKey user data could not be restricted to owner-only access (fixed \(changedCount), failed \(failureCount), residual ACL \(residualACLCount), skipped \(skippedCount)\(limitEn)). Please check: \(pathList). No data was deleted and the app remains usable."
+        )
     }
 
     /// Dynamically omits `(Shift)` from status/popup menu labels when bare Shift toggle is disabled.

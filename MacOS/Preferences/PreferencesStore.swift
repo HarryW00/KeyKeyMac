@@ -174,6 +174,10 @@ public final class PreferencesStore: ObservableObject {
 
     // View-local UI draft state (hosted on PreferencesStore so CLT builds need zero SwiftUIMacros plugin)
     @Published public var saveErrorMessage: String = ""
+    /// Localized non-modal warning when startup/load permission migration could not fully
+    /// enforce owner-only (0700/0600) access. `nil` when the user data tree is clean.
+    @Published public var userDataPermissionWarning: String? = nil
+    public private(set) var userDataPermissionReport: KeyKeyUserDataMigrationReport? = nil
     @Published public var genericImportError: String = ""
     @Published public var sandboxText: String = ""
     @Published public var selectedPhrase: KeyKeyPhraseRow? = nil
@@ -198,7 +202,7 @@ public final class PreferencesStore: ObservableObject {
     private var suppressDirty = false
     private var pendingViewActions: [@MainActor (PreferencesStore) -> Void] = []
     private var isViewActionFlushScheduled = false
-    private var updateTask: Task<Void, Never>?
+    private let updateCoordinator = KeyKeyUpdateCoordinator()
 
     public init(userDir: String? = nil, dataDir: String? = nil) {
         self.userDir = KeyKeyPlistStore.resolveUserConfigDir(overrideDir: userDir)
@@ -353,6 +357,15 @@ public final class PreferencesStore: ObservableObject {
         suppressDirty = true
         defer { suppressDirty = false }
 
+        // Idempotent bounded owner-only migration on the app-managed user data root (covers the
+        // phrase DB parent directory and sidecars). Non-fatal: failures/residuals only surface as
+        // a localized warning and log summary; loading continues so the app stays usable.
+        let permissionReport = KeyKeyUserDataPermissions.migrateUserDataTree(rootPath: userDir)
+        userDataPermissionReport = permissionReport
+        if permissionReport.hasIssues {
+            NSLog("[KeyKey] %@", KeyKeyUserDataPermissions.logSummary(for: permissionReport))
+        }
+
         generalDoc = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: userDir))
         cantoneseDoc = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: userDir, moduleSuffix: "SmartCantonese"))
         blendedMixedDoc = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: userDir, moduleSuffix: "BlendedMixed"))
@@ -361,6 +374,7 @@ public final class PreferencesStore: ObservableObject {
         tradDoc = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: userDir, moduleSuffix: "TraditionalMandarin"))
 
         uiLang = KeyKeyLocalization.normalizeUiLanguage(generalDoc.getString("UiLanguage", defaultValue: "zh-HK"))
+        userDataPermissionWarning = KeyKeyUserDataPermissions.localizedWarning(for: permissionReport, lang: uiLang)
 
         // Generic modules inventory
         var allGen = KeyKeyCinHelper.builtInGenericModules()
@@ -1251,37 +1265,31 @@ public final class PreferencesStore: ObservableObject {
     }
 
     public func triggerManualUpdateCheck() {
-        updateTask?.cancel()
-        updateStatus = .checking
-        updateTask = Task {
-            let res = await KeyKeyUpdateChecker.checkLatestRelease()
-            if !Task.isCancelled {
-                self.updateStatus = res
-            }
+        updateCoordinator.startCheck { [weak self] status in
+            self?.updateStatus = status
         }
     }
 
     public func cancelUpdateOperation() {
-        updateTask?.cancel()
-        updateTask = nil
-        updateStatus = .idle
+        updateStatus = updateCoordinator.cancel()
     }
 
-    public func downloadAndInstallVerifiedUpdate(pkgURL: String, sumsURL: String, assetName: String) {
-        updateTask?.cancel()
-        updateStatus = .downloading(progress: 0.3)
-        updateTask = Task {
-            let res = await KeyKeyUpdateChecker.downloadAndVerifyInstaller(
-                pkgURLString: pkgURL,
-                sumsURLString: sumsURL,
-                assetName: assetName
-            )
-            if !Task.isCancelled {
-                self.updateStatus = res
-                if case .verifiedReady(let installerURL, _) = res {
-                    NSWorkspace.shared.open(installerURL)
-                }
-            }
+    public func downloadAndVerifyUpdate(_ candidate: KeyKeyReleaseCandidate) {
+        updateCoordinator.startDownload(candidate: candidate) { [weak self] status in
+            self?.updateStatus = status
         }
+    }
+
+    /// Explicit user action only. Never called automatically after verification,
+    /// and refuses unless the current status is a verified-ready installer.
+    public func openVerifiedInstaller() {
+        guard case .verifiedReady = updateStatus else { return }
+        if let failureStatus = updateCoordinator.openVerifiedInstaller() {
+            updateStatus = failureStatus
+        }
+    }
+
+    public func discardVerifiedInstaller() {
+        updateStatus = updateCoordinator.cancel()
     }
 }
