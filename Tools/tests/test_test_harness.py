@@ -880,9 +880,26 @@ def test_swift_test_isolation_static_audit() -> None:
         and "KEYKEY_UPDATE_STAGING_ROOT" in checker_text
         and "FileManager.default.temporaryDirectory" in checker_text
         and "cleanupStaleStagingDirectories(baseDir: URL? = nil)" in checker_text
-        and "isSymbolicLink" in checker_text
-        and "let stageDir = stagingBaseDirectory()" in checker_text,
+        and "isSymbolicLink" in checker_text,
         "UpdateChecker resolves env-scoped staging base with symlink-safe direct-child cleanup",
+    )
+    check(
+        "private static func resolvedStagingBase(_ override: URL?) -> URL" in checker_text
+        and "return (override ?? stagingBaseDirectory()).standardizedFileURL" in checker_text
+        and "private static func isDirectStagingChild(_ candidate: URL, of base: URL) -> Bool" in checker_text
+        and "let base = resolvedStagingBase(baseDir)" in checker_text
+        and 'let dirName = fixedDirectoryName ?? "\\(stagingDirectoryPrefix)\\(UUID().uuidString)"' in checker_text
+        and "guard dirName.hasPrefix(stagingDirectoryPrefix)" in checker_text
+        and "let stageDir = base.appendingPathComponent(dirName, isDirectory: true)" in checker_text
+        and "guard isDirectStagingChild(stageDir, of: base) else" in checker_text
+        and "if Darwin.lstat(stageDir.path, &existingStat) == 0" in checker_text
+        and "try fm.createDirectory(" in checker_text
+        and "attributes: [.posixPermissions: 0o700]" in checker_text
+        and "guard (mode & 0o777) == 0o700 else" in checker_text
+        and "if Darwin.lstat(outURL.path, &targetStat) == 0" in checker_text
+        and "newFileMode: 0o600" in checker_text
+        and "guard (mode & 0o777) == 0o600 else" in checker_text,
+        "UpdateChecker creates prefix-scoped staging dirs via resolved base with 0700/lstat guards and 0600 files",
     )
 
     build_text = BUILD_SCRIPT.read_text(encoding="utf-8")
