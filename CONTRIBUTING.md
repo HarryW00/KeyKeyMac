@@ -55,11 +55,18 @@ KeyKey 橫跨三個倉庫，共用引擎、詞庫與字碼表的唯一上游真�
 需求：macOS 13 以上、Xcode Command Line Tools 與 Rust（`aarch64-apple-darwin` 與 `x86_64-apple-darwin`）。
 
 ```bash
-# 共用 Rust 引擎單元測試
+# 共用 Rust 引擎單元測試（126 項 Rust 單元測試，另有 12 ABI + 5 Unicode 邊界整合測試）
 cargo test --manifest-path EngineRust/Cargo.toml --lib
 
-# macOS 完整通用編譯、離線防火牆稽核與 KeyKeyMacTests 測試
+# macOS 完整通用編譯、離線防火牆稽核、KeyKeyMacTests 與新 M2 Swift 測試套件
 ./Tools/build-macos.sh
+
+# 夾具測試（Python／shell）、同步守門、FFI 契約、測試清單與表面覆蓋檢查
+bash Tools/run-fixture-tests.sh
+python3 Tools/verify-sync-guards.py --repo-root .
+python3 Tools/check-ffi-contract.py --repo-root .
+python3 Tools/test-inventory.py --check-docs
+python3 Tools/test-surface-inventory.py --repo-root .
 ```
 
 - 請保持 `KeyKey.app` 嚴格離線（零網路函式庫符號），且不要在 `EngineRust/` 引入任何外部 Cargo crate。

@@ -287,7 +287,7 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 # 0. 安裝 Apple Silicon 與 Intel Rust 目標
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
-# 1. 完整通用編譯 + Rust 測試 (126 單元 + 12 ABI + 5 Unicode) + C ABI 冒煙測試 + 私隱／授權來源稽核 + KeyKeyMacTests + .pkg/.dmg 打包
+# 1. 完整通用編譯 + Rust 測試 (126 單元 + 12 ABI + 5 Unicode) + C ABI 冒煙測試 + C ABI property harness + 新 M2 Swift 測試套件（KeyKeyM2*Tests）+ 私隱／授權來源稽核 + KeyKeyMacTests + .pkg/.dmg 打包
 #    預設未簽署模式：產出 ad-hoc 檔案，dist/SIGNING_MODE 記錄為 unsigned-unnotarized
 ./Tools/build-macos.sh --package
 
@@ -317,12 +317,12 @@ python3 Tools/audit-privacy-license.py --repo-root . --source-only
 # 8. 私隱／授權稽核：打包後產物稽核（.pkg／.dmg／stage 套件）
 python3 Tools/audit-privacy-license.py --repo-root . --artifacts-only
 
-# 9. Python／shell 夾具測試與 KeyKeyWin 同步守門驗證器（與 CI 相同）
-for t in test_config_version test_audit_privacy_license test_render_notes test_release_docs test_ci_workflows test_sync_guards; do
-  python3 "Tools/tests/$t.py"
-done
-bash Tools/tests/test_release_pipeline.sh
+# 9. Python／shell 夾具測試、KeyKeyWin 同步守門驗證器、FFI 契約與測試清單／表面覆蓋檢查（與 CI 相同）
+bash Tools/run-fixture-tests.sh
 python3 Tools/verify-sync-guards.py --repo-root .
+python3 Tools/check-ffi-contract.py --repo-root .
+python3 Tools/test-inventory.py --check-docs
+python3 Tools/test-surface-inventory.py --repo-root .
 ```
 
 ---

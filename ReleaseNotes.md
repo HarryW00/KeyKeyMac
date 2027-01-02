@@ -26,7 +26,7 @@ KeyKey for macOS publishes bilingual Traditional Chinese and English release not
   - 同時以 `cj_prefix_tail_start` 將 Layer 3.5 排除於 Step 5 `#2+` 二元詞加權重排之外，確保 `#1` 精確倉頡字（空白鍵直接送出 `品`）、`#2` 粵語／英譯候選（例如 `tlw` → `#1 苖`、`#2 銅鑼灣`，即使前文為 `香` 亦不會被字首候選 `黄` 擠下）、Layer 1b（無精確倉頡碼時維持上限 6 筆）、`BIG5-HKSCS` 預設字集（`but` → `但係`）與 `Enter` 送出英文原文皆完整不變。
   - 獨立的經典 `倉頡三代` 與 `倉頡五代（香港）` 維持原汁原味 Yahoo! KeyKey 精確取碼手感（需要字首查詢時可繼續使用 `*` 萬用字元，例如 `rrr*`）。
 - **測試與跨平台版本對齊：**
-  - 通過全部 114 項 Rust 核心單元測試（含 `test_v113_blended_mixed_post_exact_cangjie_prefix_tail`，零編譯警告）及 `KeyKeyMacTests`（新增 `S13u` 真實 `KeyKeyLexicon.klm` 回歸測試驗證 `rrr`、`rsh`、`tlw` + 二元詞保護、`but` 與 `abc`），並與 `KeyKeyWin` `v1.1.3` 對齊版本號。
+  - 通過全部 126 項 Rust 核心單元測試（含 `test_v113_blended_mixed_post_exact_cangjie_prefix_tail`，零編譯警告）及 `KeyKeyMacTests`（新增 `S13u` 真實 `KeyKeyLexicon.klm` 回歸測試驗證 `rrr`、`rsh`、`tlw` + 二元詞保護、`but` 與 `abc`），並與 `KeyKeyWin` `v1.1.3` 對齊版本號。
 - **升級方式：** 已安裝舊版本的用戶可透過浮動語言列齒輪圖示的 **「檢查更新…」**（或 **「偏好設定 → 關於 → 立即檢查更新」**）或直接執行下方 `KeyKeyMac-1.1.3.pkg` 升級（完整保留 `~/Library/Application Support/KeyKey` 內的個人詞庫、自訂 `.cin` 碼表與偏好設定）。若安裝後舊版進程仍駐留於已開啟之應用程式，請重新開啟該應用程式或登出再登入一次。
 
 ### English
@@ -36,7 +36,7 @@ KeyKey for macOS publishes bilingual Traditional Chinese and English release not
   - Recorded `cj_prefix_tail_start` to exclude Layer 3.5 from Step 5 `#2+` bigram reordering, preserving locked `#1` exact Cangjie (`Space` commits `品`), `#2` Cantonese and English ordering (`tlw` keeps `#1 苖` and `#2 銅鑼灣` ahead of `黄`/`蔞` even after `香`), Layer 1b's 6-item cap when `cj_exact_count == 0`, `BIG5-HKSCS` filtering (`but` -> `但係`), and `Enter` raw-English commit from Page 1.
   - Standalone classic `Cangjie 3` and `Cangjie 5 (HK)` remain 100% authentic Yahoo! KeyKey exact-code behavior (with explicit `*` wildcard lookup such as `rrr*`).
 - **Verification & Cross-Platform Alignment:**
-  - Verified all 114 Rust unit tests (including `test_v113_blended_mixed_post_exact_cangjie_prefix_tail` with 0 compiler warnings) and `KeyKeyMacTests` (new cooked-KLM `S13u` regression test covering `rrr`, `rsh`, `tlw` + bigram guard, `but`, and `abc`), and aligned all macOS bundle/package metadata to `v1.1.3`.
+  - Verified all 126 Rust unit tests (including `test_v113_blended_mixed_post_exact_cangjie_prefix_tail` with 0 compiler warnings) and `KeyKeyMacTests` (new cooked-KLM `S13u` regression test covering `rrr`, `rsh`, `tlw` + bigram guard, `but`, and `abc`), and aligned all macOS bundle/package metadata to `v1.1.3`.
 - **Upgrade Path:** Upgrade via **Floating Bar gear → Check for Updates…** (or **Preferences → About → Check for Updates**) or run `KeyKeyMac-1.1.3.pkg` directly while preserving `~/Library/Application Support/KeyKey` user phrases, custom `.cin` tables, and preferences. If an already-open app retains an earlier session, reopen that app or log out and back in once.
 
 ### 下載與校驗 / Downloads & Checksums

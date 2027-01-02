@@ -290,7 +290,7 @@ Every screenshot below is captured directly from KeyKeyMac's production **AppKit
 # 0. Install Apple Silicon & Intel Rust targets
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
-# 1. Full Universal build + Rust tests (126 unit + 12 ABI + 5 Unicode) + C ABI harness + privacy/license source audit + Golden KeyKeyMacTests + .pkg/.dmg packaging
+# 1. Full Universal build + Rust tests (126 unit + 12 ABI + 5 Unicode) + C ABI harness + C ABI property harness + new M2 Swift suites (KeyKeyM2*Tests) + privacy/license source audit + Golden KeyKeyMacTests + .pkg/.dmg packaging
 #    Default unsigned mode: ad-hoc artifacts, dist/SIGNING_MODE records unsigned-unnotarized
 ./Tools/build-macos.sh --package
 
@@ -320,12 +320,12 @@ python3 Tools/audit-privacy-license.py --repo-root . --source-only
 # 8. Privacy/license audit: post-packaging artifact audit (.pkg/.dmg/stage bundles)
 python3 Tools/audit-privacy-license.py --repo-root . --artifacts-only
 
-# 9. Python/shell fixture test suites and KeyKeyWin sync guard verifier (same as CI)
-for t in test_config_version test_audit_privacy_license test_render_notes test_release_docs test_ci_workflows test_sync_guards; do
-  python3 "Tools/tests/$t.py"
-done
-bash Tools/tests/test_release_pipeline.sh
+# 9. Python/shell fixture test suites, KeyKeyWin sync guard verifier, FFI contract, and test inventory/surface coverage checks (same as CI)
+bash Tools/run-fixture-tests.sh
 python3 Tools/verify-sync-guards.py --repo-root .
+python3 Tools/check-ffi-contract.py --repo-root .
+python3 Tools/test-inventory.py --check-docs
+python3 Tools/test-surface-inventory.py --repo-root .
 
 # 10. Optional: reproduce KeyKeyLexicon.klm from the 27 pinned upstream corpora (or pass --from-source-only offline)
 python3 Tools/BuildDatabase.py --cooker build/universal/KeyKeyDbCooker --repo-root . --output build/data/Databases/KeyKey.db

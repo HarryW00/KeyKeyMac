@@ -55,11 +55,18 @@ Every community report, idea, prototype, and Pull Request is a valued contributi
 Prerequisites: macOS 13+, Xcode Command Line Tools, and Rust (`aarch64-apple-darwin` and `x86_64-apple-darwin`).
 
 ```bash
-# Shared Rust engine unit tests
+# Shared Rust engine unit tests (126 unit tests, plus 12 ABI + 5 Unicode boundary integration tests)
 cargo test --manifest-path EngineRust/Cargo.toml --lib
 
-# Full Universal macOS build, offline firewall audit, and KeyKeyMacTests
+# Full Universal macOS build, offline firewall audit, KeyKeyMacTests, and new M2 Swift suites
 ./Tools/build-macos.sh
+
+# Fixture tests (Python/shell), sync guards, FFI contract, test inventory, and surface coverage checks
+bash Tools/run-fixture-tests.sh
+python3 Tools/verify-sync-guards.py --repo-root .
+python3 Tools/check-ffi-contract.py --repo-root .
+python3 Tools/test-inventory.py --check-docs
+python3 Tools/test-surface-inventory.py --repo-root .
 ```
 
 - Keep `KeyKey.app` strictly offline (zero networking symbols) and keep `EngineRust/` free of external Cargo crates.
