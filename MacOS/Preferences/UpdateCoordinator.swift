@@ -5,7 +5,10 @@ import AppKit
 
 /// Owns the single in-flight updater task, generation tracking, and the last verified
 /// staged installer. Staging cleanup is fail-closed: cancelling, starting a new check
-/// or download, or a failed explicit open removes app-owned staged artifacts.
+/// or download, or a failed explicit open removes app-owned staged artifacts that have
+/// not been handed to Installer.app. A successfully opened installer is consumed from
+/// the UI ready state and retained independently for a bounded handoff grace period so
+/// later actions and app termination do not delete the package while Installer.app reads it.
 @MainActor
 public final class KeyKeyUpdateCoordinator {
     private let transport: KeyKeyHTTPTransport
@@ -24,6 +27,12 @@ public final class KeyKeyUpdateCoordinator {
         self.transport = transport
         self.policy = policy
         self.opener = opener
+    }
+
+    /// Internal test hook: the currently tracked in-flight task (if any) so test suites
+    /// can await a deterministic completion barrier instead of polling filesystem state.
+    var inFlightTaskForTesting: Task<Void, Never>? {
+        return task
     }
 
     public func startCheck(onUpdate: @escaping (KeyKeyUpdateStatus) -> Void) {
@@ -104,8 +113,9 @@ public final class KeyKeyUpdateCoordinator {
     }
 
     /// Explicit "Open Installer" action. Calls the opener at most once per invocation.
-    /// Returns `nil` on success (the verified status remains unchanged) or a
-    /// `.failed(.launchFailed(...))` status after cleaning up the staged installer.
+    /// Returns `nil` after a successful handoff (the UI ready state is consumed; the
+    /// staged installer is moved to grace-period retention) or a `.failed(.launchFailed(...))`
+    /// status after cleaning up the staged installer.
     public func openVerifiedInstaller() -> KeyKeyUpdateStatus? {
         guard let verified = lastVerified else { return nil }
         guard verified.url.isFileURL, !verified.assetName.isEmpty, !verified.sha256.isEmpty else {
@@ -113,12 +123,19 @@ public final class KeyKeyUpdateCoordinator {
             return .failed(.launchFailed("Verified installer state is incomplete."))
         }
         if opener(verified.url) {
-            // Keep the staged installer available while Installer.app launches/reads it,
-            // then remove the app-owned staging directory after a bounded grace period.
+            // Handoff succeeded: clear the ready UI state but keep the staged installer
+            // available while Installer.app launches/reads it, then remove the app-owned
+            // staging directory after the bounded grace period.
             let stagedURL = verified.url
+            lastVerified = nil
+            KeyKeyUpdateChecker.markStagedInstallerHandedOff(containing: stagedURL)
+            let graceNanoseconds = UInt64(KeyKeyUpdateChecker.handedOffInstallerGracePeriod * 1_000_000_000)
             Task.detached {
-                try? await Task.sleep(nanoseconds: 300_000_000_000)
-                KeyKeyUpdateChecker.cleanupStagingDirectory(containing: stagedURL)
+                try? await Task.sleep(nanoseconds: graceNanoseconds)
+                KeyKeyUpdateChecker.cleanupStagingDirectory(
+                    containing: stagedURL,
+                    ignoringHandoffGrace: true
+                )
             }
             return nil
         }

@@ -735,7 +735,7 @@ func runSign(args: [String]) throws {
     try validateOwnerRepoArguments(owner: owner, repo: repo)
     try validateTagArgument(tag)
     try validateVersionArgument(version)
-    guard tag == version || tag == "v" + version else {
+    guard tag == version || tag == "v" + version || tag == "V" + version else {
         throw fail("tag '\(tag)' must equal version '\(version)' or 'v\(version)'")
     }
     guard isSafeAssetName(installerAsset) else {
@@ -856,7 +856,8 @@ func verifyStatementBytes(_ data: Data, trustedKey: Curve25519.Signing.PublicKey
     guard isValidVersion(statementVersion) else {
         throw fail("invalid statement version field")
     }
-    guard statementTag == statementVersion || statementTag == "v" + statementVersion else {
+    guard statementTag == statementVersion || statementTag == "v" + statementVersion
+        || statementTag == "V" + statementVersion else {
         throw fail("statement tag does not match statement version")
     }
     guard let installerSha = fields["installer_sha256"], isLowerHex64(installerSha) else {

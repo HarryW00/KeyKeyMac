@@ -18,7 +18,6 @@ private enum KeyKeyWireLimits {
     static let maxInputMethods = 4_096
     static let maxSymbolCategories = 8_192
     static let maxSymbolItems = 65_536
-    static let maxPhraseRows = 262_144
 }
 
 public final class KeyKeyWireReader {
@@ -526,7 +525,10 @@ public struct KeyKeyPhraseRow: Equatable, Identifiable {
         let r = KeyKeyWireReader(raw)
         guard let countU32 = r.readU32() else { return [] }
         let count = Int(countU32)
-        guard count <= KeyKeyWireLimits.maxPhraseRows, count <= r.remainingBytes / 8 else { return [] }
+        // No artificial row-count cap: the producer can legitimately store more than
+        // 262,144 phrases. The remaining-byte bound still rejects impossible counts before
+        // allocation (each row requires two 4-byte string lengths minimum).
+        guard count <= r.remainingBytes / 8 else { return [] }
         var out: [KeyKeyPhraseRow] = []
         out.reserveCapacity(count)
         for _ in 0..<count {

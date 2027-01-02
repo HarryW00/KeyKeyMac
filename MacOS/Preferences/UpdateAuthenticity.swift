@@ -378,7 +378,7 @@ public struct KeyKeyUpdateAuthStatement: Equatable {
                 "Invalid update authenticity statement version field."
             )
         }
-        guard tag == version || tag == "v" + version else {
+        guard tag == version || tag == "v" + version || tag == "V" + version else {
             throw KeyKeyUpdateAuthStatementError.invalidField(
                 "Update authenticity statement tag does not match its version."
             )

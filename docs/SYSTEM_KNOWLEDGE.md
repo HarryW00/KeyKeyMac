@@ -172,13 +172,16 @@ version or seed, use a spare user account or VM and record the OS build:
   FIFOs, and devices; required structure `Contents/MacOS/KeyKey` (regular,
   owner-executable), `Contents/Info.plist` (valid dict, bundle identifier
   `com.keithli.inputmethod.KeyKey`, executable `KeyKey`, semver version), and
-  nested `Contents/SharedSupport/KeyKeyPreferences.app` executable when required
-  or present; signing class is derived with the Security framework
+  nested `Contents/SharedSupport/KeyKeyPreferences.app` executable and
+  `Info.plist` when required or present (a missing nested `Info.plist` fails as
+  `missingInfoPlist`); signing class is derived with the Security framework
   (`SecStaticCodeCreateWithPath`, `SecCodeCopySigningInformation`,
   `SecStaticCodeCheckValidity`) and checked against the expected class
   (`adHocOrUnsigned` accepts ad-hoc/unsigned and never claims signed;
-  `developerID` accepts only a valid non-ad-hoc Developer ID signature;
-  `any` accepts ad-hoc or Developer ID but rejects invalid). Failures return
+  `developerID` accepts only a valid non-ad-hoc Developer ID signature that
+  also satisfies the Developer ID Application certificate requirement via
+  `SecRequirementCreateWithString`; `any` accepts ad-hoc or Developer ID but
+  rejects invalid). Failures return
   typed errors (`missing`, `notDirectory`, `symlinkRejected`, `unsafeEntry`,
   `missingExecutable`, `notExecutable`, `missingInfoPlist`,
   `invalidInfoPlist`, `identityMismatch`, `versionMismatch`,
@@ -186,8 +189,9 @@ version or seed, use a spare user account or VM and record the OS build:
 - `KeyKeyBundleDeployer.deployBundleAtomically` validates both the staged bundle
   and the target (`validateDeploymentTarget`: absolute path, no `.`/`..`, no
   symlink parents, existing target must be a real directory not symlink/file/
-  device, staged/target distinct and not nested) **before** creating the parent
-  directory or clearing `UF_IMMUTABLE`. Deployment then uses a same-volume
+  device, staged/target distinct and not nested, and staged/target device+inode
+  alias check) **before** creating the parent directory or clearing
+  `UF_IMMUTABLE`. Deployment then uses a same-volume
   sibling copy/rename (`ditto`) with Darwin `SYS_renameatx_np` (`RENAME_SWAP`)
   and EXDEV/ENOTSUP/EINVAL/EPERM/EACCES fallbacks plus backup-swap rollback;
   after swap it verifies the deployed executable/Info.plist and rolls back on
@@ -234,7 +238,11 @@ version or seed, use a spare user account or VM and record the OS build:
   failure is non-fatal with a diagnostic. Documentation and guidance never
   recommend disabling Gatekeeper globally; users verify SHA-256 first and then
   use right-click **Open** or **System Settings → Privacy & Security → Open
-  Anyway**, or build from source.
+  Anyway**, or build from source. The deploy helper retains the previous bundle
+  in a user-owned `.KeyKey.retain.*` directory until post-deployment
+  verification succeeds and restores it on verification failure (including the
+  EXDEV/sibling/backup-swap fallback paths); a fresh install removes the
+  unverified bundle.
 
 ### 14.3 Updater staging and honest signing-mode separation
 
@@ -249,8 +257,15 @@ version or seed, use a spare user account or VM and record the OS build:
   clean up, and cleanup/stale sweeps touch only direct app-owned prefix
   directories. `unsigned-unkeyed` builds refuse before any download or staging.
   The updater never mutates the installed bundle; it only stages and requires an
-  explicit **Open Installer** action (never auto-opens); launch failure reports
-  `launchFailed` and cleans up.
+  explicit **Open Installer** action (never auto-opens); a successful handoff
+  consumes the ready UI state and marks the staged directory with a handoff
+  timestamp so cancel/new-check/new-download, app termination, and next-launch
+  stale cleanup preserve it for a 300-second Installer.app grace period before
+  removal; unopened staged artifacts are still cleaned immediately, and launch
+  failure reports `launchFailed` and cleans up (guidance directs users to check
+  for updates/download again or use the release page). Owner-only `0600` is
+  re-enforced after successful FFI `kk_plist_write` calls as well as Swift atomic
+  writes.
 - **Honest labeling:** `dist/SIGNING_MODE` records `unsigned-unnotarized` or
   `signed-notarized` from actual build checks;
   `Tools/release/verify-signed-artifacts.sh` in unsigned mode skips only
@@ -335,7 +350,11 @@ version or seed, use a spare user account or VM and record the OS build:
   `kk_runtime_create`, after reload/save operations, after mutating phrase-bridge
   calls (under the runtime/bridge locks), and at startup to tighten the DB,
   `-wal`, `-shm`, `-journal`, `.epoch` sidecars, and parent directory to `0600`/
-  `0700`.
+  `0700`. A rejected parent (symlink, non-directory, foreign owner, failed
+  tightening) returns the failure report immediately without processing
+  children; accepted parents are pinned with an `O_NOFOLLOW | O_DIRECTORY`
+  descriptor and child artifacts are checked/tightened via `fstatat`/`openat`/
+  `fchmod` relative to that descriptor.
 - **Documented residual window:** because sidecars are created by the shared
   Rust code, a millisecond-scale `0644` create-to-chmod window can exist on disk
   before wrapper tightening; the `0700` parent directory prevents other local

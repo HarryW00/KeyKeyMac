@@ -1286,6 +1286,10 @@ public final class PreferencesStore: ObservableObject {
         guard case .verifiedReady = updateStatus else { return }
         if let failureStatus = updateCoordinator.openVerifiedInstaller() {
             updateStatus = failureStatus
+        } else {
+            // Successful handoff consumes the ready state so the UI no longer offers
+            // Open Installer while the package is retained for the Installer.app grace period.
+            updateStatus = .idle
         }
     }
 
