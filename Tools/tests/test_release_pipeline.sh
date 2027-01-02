@@ -342,7 +342,8 @@ NOTARY_HELPER="$ROOT_DIR/Tools/release/notarize-and-staple.sh"
 # Static wiring checks: build-macos.sh uses the helpers and cleans stale dist artifacts.
 if grep -q 'Tools/release/sign-installer.sh' "$BUILD_SCRIPT" &&
    grep -q 'Tools/release/notarize-and-staple.sh' "$BUILD_SCRIPT" &&
-   grep -q 'rm -f "$DIST_DIR"/KeyKeyMac-\*.pkg' "$BUILD_SCRIPT"; then
+   grep -q 'rm -f "$DIST_DIR"/KeyKeyMac-\*.pkg' "$BUILD_SCRIPT" &&
+   grep -q 'KeyKeyMac-UpdateAuth.json' "$BUILD_SCRIPT"; then
   pass "build-macos.sh wires signing helpers and pre-package dist cleanup"
 else
   fail "build-macos.sh missing helper wiring or stale dist cleanup"
@@ -381,6 +382,18 @@ if PATH="$STUB_BIN:$PATH" bash "$SIGN_HELPER" \
   fail "sign-installer missing input unexpectedly succeeded"
 else
   pass "sign-installer missing input fails closed"
+fi
+
+HELPER_ALIAS="$TMP_DIR/helper-alias.pkg"
+ln -f "$HELPER_IN" "$HELPER_ALIAS"
+if PATH="$STUB_BIN:$PATH" bash "$SIGN_HELPER" \
+     --identity "Developer ID Installer: Test (TEAM)" \
+     --input "$HELPER_IN" --output "$HELPER_ALIAS" >/dev/null 2>&1; then
+  fail "sign-installer aliased output unexpectedly succeeded"
+elif ! cmp -s "$HELPER_IN" "$HELPER_ALIAS"; then
+  fail "sign-installer aliased output modified input"
+else
+  pass "sign-installer rejects aliased input/output without deleting input"
 fi
 
 NOTARY_ART="$TMP_DIR/notary-artifact.pkg"

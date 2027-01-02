@@ -260,6 +260,83 @@ class SourceModeTests(AuditFixtureBase):
         )
         self.assertEqual(audit.audit_source(self.repo), [])
 
+    def test_swift_multiline_raw_string_url_is_active(self) -> None:
+        self.make_valid_repo()
+        self.write(
+            "MacOS/Shared/Shared.swift",
+            '\n'.join(
+                [
+                    'let literal = #"""',
+                    '"# // https://hidden.example/raw-multiline',
+                    '"""#',
+                    "let value = 1",
+                    "",
+                ]
+            ),
+        )
+        violations = audit.audit_source(self.repo)
+        self.assertTrue(
+            any("https://hidden.example/raw-multiline" in reason for _, reason in violations),
+            violations,
+        )
+
+    def test_swift_string_interpolation_nested_line_and_block_comments_are_scanned(self) -> None:
+        for source in (
+            'let text = "\\("//")"; let session = URLSession.shared\n',
+            'let text = "\\("/*")"; let session = URLSession.shared\n',
+            'let text = "\\(/* comment */ "x")"; let session = URLSession.shared\n',
+        ):
+            self.make_valid_repo()
+            self.write("MacOS/Shared/Shared.swift", source)
+            violations = audit.audit_source(self.repo)
+            self.assertTrue(
+                any("URLSession" in reason for _, reason in violations),
+                (source, violations),
+            )
+
+    def test_dynamic_build_discovery_populates_compile_sets(self) -> None:
+        self.make_valid_repo()
+        self.write(
+            "Tools/build-macos.sh",
+            "\n".join(
+                [
+                    "#!/usr/bin/env bash",
+                    'ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"',
+                    "SHARED_SRCS=()",
+                    "while IFS= read -r source_file; do",
+                    '  SHARED_SRCS+=("$source_file")',
+                    'done < <(find "$ROOT_DIR/MacOS/Shared" -maxdepth 1 -type f -name \'*.swift\' | LC_ALL=C sort)',
+                    "IME_SRCS=()",
+                    "while IFS= read -r source_file; do",
+                    '  IME_SRCS+=("$source_file")',
+                    'done < <(find "$ROOT_DIR/MacOS/IME" -maxdepth 1 -type f -name \'*.swift\' | LC_ALL=C sort)',
+                    'PREFS_SRCS=("$ROOT_DIR/MacOS/Preferences/UpdateChecker.swift")',
+                    "while IFS= read -r source_file; do",
+                    '  if [[ "$source_file" != "$ROOT_DIR/MacOS/Preferences/UpdateChecker.swift" ]]; then',
+                    '    PREFS_SRCS+=("$source_file")',
+                    "  fi",
+                    'done < <(find "$ROOT_DIR/MacOS/Preferences" -maxdepth 1 -type f -name \'*.swift\' | LC_ALL=C sort)',
+                    'echo "Compiling IME"',
+                    "swiftc -O \\",
+                    '  "${SHARED_SRCS[@]}" "${IME_SRCS[@]}" \\',
+                    '  -o "$ROOT_DIR/build/KeyKey"',
+                    "if nm -u \"$APP/KeyKey\" | grep -iE 'URLSession|CFNetwork' >/dev/null; then exit 1; fi",
+                    "if strings \"$APP/KeyKey\" | grep -E '/Users/' >/dev/null; then exit 1; fi",
+                    "",
+                ]
+            ),
+        )
+        self.assertEqual(audit.audit_source(self.repo), [])
+        self.write("MacOS/Shared/UpdateStrings.swift", 'let ok = "value"\n')
+        violations = audit.audit_source(self.repo)
+        self.assertTrue(
+            any(
+                "UpdateStrings.swift" in reason and "forbidden updater/network source" in reason
+                for _, reason in violations
+            ),
+            violations,
+        )
+
     def test_updatechecker_url_in_comment_does_not_fail(self) -> None:
         self.make_valid_repo()
         self.write(
@@ -798,6 +875,19 @@ class ArtifactsModeTests(AuditFixtureBase):
         self.assertTrue(any("multiple installer package" in reason for _, reason in violations))
         self.assertTrue(any("multiple universal disk image" in reason for _, reason in violations))
 
+    def write_expanded_legal_layout(
+        self, outdir: Path, *, omit: tuple[str, ...] = ()
+    ) -> None:
+        for rel_dir in audit.PKG_BUNDLE_RESOURCE_DIRS:
+            target = outdir / rel_dir
+            target.mkdir(parents=True, exist_ok=True)
+            for filename in audit.REQUIRED_LEGAL_FILES:
+                rel = f"{rel_dir.as_posix()}/{filename}"
+                if rel in omit:
+                    continue
+                content = "MIT License\n" if filename == "LICENSE.txt" else "# Notices\n"
+                (target / filename).write_text(content, encoding="utf-8")
+
     def test_pkg_expand_full_passes_and_missing_notice_fails(self) -> None:
         dist = self.make_fake_dist()
         pkg = dist / "KeyKeyMac-1.0.pkg"
@@ -806,12 +896,7 @@ class ArtifactsModeTests(AuditFixtureBase):
             outdir = Path(cmd[-1])
             # pkgutil rejects a pre-existing expansion target (Error 17).
             self.assertFalse(outdir.exists(), f"expand dir pre-created: {outdir}")
-            target = outdir / "KeyKey.app" / "Contents" / "Resources"
-            target.mkdir(parents=True, exist_ok=True)
-            (target / "LICENSE.txt").write_text("MIT License\n", encoding="utf-8")
-            (target / "THIRD_PARTY_NOTICES.md").write_text(
-                "# Notices\n", encoding="utf-8"
-            )
+            self.write_expanded_legal_layout(outdir)
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         with mock.patch.object(audit, "_run_command", side_effect=fake_run):
@@ -821,7 +906,10 @@ class ArtifactsModeTests(AuditFixtureBase):
             outdir = Path(cmd[-1])
             self.assertFalse(outdir.exists(), f"expand dir pre-created: {outdir}")
             outdir.mkdir(parents=True, exist_ok=True)
-            (outdir / "LICENSE.txt").write_text("MIT License\n", encoding="utf-8")
+            self.write_expanded_legal_layout(
+                outdir,
+                omit=("KeyKey.app/Contents/Resources/THIRD_PARTY_NOTICES.md",),
+            )
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         with mock.patch.object(
@@ -831,6 +919,53 @@ class ArtifactsModeTests(AuditFixtureBase):
         self.assertTrue(any(str(pkg) in loc for loc, _ in violations), violations)
         self.assertTrue(
             any("THIRD_PARTY_NOTICES.md" in reason for _, reason in violations),
+            violations,
+        )
+
+    def test_pkg_direct_layout_requires_legal_files_per_bundle(self) -> None:
+        dist = self.make_fake_dist()
+        pkg = dist / "KeyKeyMac-1.0.pkg"
+        prefs_dir = audit.PKG_BUNDLE_RESOURCE_DIRS[1].as_posix()
+
+        def fake_outer_only(cmd):
+            outdir = Path(cmd[-1])
+            outdir.mkdir(parents=True, exist_ok=True)
+            self.write_expanded_legal_layout(
+                outdir,
+                omit=(
+                    f"{prefs_dir}/LICENSE.txt",
+                    f"{prefs_dir}/THIRD_PARTY_NOTICES.md",
+                ),
+            )
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with mock.patch.object(audit, "_run_command", side_effect=fake_outer_only):
+            violations = audit.audit_pkg(pkg)
+        self.assertTrue(violations)
+        self.assertTrue(
+            any("LICENSE.txt" in reason and prefs_dir in reason for _, reason in violations),
+            violations,
+        )
+        self.assertTrue(
+            any(
+                "THIRD_PARTY_NOTICES.md" in reason and prefs_dir in reason
+                for _, reason in violations
+            ),
+            violations,
+        )
+
+        def fake_unrelated_layout(cmd):
+            outdir = Path(cmd[-1])
+            outdir.mkdir(parents=True, exist_ok=True)
+            (outdir / "LICENSE.txt").write_text("MIT\n", encoding="utf-8")
+            (outdir / "THIRD_PARTY_NOTICES.md").write_text("Notices\n", encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with mock.patch.object(audit, "_run_command", side_effect=fake_unrelated_layout):
+            violations = audit.audit_pkg(pkg)
+        self.assertTrue(violations)
+        self.assertTrue(
+            any("does not contain a KeyKey.app payload root" in reason for _, reason in violations),
             violations,
         )
 
@@ -971,10 +1106,7 @@ class ArtifactsModeTests(AuditFixtureBase):
                 )
             if "--expand" in cmd:
                 outdir.mkdir(parents=True, exist_ok=True)
-                (outdir / "LICENSE.txt").write_text("MIT\n", encoding="utf-8")
-                (outdir / "THIRD_PARTY_NOTICES.md").write_text(
-                    "Notices\n", encoding="utf-8"
-                )
+                self.write_expanded_legal_layout(outdir)
                 return subprocess.CompletedProcess(cmd, 0, "", "")
             return subprocess.CompletedProcess(cmd, 1, "", "unexpected")
 
