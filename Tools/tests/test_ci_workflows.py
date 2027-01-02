@@ -13,6 +13,7 @@ Python 3 standard library only; runs fully offline without secrets or network.
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import subprocess
@@ -40,7 +41,34 @@ ATTEST_SCRIPT_REL = "Tools/ci-attestation-support.py"
 FIXTURE_RUNNER_REL = "Tools/run-fixture-tests.sh"
 SANITIZER_SCRIPT_REL = "Tools/run-sanitizer-tests.sh"
 SUPPLY_CHAIN_DOC_REL = "docs/SUPPLY_CHAIN.md"
+RELEASE_PROCEDURE_DOC_REL = "docs/RELEASE_PROCEDURE.md"
+SYSTEM_KNOWLEDGE_DOC_REL = "docs/SYSTEM_KNOWLEDGE.md"
 LINK_DOC_FILES = ("README.md", "README.en.md", "CONTRIBUTING.md", "CONTRIBUTING.en.md")
+PROCEDURE_LINK_DOC_FILES = (*LINK_DOC_FILES, SYSTEM_KNOWLEDGE_DOC_REL)
+DOC_COMMAND_FILES = (*LINK_DOC_FILES, RELEASE_PROCEDURE_DOC_REL)
+REQUIRED_DOC_COMMANDS = (
+    "bash Tools/run-fixture-tests.sh",
+    "python3 Tools/verify-sync-guards.py --repo-root .",
+    "python3 Tools/check-ffi-contract.py --repo-root .",
+    "python3 Tools/test-inventory.py --check-docs",
+    "python3 Tools/test-surface-inventory.py --repo-root .",
+)
+CI_DOC_COMMAND_PARITY = (
+    (GENERIC_RELEASE_WF, "bash Tools/run-fixture-tests.sh"),
+    (FORK_RELEASE_WF, "bash Tools/run-fixture-tests.sh"),
+    (GENERIC_RELEASE_WF, "./Tools/run-sanitizer-tests.sh asan"),
+    (SANITIZERS_WF, "./Tools/run-sanitizer-tests.sh tsan"),
+    (SANITIZERS_WF, "./Tools/run-sanitizer-tests.sh swift"),
+    (GENERIC_RELEASE_WF, "python3 Tools/audit-privacy-license.py --repo-root . --source-only"),
+    (GENERIC_RELEASE_WF, "python3 Tools/audit-privacy-license.py --repo-root . --upstream-mode"),
+    (GENERIC_RELEASE_WF, "python3 Tools/audit-privacy-license.py --repo-root . --artifacts-only"),
+    (GENERIC_RELEASE_WF, "./Tools/build-macos.sh --package"),
+    (FORK_RELEASE_WF, "./Tools/build-macos.sh --package"),
+    (GENERIC_RELEASE_WF, "bash Tools/release/verify-release-assets.sh"),
+    (FORK_RELEASE_WF, "bash Tools/release/verify-release-assets.sh"),
+    (GENERIC_RELEASE_WF, "python3 Tools/release/render-release-notes.py"),
+    (FORK_RELEASE_WF, "python3 Tools/release/render-release-notes.py"),
+)
 
 ALLOWED_RUNNER_LABELS = {"macos-15", "ubuntu-latest"}
 FORK_SECRET_COUNT = 7
@@ -66,6 +94,8 @@ MIRROR_FILES = (
     FIXTURE_RUNNER_REL,
     SANITIZER_SCRIPT_REL,
     SUPPLY_CHAIN_DOC_REL,
+    RELEASE_PROCEDURE_DOC_REL,
+    SYSTEM_KNOWLEDGE_DOC_REL,
     *LINK_DOC_FILES,
 )
 
@@ -1360,20 +1390,92 @@ def check_docs_and_links(view: RepoView) -> None:
                 view.fail(rel, "contains forbidden fork-only token")
 
 
+def _extract_repo_path(span: str) -> tuple[str, bool] | None:
+    """Return (repo-relative path, direct-execution) from a backticked span."""
+    prefixes = (
+        "Tools/",
+        "docs/",
+        "Packaging/",
+        "MacOS/",
+        "EngineRust/",
+        "include/",
+        ".github/",
+    )
+    special_paths = ("Packaging/macOS/Uninstall KeyKeyMac.command",)
+    for special in special_paths:
+        for prefix in ("", "./"):
+            if span.startswith(prefix + special):
+                path = prefix + special
+                return path[2:] if path.startswith("./") else path, bool(prefix)
+    for token in span.split():
+        cleaned = token.strip("\"'")
+        if cleaned.startswith("./"):
+            candidate = cleaned[2:]
+            if candidate.startswith(prefixes):
+                return candidate, True
+        elif cleaned.startswith(prefixes):
+            return cleaned, False
+    return None
+
+
 def check_runner_and_tests(view: RepoView) -> None:
     runner_text = view.read(FIXTURE_RUNNER_REL)
     if runner_text:
         for needle in [
+            "set -euo pipefail",
             "-name 'test_*.py'",
             "-name 'test_*.sh'",
             "verify-sync-guards.py",
+            "check-ffi-contract.py",
+            "test-inventory.py",
+            "--check-docs",
+            "test-surface-inventory.py",
             "run-with-timeout.py",
+            "python-fixtures",
+            "shell-fixtures",
+            "Unknown fixture suite",
+            'python3 "$suite"',
+            'bash "$suite"',
+            'python3 "$WRAPPER" --label "fixture:$base"',
+            "run_global_check verify-sync-guards",
+            "run_global_check check-ffi-contract",
+            "run_global_check test-inventory",
+            "run_global_check test-surface-inventory",
         ]:
             if needle not in runner_text:
                 view.fail(
                     FIXTURE_RUNNER_REL,
                     f"missing fixture-runner token {needle!r}",
                 )
+
+        # Every Tools/tests/test_*.py|.sh suite must be auto-discovered by the
+        # runner's find patterns (no unlisted/undiscovered fixture suite).
+        patterns = re.findall(r"-name '([^']+)'", runner_text)
+        tests_dir = view.root / "Tools" / "tests"
+        if tests_dir.is_dir():
+            for path in sorted(tests_dir.iterdir()):
+                if not path.is_file():
+                    continue
+                if not path.name.startswith("test_") or path.suffix not in (".py", ".sh"):
+                    continue
+                if not any(fnmatch.fnmatch(path.name, pat) for pat in patterns):
+                    rel = path.relative_to(view.root).as_posix()
+                    view.fail(
+                        FIXTURE_RUNNER_REL,
+                        f"fixture suite {rel} is not discovered by runner patterns "
+                        f"{patterns!r}",
+                    )
+        else:
+            view.fail(FIXTURE_RUNNER_REL, "missing Tools/tests fixture directory")
+
+        # Runner must not hardcode a suite allowlist instead of discovery.
+        for suite_match in re.finditer(
+            r"Tools/tests/test_[A-Za-z0-9_]+\.(?:py|sh)", runner_text
+        ):
+            view.fail(
+                FIXTURE_RUNNER_REL,
+                f"hardcoded fixture suite {suite_match.group(0)!r} instead of discovery",
+            )
 
     for rel, job_name in (
         (GENERIC_RELEASE_WF, "build-and-test"),
@@ -1394,6 +1496,90 @@ def check_runner_and_tests(view: RepoView) -> None:
                 rel,
                 f"job '{job_name}': must invoke Tools/run-fixture-tests.sh instead of "
                 f"hardcoded suite loops",
+            )
+        if "Tools/tests/test_" in wf["text"] or re.search(
+            r"for\s+\w+\s+in\s+[^\n]*test_", wf["text"]
+        ):
+            view.fail(
+                rel,
+                "must not hardcode fixture suite lists; invoke the single fixture runner",
+            )
+
+
+def check_doc_command_parity(view: RepoView) -> None:
+    procedure_text = view.read(RELEASE_PROCEDURE_DOC_REL)
+
+    # Release procedure links from contributor/readme/system docs.
+    for rel in PROCEDURE_LINK_DOC_FILES:
+        text = view.read(rel)
+        if text and "docs/RELEASE_PROCEDURE.md" not in text:
+            view.fail(rel, "missing link to docs/RELEASE_PROCEDURE.md")
+
+    # Local test commands documented identically in README/CONTRIBUTING/RELEASE_PROCEDURE.
+    for rel in DOC_COMMAND_FILES:
+        text = view.read(rel)
+        if not text:
+            continue
+        for command in REQUIRED_DOC_COMMANDS:
+            if command not in text:
+                view.fail(rel, f"missing documented local test command {command!r}")
+
+    # Every command/script referenced in the release procedure must exist and
+    # be executable where invoked directly.
+    if procedure_text:
+        for span in re.findall(r"`([^`\n]+)`", procedure_text):
+            extracted = _extract_repo_path(span.strip())
+            if extracted is None:
+                continue
+            path, direct = extracted
+            if any(ch in path for ch in ("*", "<", ">", "$", "|", "{", "}", "...")):
+                continue
+            if path.startswith(("dist/", "build/", "release-notes.md")):
+                continue
+            path = path.rstrip(".,;)")
+            if not path:
+                continue
+            target = view.root / path
+            is_dir_ref = path.endswith("/") or (target.is_dir() and not target.suffix)
+            exists = target.is_dir() if is_dir_ref else target.is_file()
+            if not exists:
+                view.fail(
+                    RELEASE_PROCEDURE_DOC_REL,
+                    f"referenced path/command does not exist: {path!r} (in `{span.strip()}`)",
+                )
+                continue
+            if direct and not is_dir_ref and not os.access(target, os.X_OK):
+                view.fail(
+                    RELEASE_PROCEDURE_DOC_REL,
+                    f"referenced command is not executable: {path!r} (in `{span.strip()}`)",
+                )
+
+        # Every fixture suite explicitly named in docs must exist.
+        for doc_rel in (RELEASE_PROCEDURE_DOC_REL, SYSTEM_KNOWLEDGE_DOC_REL):
+            doc_text = view.read(doc_rel)
+            if not doc_text:
+                continue
+            for suite in sorted(
+                set(re.findall(r"Tools/tests/test_[A-Za-z0-9_]+\.(?:py|sh)", doc_text))
+            ):
+                if not (view.root / suite).is_file():
+                    view.fail(doc_rel, f"references missing fixture suite {suite!r}")
+
+    # CI workflows must keep invoking the documented commands (docs/CI parity).
+    for workflow_rel, command in CI_DOC_COMMAND_PARITY:
+        workflow_text = view.read(workflow_rel)
+        if not workflow_text:
+            continue
+        if command not in workflow_text:
+            view.fail(
+                workflow_rel,
+                f"missing documented CI command {command!r} "
+                f"(must match {RELEASE_PROCEDURE_DOC_REL})",
+            )
+        if procedure_text and command not in procedure_text:
+            view.fail(
+                RELEASE_PROCEDURE_DOC_REL,
+                f"missing CI command {command!r} documented for workflow {workflow_rel}",
             )
 
 
@@ -1447,6 +1633,7 @@ def evaluate(root: Path) -> list[str]:
     check_workflow_features(view)
     check_docs_and_links(view)
     check_runner_and_tests(view)
+    check_doc_command_parity(view)
     check_sanitizer_script(view)
     return view.failures
 
@@ -1464,6 +1651,47 @@ def _base_text(rel: str) -> str:
     return _BASE_TEXTS[rel]
 
 
+def _seed_fixture_paths(
+    root: Path, skipped: set[str]
+) -> None:
+    """Seed lightweight repo surfaces so existence/executable checks work."""
+    def write_stub(rel: str, mode: int = 0o644) -> None:
+        if rel in skipped:
+            return
+        target = root / rel
+        if target.exists():
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+        target.chmod(mode)
+
+    for base_rel in ("Tools", "MacOS", "include"):
+        base = ROOT / base_rel
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(ROOT).as_posix()
+            write_stub(rel, 0o755 if os.access(path, os.X_OK) else 0o644)
+    for path in sorted((ROOT / "docs").glob("*.md")):
+        write_stub(path.relative_to(ROOT).as_posix())
+    packaging = ROOT / "Packaging" / "macOS"
+    if packaging.is_dir():
+        for path in sorted(packaging.rglob("*")):
+            if path.is_file():
+                write_stub(
+                    path.relative_to(ROOT).as_posix(),
+                    0o755 if os.access(path, os.X_OK) else 0o644,
+                )
+    cargo = ROOT / "EngineRust" / "Cargo.toml"
+    if cargo.is_file() and "EngineRust/Cargo.toml" not in skipped:
+        target = root / "EngineRust" / "Cargo.toml"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            target.write_text(cargo.read_text(encoding="utf-8"), encoding="utf-8")
+
+
 def _evaluate_overrides(
     overrides: dict[str, str] | None = None,
     removed: set[str] | None = None,
@@ -1472,6 +1700,7 @@ def _evaluate_overrides(
     removed = removed or set()
     with tempfile.TemporaryDirectory(prefix="kk-ci-wf-fixture-") as tmp:
         root = Path(tmp)
+        _seed_fixture_paths(root, set(MIRROR_FILES) | set(removed))
         for rel in MIRROR_FILES:
             if rel in removed:
                 continue
@@ -1483,6 +1712,16 @@ def _evaluate_overrides(
             target = root / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8")
+        for rel, text in overrides.items():
+            if rel in MIRROR_FILES:
+                continue
+            target = root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        for rel in removed:
+            target = root / rel
+            if target.exists():
+                target.unlink()
         return evaluate(root)
 
 
@@ -1862,6 +2101,102 @@ def run_negative_fixtures() -> None:
             )
         },
         expect=[generic_rel, "build-and-test", "run-fixture-tests.sh"],
+    )
+    _expect_failure(
+        "fork workflow missing fixture runner invocation",
+        {
+            fork_rel: _mutated(
+                fork_rel,
+                "          bash Tools/run-fixture-tests.sh\n",
+                "          python3 Tools/verify-sync-guards.py --repo-root .\n",
+            )
+        },
+        expect=[fork_rel, "build", "run-fixture-tests.sh"],
+    )
+    _expect_failure(
+        "README missing documented fixture runner command",
+        {
+            "README.en.md": _base_text("README.en.md").replace(
+                "bash Tools/run-fixture-tests.sh", "bash Tools/other-tests.sh"
+            )
+        },
+        expect=["README.en.md", "bash Tools/run-fixture-tests.sh"],
+    )
+    _expect_failure(
+        "CONTRIBUTING missing documented check-ffi-contract command",
+        {
+            "CONTRIBUTING.md": _base_text("CONTRIBUTING.md").replace(
+                "python3 Tools/check-ffi-contract.py --repo-root .",
+                "python3 Tools/other-contract.py --repo-root .",
+            )
+        },
+        expect=["CONTRIBUTING.md", "python3 Tools/check-ffi-contract.py --repo-root ."],
+    )
+    procedure_rel = RELEASE_PROCEDURE_DOC_REL
+    procedure_text = _base_text(procedure_rel)
+    _expect_failure(
+        "release procedure missing runner command",
+        {
+            procedure_rel: procedure_text.replace(
+                "bash Tools/run-fixture-tests.sh", "bash Tools/run-other-tests.sh"
+            )
+        },
+        expect=[procedure_rel, "bash Tools/run-fixture-tests.sh"],
+    )
+    _expect_failure(
+        "release procedure references missing script",
+        {
+            procedure_rel: procedure_text
+            + "\nFixture missing tool: `./Tools/missing-tool.sh --flag`.\n"
+        },
+        expect=[procedure_rel, "Tools/missing-tool.sh", "does not exist"],
+    )
+    _expect_failure(
+        "release procedure references nonexistent fixture suite",
+        {
+            procedure_rel: procedure_text
+            + "\nFixture missing suite: `Tools/tests/test_ghost_fixture.py`.\n"
+        },
+        expect=[procedure_rel, "test_ghost_fixture.py", "missing fixture suite"],
+    )
+    _expect_failure(
+        "workflow missing documented audit command",
+        {
+            generic_rel: _mutated(
+                generic_rel,
+                "run: python3 Tools/audit-privacy-license.py --repo-root . --source-only\n",
+                "run: python3 Tools/audit-privacy-license.py --repo-root . --source-code\n",
+            )
+        },
+        expect=[generic_rel, "audit-privacy-license.py --repo-root . --source-only"],
+    )
+    _expect_failure(
+        "runner missing check-ffi-contract invocation",
+        {
+            FIXTURE_RUNNER_REL: _base_text(FIXTURE_RUNNER_REL).replace(
+                "check-ffi-contract.py", "other-contract.py"
+            )
+        },
+        expect=[FIXTURE_RUNNER_REL, "check-ffi-contract.py"],
+    )
+    runner_text = _base_text(FIXTURE_RUNNER_REL)
+    restrictive_runner = runner_text.replace(
+        "\\( -name 'test_*.py' -o -name 'test_*.sh' \\)",
+        "\\( -name 'test_release_docs.py' \\)",
+    )
+    if restrictive_runner == runner_text:
+        raise AssertionError("fixture setup: runner discovery line not found")
+    _expect_failure(
+        "unlisted fixture file not discovered by runner",
+        {
+            FIXTURE_RUNNER_REL: restrictive_runner,
+            "Tools/tests/test_unlisted_fixture.py": "#!/usr/bin/env python3\n",
+        },
+        expect=[
+            FIXTURE_RUNNER_REL,
+            "Tools/tests/test_unlisted_fixture.py",
+            "not discovered",
+        ],
     )
 
 

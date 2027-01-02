@@ -8,6 +8,7 @@ static wiring of the build/test shell scripts.
 
 from __future__ import annotations
 
+import fnmatch
 import importlib.util
 import json
 import os
@@ -30,6 +31,7 @@ SURFACE_TOOL = ROOT / "Tools/test-surface-inventory.py"
 SURFACE_MAP = ROOT / "Tools/test-surface-map.json"
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
 RELEASE_WORKFLOWS = sorted(WORKFLOW_DIR.glob("ci-release*.yml"))
+FORK_RELEASE_WORKFLOW = f".github/workflows/ci-release-" + "fork.yml"
 
 REQUIRED_TIMEOUTS = {
     "KEYKEY_TIMEOUT_BUILD": "900",
@@ -1516,6 +1518,165 @@ def test_surface_inventory_fixtures() -> None:
     check(SURFACE_MAP.is_file(), "Tools/test-surface-map.json exists")
 
 
+def _runner_parity_failures(root: Path) -> list[str]:
+    """Return runner/doc/CI parity wiring failures for *root*."""
+    failures: list[str] = []
+    runner_rel = "Tools/run-fixture-tests.sh"
+    runner_path = root / runner_rel
+    if not runner_path.is_file():
+        return [f"{runner_rel}: missing fixture runner"]
+    runner_text = runner_path.read_text(encoding="utf-8")
+    for needle in [
+        "set -euo pipefail",
+        "-name 'test_*.py'",
+        "-name 'test_*.sh'",
+        "run-with-timeout.py",
+        "python-fixtures",
+        "shell-fixtures",
+        "verify-sync-guards.py",
+        "run_global_check verify-sync-guards",
+        "run_global_check check-ffi-contract",
+        "check-ffi-contract.py",
+        "run_global_check test-inventory",
+        "test-inventory.py",
+        "--check-docs",
+        "run_global_check test-surface-inventory",
+        "test-surface-inventory.py",
+        'python3 "$suite"',
+        'bash "$suite"',
+        'python3 "$WRAPPER" --label "fixture:$base"',
+    ]:
+        if needle not in runner_text:
+            failures.append(f"{runner_rel}: missing required check/wiring {needle!r}")
+    patterns = re.findall(r"-name '([^']+)'", runner_text)
+    tests_dir = root / "Tools" / "tests"
+    if not tests_dir.is_dir():
+        failures.append("Tools/tests: missing fixture directory")
+    else:
+        for path in sorted(tests_dir.iterdir()):
+            if not path.is_file():
+                continue
+            if not path.name.startswith("test_") or path.suffix not in (".py", ".sh"):
+                continue
+            if not any(fnmatch.fnmatch(path.name, pat) for pat in patterns):
+                failures.append(
+                    f"{runner_rel}: fixture suite {path.relative_to(root).as_posix()} "
+                    f"is not discovered/executed by runner patterns {patterns!r}"
+                )
+    for suite_match in re.finditer(
+        r"Tools/tests/test_[A-Za-z0-9_]+\.(?:py|sh)", runner_text
+    ):
+        failures.append(
+            f"{runner_rel}: hardcoded fixture suite {suite_match.group(0)!r} "
+            f"instead of auto-discovery"
+        )
+    if re.search(r"(?m)^\s*(?:curl|wget)\b", runner_text) or "secrets." in runner_text:
+        failures.append(f"{runner_rel}: must remain offline and secret-free")
+
+    docs = (
+        "README.md",
+        "README.en.md",
+        "CONTRIBUTING.md",
+        "CONTRIBUTING.en.md",
+        "docs/RELEASE_PROCEDURE.md",
+    )
+    required_commands = (
+        "bash Tools/run-fixture-tests.sh",
+        "python3 Tools/verify-sync-guards.py --repo-root .",
+        "python3 Tools/check-ffi-contract.py --repo-root .",
+        "python3 Tools/test-inventory.py --check-docs",
+        "python3 Tools/test-surface-inventory.py --repo-root .",
+    )
+    for rel in docs:
+        path = root / rel
+        if not path.is_file():
+            failures.append(f"{rel}: missing required local-command documentation")
+            continue
+        text = path.read_text(encoding="utf-8")
+        for command in required_commands:
+            if command not in text:
+                failures.append(f"{rel}: missing documented local test command {command!r}")
+
+    for rel in (
+        ".github/workflows/ci-release.yml",
+        FORK_RELEASE_WORKFLOW,
+    ):
+        path = root / rel
+        if not path.is_file():
+            failures.append(f"{rel}: missing release workflow")
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "bash Tools/run-fixture-tests.sh" not in text and "./Tools/run-fixture-tests.sh" not in text:
+            failures.append(
+                f"{rel}: missing fixture runner invocation 'bash Tools/run-fixture-tests.sh'"
+            )
+        if "Tools/tests/test_" in text or re.search(
+            r"for\s+\w+\s+in\s+[^\n]*test_", text
+        ):
+            failures.append(
+                f"{rel}: hardcoded fixture suite loop instead of single runner invocation"
+            )
+    return failures
+
+
+def _seed_runner_fixture(
+    root: Path,
+    overrides: dict[str, str] | None = None,
+) -> None:
+    overrides = overrides or {}
+    content_files = {
+        "Tools/run-fixture-tests.sh": FIXTURE_RUNNER,
+        "README.md": ROOT / "README.md",
+        "README.en.md": ROOT / "README.en.md",
+        "CONTRIBUTING.md": ROOT / "CONTRIBUTING.md",
+        "CONTRIBUTING.en.md": ROOT / "CONTRIBUTING.en.md",
+        "docs/RELEASE_PROCEDURE.md": ROOT / "docs" / "RELEASE_PROCEDURE.md",
+    }
+    for wf in RELEASE_WORKFLOWS:
+        content_files[wf.relative_to(ROOT).as_posix()] = wf
+    for rel, source in content_files.items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if rel in overrides:
+            target.write_text(overrides[rel], encoding="utf-8")
+        elif source.is_file():
+            target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    tests_dir = ROOT / "Tools" / "tests"
+    if tests_dir.is_dir():
+        for path in sorted(tests_dir.iterdir()):
+            if path.is_file() and path.name.startswith("test_") and path.suffix in (".py", ".sh"):
+                target = root / "Tools" / "tests" / path.name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    for rel, text in overrides.items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+
+def _expect_runner_failure(
+    label: str,
+    overrides: dict[str, str] | None = None,
+    expect: list[str] | None = None,
+) -> None:
+    with tempfile.TemporaryDirectory(prefix="kk-runner-parity-fixture-") as tmp:
+        root = Path(tmp)
+        _seed_runner_fixture(root, overrides)
+        failures = _runner_parity_failures(root)
+    if not failures:
+        raise AssertionError(f"{label}: expected runner parity failure but check passed")
+    if expect:
+        matched = [
+            failure
+            for failure in failures
+            if all(substring in failure for substring in expect)
+        ]
+        if not matched:
+            raise AssertionError(
+                f"{label}: no failure named {expect}; got:\n" + "\n".join(failures[:20])
+            )
+
+
 def test_runner_wiring_and_docs_static() -> None:
     runner_text = FIXTURE_RUNNER.read_text(encoding="utf-8")
     for needle in [
@@ -1567,6 +1728,106 @@ def test_runner_wiring_and_docs_static() -> None:
         text = path.read_text(encoding="utf-8")
         for command in required_doc_commands:
             check(command in text, f"{rel} documents local test command {command!r}")
+
+    parity_failures = _runner_parity_failures(ROOT)
+    check(
+        parity_failures == [],
+        f"runner/doc/CI parity wiring has no drift ({parity_failures})",
+    )
+
+
+def test_runner_doc_ci_parity_negative_fixtures() -> None:
+    runner_text = FIXTURE_RUNNER.read_text(encoding="utf-8")
+    _expect_runner_failure(
+        "runner missing check-ffi-contract",
+        {
+            "Tools/run-fixture-tests.sh": runner_text.replace(
+                "check-ffi-contract", "other-contract"
+            )
+        },
+        expect=["Tools/run-fixture-tests.sh", "check-ffi-contract"],
+    )
+    _expect_runner_failure(
+        "runner missing test-inventory --check-docs",
+        {
+            "Tools/run-fixture-tests.sh": runner_text.replace(
+                "--check-docs", "--no-docs"
+            )
+        },
+        expect=["Tools/run-fixture-tests.sh", "--check-docs"],
+    )
+    _expect_runner_failure(
+        "runner missing test-surface-inventory",
+        {
+            "Tools/run-fixture-tests.sh": runner_text.replace(
+                "test-surface-inventory", "other-surface-inventory"
+            )
+        },
+        expect=["Tools/run-fixture-tests.sh", "test-surface-inventory.py"],
+    )
+    _expect_runner_failure(
+        "runner hardcodes a fixture suite allowlist",
+        {
+            "Tools/run-fixture-tests.sh": runner_text
+            + "\n# Tools/tests/test_release_docs.py\n"
+        },
+        expect=["Tools/run-fixture-tests.sh", "hardcoded", "test_release_docs.py"],
+    )
+    restrictive_runner = runner_text.replace(
+        "\\( -name 'test_*.py' -o -name 'test_*.sh' \\)",
+        "\\( -name 'test_release_docs.py' \\)",
+    )
+    if restrictive_runner == runner_text:
+        raise AssertionError("fixture setup: runner discovery line not found")
+    _expect_runner_failure(
+        "unlisted fixture file not discovered by runner",
+        {
+            "Tools/run-fixture-tests.sh": restrictive_runner,
+            "Tools/tests/test_extra_fixture.py": "#!/usr/bin/env python3\n",
+        },
+        expect=[
+            "Tools/run-fixture-tests.sh",
+            "Tools/tests/test_extra_fixture.py",
+            "not discovered/executed",
+        ],
+    )
+    _expect_runner_failure(
+        "README missing documented runner command",
+        {
+            "README.en.md": (ROOT / "README.en.md")
+            .read_text(encoding="utf-8")
+            .replace("bash Tools/run-fixture-tests.sh", "bash Tools/other.sh")
+        },
+        expect=["README.en.md", "bash Tools/run-fixture-tests.sh"],
+    )
+    _expect_runner_failure(
+        "RELEASE_PROCEDURE missing documented surface inventory command",
+        {
+            "docs/RELEASE_PROCEDURE.md": (ROOT / "docs" / "RELEASE_PROCEDURE.md")
+            .read_text(encoding="utf-8")
+            .replace(
+                "python3 Tools/test-surface-inventory.py --repo-root .",
+                "python3 Tools/other-inventory.py --repo-root .",
+            )
+        },
+        expect=[
+            "docs/RELEASE_PROCEDURE.md",
+            "python3 Tools/test-surface-inventory.py --repo-root .",
+        ],
+    )
+    generic_rel = ".github/workflows/ci-release.yml"
+    _expect_runner_failure(
+        "CI workflow missing fixture runner invocation",
+        {
+            generic_rel: (ROOT / generic_rel)
+            .read_text(encoding="utf-8")
+            .replace(
+                "run: bash Tools/run-fixture-tests.sh",
+                "run: python3 Tools/verify-sync-guards.py --repo-root .",
+            )
+        },
+        expect=[generic_rel, "bash Tools/run-fixture-tests.sh"],
+    )
 
 
 def _scan_assertion_hygiene(root: Path) -> list[str]:
@@ -1650,6 +1911,7 @@ def main() -> int:
         test_inventory_docs_check_fixtures,
         test_surface_inventory_fixtures,
         test_runner_wiring_and_docs_static,
+        test_runner_doc_ci_parity_negative_fixtures,
         test_assertion_hygiene,
     ]
     for test in tests:

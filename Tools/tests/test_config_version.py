@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -595,6 +596,180 @@ class CheckVersionConsistencyTests(unittest.TestCase):
     def test_missing_cargo_version_fails(self):
         self._write("EngineRust/Cargo.toml", '[package]\nname = "x"\n')
         self.assertFailsWith("EngineRust/Cargo.toml")
+
+
+class ReleaseBoundaryAndHygieneTests(unittest.TestCase):
+    """Version-boundary, draft-material, gitignore, and git-hygiene checks."""
+
+    REPO_ROOT = TOOLS_DIR.parent
+    CANONICAL_VERSION = "1.1.3"
+
+    def run_repo_checker(self):
+        return subprocess.run(
+            [sys.executable, str(CHECKER), "--repo-root", str(self.REPO_ROOT)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    def test_repository_canonical_version_remains_1_1_3_and_is_consistent(self):
+        cargo = (self.REPO_ROOT / "EngineRust" / "Cargo.toml").read_text(encoding="utf-8")
+        match = re.search(r'^version = "([^"]+)"', cargo, re.MULTILINE)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.group(1).strip(), self.CANONICAL_VERSION)
+        result = self.run_repo_checker()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"[PASS] Version consistency: {self.CANONICAL_VERSION}", result.stdout)
+
+    def test_release_notes_single_unchanged_version_heading(self):
+        notes = (self.REPO_ROOT / "ReleaseNotes.md").read_text(encoding="utf-8")
+        headings = re.findall(
+            r"^##\s+KeyKey for macOS v([^\s]+)\s*$", notes, re.MULTILINE
+        )
+        self.assertEqual(headings, [self.CANONICAL_VERSION])
+        other_docs = (
+            "README.md",
+            "README.en.md",
+            "CONTRIBUTING.md",
+            "CONTRIBUTING.en.md",
+            "docs/SYSTEM_KNOWLEDGE.md",
+            "docs/RELEASE_PROCEDURE.md",
+            "docs/RELEASE_MATERIALS_M2.md",
+        )
+        for rel in other_docs:
+            text = (self.REPO_ROOT / rel).read_text(encoding="utf-8")
+            self.assertIsNone(
+                re.search(r"^##\s+KeyKey for macOS v", text, re.MULTILINE),
+                f"{rel}: must not add a new '## KeyKey for macOS v' heading",
+            )
+
+    def test_release_materials_m2_is_clearly_labeled_draft_without_version_section(self):
+        path = self.REPO_ROOT / "docs" / "RELEASE_MATERIALS_M2.md"
+        self.assertTrue(path.is_file(), "docs/RELEASE_MATERIALS_M2.md must exist")
+        text = path.read_text(encoding="utf-8")
+        self.assertGreater(len(text.strip()), 0)
+        normalized = re.sub(
+            r"\s+", " ", re.sub(r"(?m)^\s*>\s?", "", text)
+        )
+        for token in (
+            "Maintainer draft",
+            "release announcement",
+            "no new version heading",
+            "version bump",
+            "draft pull request",
+            "not merged",
+            "feature/keykeymac-m2-hardening",
+            "canonical version remains `1.1.3`",
+            "Apple Developer Program",
+            "not available",
+            "unsigned-unkeyed",
+            "update_public_keys",
+            "explicitly excluded",
+            "Maintainer-only",
+        ):
+            self.assertIn(token, normalized, f"missing maintainer-draft token {token!r}")
+        self.assertIsNone(
+            re.search(r"^##\s+KeyKey for macOS v", text, re.MULTILINE),
+            "draft materials must not add a version heading",
+        )
+        self.assertIsNone(
+            re.search(r"^##\s+v?\d+\.\d+\.\d+\b", text, re.MULTILINE),
+            "draft materials must not add a version section",
+        )
+
+    def test_gitignore_covers_build_dist_generated_and_private_key_artifacts(self):
+        gitignore = (self.REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+        entries = [line.strip() for line in gitignore.splitlines() if line.strip() and not line.strip().startswith("#")]
+        for pattern in ("/build/", "/dist/", "/EngineRust/target/", "*.key", "*.p12", "*.pem"):
+            self.assertIn(pattern, entries, f".gitignore missing {pattern!r}")
+        # Generated release config lives under ignored build/generated/.
+        self.assertIn("/build/", entries)
+
+    def test_no_generated_artifacts_or_private_key_material_tracked(self):
+        try:
+            probe = subprocess.run(
+                ["git", "rev-parse", "--is-inside-work-tree"],
+                cwd=str(self.REPO_ROOT),
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        except OSError as exc:
+            self.skipTest(f"git unavailable: {exc}")
+        if probe.returncode != 0 or probe.stdout.strip() != "true":
+            self.skipTest("not running inside a git work tree")
+        result = subprocess.run(
+            ["git", "ls-files", "-z"],
+            cwd=str(self.REPO_ROOT),
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        tracked = [p for p in result.stdout.decode("utf-8").split("\0") if p]
+        forbidden_exact = {
+            "build/generated/KeyKeyBuildConfig.swift",
+            "KeyKeyBuildConfig.swift",
+            "dist/KeyKeyMac-UpdateAuth.json",
+            "KeyKeyMac-UpdateAuth.json",
+        }
+        forbidden_suffixes = (".key", ".p12", ".pem", ".cer", ".der")
+        offenders = []
+        for path in tracked:
+            if path in forbidden_exact:
+                offenders.append(path)
+            elif path.startswith("build/") or path.startswith("dist/"):
+                offenders.append(path)
+            elif path.endswith(forbidden_suffixes):
+                offenders.append(path)
+        self.assertEqual(offenders, [], f"tracked generated/private-key artifacts: {offenders}")
+
+    def test_repo_key_config_mode_and_fingerprint_consistency(self):
+        repo_config = TOOLS_DIR / "release-channel.conf"
+        parsed = read_repo_channel_config()
+        with tempfile.TemporaryDirectory(prefix="kk-config-boundary-") as tmp:
+            output = Path(tmp) / "KeyKeyBuildConfig.swift"
+            result = run_generator(repo_config, self.CANONICAL_VERSION, output)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            swift = output.read_text(encoding="utf-8")
+            configured_keys = parsed.get("update_public_keys")
+            if not configured_keys:
+                self.assertIn('updateAuthenticityMode = "unsigned-unkeyed"', swift)
+                self.assertIn("updatePublicKeysBase64: [String] = []", swift)
+                self.assertIn("updateSigningKeyFingerprints: [String] = []", swift)
+            else:
+                keys = [item.strip() for item in configured_keys.split(",")]
+                self.assertIn('updateAuthenticityMode = "project-signed"', swift)
+                fingerprints = [
+                    hashlib.sha256(base64.b64decode(key)).hexdigest() for key in keys
+                ]
+                for fingerprint in fingerprints:
+                    self.assertRegex(fingerprint, r"^[0-9a-f]{64}$")
+                    self.assertIn(fingerprint, swift)
+
+            # Temp fixture: 2-key rotation order and fingerprints match the
+            # generated KeyKeyBuildConfig constants exactly.
+            config = Path(tmp) / "release-channel.conf"
+            config.write_text(
+                "owner=example-org\nrepo=ExampleRepo\n"
+                f"update_public_keys={KEY1_B64},{KEY2_B64}\n",
+                encoding="utf-8",
+            )
+            fixture_out = Path(tmp) / "FixtureBuildConfig.swift"
+            result = run_generator(config, "1.2.3", fixture_out)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            fixture_swift = fixture_out.read_text(encoding="utf-8")
+            self.assertIn('appVersion = "1.2.3"', fixture_swift)
+            self.assertIn('updateAuthenticityMode = "project-signed"', fixture_swift)
+            self.assertIn(
+                f'updatePublicKeysBase64: [String] = ["{KEY1_B64}", "{KEY2_B64}"]',
+                fixture_swift,
+            )
+            self.assertIn(
+                f'updateSigningKeyFingerprints: [String] = ["{KEY1_FP}", "{KEY2_FP}"]',
+                fixture_swift,
+            )
+            self.assertEqual(len(KEY1_FP), 64)
+            self.assertRegex(KEY1_FP, r"^[0-9a-f]{64}$")
 
 
 if __name__ == "__main__":

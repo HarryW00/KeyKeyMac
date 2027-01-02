@@ -396,6 +396,150 @@ class RenderReleaseNotesTests(unittest.TestCase):
         siblings = sorted(p.name for p in self.output.parent.iterdir())
         self.assertEqual(siblings, ["release-notes.md"])
 
+    def test_honesty_matrix_all_apple_and_update_auth_combinations(self):
+        cases = (
+            ("unsigned-unnotarized", "unsigned", None),
+            ("unsigned-unnotarized", "signed", FINGERPRINT),
+            ("signed-notarized", "unsigned", None),
+            ("signed-notarized", "signed", FINGERPRINT),
+        )
+        for apple_mode, auth_mode, fingerprint in cases:
+            with self.subTest(apple=apple_mode, auth=auth_mode):
+                if self.output.exists():
+                    self.output.unlink()
+                args = self.base_args(apple_mode, auth_mode, fingerprint) + [
+                    "--previous-tag",
+                    "v1.2.2",
+                ]
+                result = run_renderer(args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                rendered = self.output.read_text(encoding="utf-8")
+                # Curated body and single comparison footer are preserved once.
+                self.assertEqual(rendered.count(CURATED_BODY), 1)
+                self.assertEqual(rendered.count("**Full Changelog**"), 1)
+                self.assertEqual(rendered.count("Release status:"), 1)
+                self.assertEqual(rendered.count("Update authenticity:"), 1)
+                apple_notice = rendered.split("Update authenticity:", 1)[0]
+                auth_notice = rendered[len(apple_notice):].split(
+                    "## KeyKey for macOS v1.2.3", 1
+                )[0]
+                if apple_mode == "unsigned-unnotarized":
+                    self.assertIn("UNSIGNED / UNNOTARIZED", apple_notice)
+                    self.assertIn("未簽署／未公證", apple_notice)
+                    self.assertNotIn("SIGNED & NOTARIZED", rendered)
+                    self.assertNotIn("已使用 Apple Developer ID 簽署並公證", rendered)
+                    self.assertNotIn("Release status: SIGNED", rendered)
+                else:
+                    self.assertIn("SIGNED & NOTARIZED", apple_notice)
+                    self.assertIn("已使用 Apple Developer ID 簽署並公證", apple_notice)
+                    self.assertNotIn("UNSIGNED / UNNOTARIZED", rendered)
+                    self.assertNotIn("未簽署／未公證", rendered)
+                if auth_mode == "unsigned":
+                    self.assertIn("Update authenticity: unsigned / unkeyed", auth_notice)
+                    self.assertIn("更新真實性：未簽署／無金鑰", auth_notice)
+                    self.assertIn("refuses to stage or open unverified updates", auth_notice)
+                    self.assertIn("拒絕暫存或開啟未經驗證的更新", auth_notice)
+                    self.assertNotIn("project-signed", rendered)
+                    self.assertNotIn(FINGERPRINT, rendered)
+                else:
+                    self.assertIn("Update authenticity: project-signed (Ed25519)", auth_notice)
+                    self.assertIn("更新真實性：專案金鑰簽署（Ed25519）", auth_notice)
+                    self.assertIn(FINGERPRINT, auth_notice)
+                    self.assertNotIn("unsigned / unkeyed", rendered)
+                    self.assertNotIn("未簽署／無金鑰", rendered)
+
+    def test_signing_mode_file_with_signed_update_auth_and_fingerprint(self):
+        mode_file = self.dir / "SIGNING_MODE"
+        mode_file.write_text("signed-notarized\n", encoding="utf-8")
+        args = [
+            "--release-notes",
+            str(self.notes),
+            "--version",
+            "1.2.3",
+            "--tag",
+            "v1.2.3",
+            "--signing-mode-file",
+            str(mode_file),
+            "--update-auth-mode",
+            "signed",
+            "--update-auth-key-fingerprint",
+            FINGERPRINT,
+            "--owner",
+            "example-org",
+            "--repo",
+            "ExampleRepo",
+            "--output",
+            str(self.output),
+        ]
+        result = run_renderer(args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = self.output.read_text(encoding="utf-8")
+        self.assertIn("SIGNED & NOTARIZED", rendered)
+        self.assertIn("Update authenticity: project-signed (Ed25519)", rendered)
+        self.assertEqual(rendered.count(FINGERPRINT), 2)
+        self.assertIn(CURATED_BODY, rendered)
+
+    def test_signing_mode_file_signed_update_auth_requires_fingerprint(self):
+        mode_file = self.dir / "SIGNING_MODE"
+        mode_file.write_text("signed-notarized\n", encoding="utf-8")
+        args = [
+            "--release-notes",
+            str(self.notes),
+            "--version",
+            "1.2.3",
+            "--tag",
+            "v1.2.3",
+            "--signing-mode-file",
+            str(mode_file),
+            "--update-auth-mode",
+            "signed",
+            "--owner",
+            "example-org",
+            "--repo",
+            "ExampleRepo",
+            "--output",
+            str(self.output),
+        ]
+        result = run_renderer(args)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("[ERROR]", result.stderr)
+        self.assertIn("fingerprint", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_malformed_update_auth_fingerprint_variants_fail(self):
+        for bad in (
+            "A" * 64,
+            "0x" + FINGERPRINT[2:],
+            FINGERPRINT[:-1] + "g",
+            FINGERPRINT + "f",
+        ):
+            with self.subTest(fingerprint=repr(bad)):
+                if self.output.exists():
+                    self.output.unlink()
+                args = self.base_args("signed-notarized", "signed", bad)
+                result = run_renderer(args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("[ERROR]", result.stderr)
+                self.assertIn("fingerprint", result.stderr)
+                self.assertFalse(self.output.exists())
+
+    def test_missing_signing_mode_fails(self):
+        args = self.base_args()
+        idx = args.index("--signing-mode")
+        del args[idx : idx + 2]
+        result = run_renderer(args)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--signing-mode", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_invalid_update_auth_mode_variants_fail(self):
+        for bad in ("", "Signed", "UNSIGNED", "signed-notarized", "project-signed"):
+            with self.subTest(mode=repr(bad)):
+                result = run_renderer(self.base_args("unsigned-unnotarized", bad))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("[ERROR]", result.stderr)
+                self.assertFalse(self.output.exists())
+
     def test_repo_release_notes_render_for_current_version(self):
         # Manual smoke path from the verification plan, using the real curated notes.
         actual_notes = REPO_ROOT / "ReleaseNotes.md"

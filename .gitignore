@@ -10,3 +10,7 @@
 /docs/governance/
 /internal-docs/
 /KEYKEY_MAC_PORTING_DOSSIER.md
+# Generated build output and private signing material must never be committed.
+*.key
+*.p12
+*.pem
