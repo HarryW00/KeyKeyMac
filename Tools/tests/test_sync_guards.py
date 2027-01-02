@@ -30,8 +30,17 @@ REQUIRED_ARTIFACTS = (
     "EngineRust/tests/ffi_abi_smoke.rs",
     "EngineRust/tests/text_boundary_unicode.rs",
     "Tools/tests/kk_abi_smoke.c",
+    "Tools/tests/kk_abi_property.c",
+    "Tools/check-ffi-contract.py",
+    "docs/FFI_CONTRACT.md",
     "Tools/run-c-abi-tests.sh",
     "Tools/audit-privacy-license.py",
+)
+
+NEW_M2_REQUIRED_ARTIFACTS = (
+    "Tools/tests/kk_abi_property.c",
+    "Tools/check-ffi-contract.py",
+    "docs/FFI_CONTRACT.md",
 )
 
 SYNC_SCRIPT_FIXTURE = """#!/usr/bin/env bash
@@ -184,6 +193,60 @@ class SyncGuardsFixtureTests(unittest.TestCase):
     # ------------------------------------------------------------------
     # Guard definition sanity
     # ------------------------------------------------------------------
+    def test_required_artifact_lists_include_m2_artifacts(self):
+        for rel in NEW_M2_REQUIRED_ARTIFACTS:
+            with self.subTest(artifact=rel):
+                self.assertIn(rel, self.mod.REQUIRED_ARTIFACTS)
+        verify_text = VERIFY_GUARDS.read_text(encoding="utf-8")
+        verify_block = verify_text.split("REQUIRED_FORK_FILES = (", 1)[1].split(")", 1)[0]
+        for rel in NEW_M2_REQUIRED_ARTIFACTS + ("Tools/sync-guards.py", "Tools/verify-sync-guards.py"):
+            with self.subTest(verify_artifact=rel):
+                self.assertIn(rel, verify_block)
+
+    def test_missing_new_m2_required_artifact_fails_with_file_name(self):
+        for rel in NEW_M2_REQUIRED_ARTIFACTS:
+            with self.subTest(artifact=rel):
+                root = self.make_repo(omit=(rel,))
+                result = self.run_sync(root)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("[ACTION REQUIRED]", result.stderr)
+                self.assertIn(rel, result.stderr)
+
+                verified = self.run_verify(root)
+                self.assertNotEqual(verified.returncode, 0)
+                self.assertIn("[FAIL]", verified.stderr)
+                self.assertIn(rel, verified.stderr)
+
+    def test_current_tree_sync_guards_are_idempotent_in_isolated_copy(self):
+        repo_root = TOOLS_DIR.parent
+        root = Path(tempfile.mkdtemp(dir=self.base))
+        shutil.copytree(repo_root / "EngineRust" / "src", root / "EngineRust" / "src")
+        shutil.copytree(repo_root / "EngineRust" / "tests", root / "EngineRust" / "tests")
+        header_src = repo_root / "include" / "keykey_engine_ffi.h"
+        header_dst = root / "include" / "keykey_engine_ffi.h"
+        header_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(header_src, header_dst)
+        for rel in REQUIRED_ARTIFACTS + (
+            "Tools/sync-guards.py",
+            "Tools/verify-sync-guards.py",
+            "Tools/sync-from-keykeywin.sh",
+        ):
+            src = repo_root / rel
+            dst = root / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+        before = snapshot(root / "EngineRust")
+
+        result = self.run_sync(root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[PASS] Applied/verified", result.stdout)
+        self.assertNotIn("[GUARD] applied", result.stdout)
+        self.assertEqual(before, snapshot(root / "EngineRust"))
+
+        verified = self.run_verify(root)
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+        self.assertIn("[PASS] Sync guards verified", verified.stdout)
+
     def test_guard_definitions_are_unique_and_well_formed(self):
         names = [guard.name for guard in self.mod.GUARDS]
         self.assertEqual(len(names), len(set(names)))
