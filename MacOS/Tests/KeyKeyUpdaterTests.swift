@@ -725,6 +725,20 @@ func runUpdaterTests() {
         }
         expect(olderStatus == .upToDate(current: KeyKeyBuildConfig.appVersion), "U-META-02: older version reports upToDate")
 
+        // Uppercase `V` tag prefixes remain supported consistently by discovery.
+        let upperTagMetaData = updaterReleaseJSON(tag: "V1.2.0", version: "1.2.0")
+        let upperTagStatus = updaterStatusFor {
+            await KeyKeyUpdateChecker.checkLatestRelease(transport: UpdaterMockTransport { _, _ in
+                (upperTagMetaData, updaterHTTPResponse(upperTagMetaData, status: 200))
+            }, policy: signedPolicy)
+        }
+        if let upperCandidate = updaterCandidateFrom(upperTagStatus) {
+            expect(upperCandidate.rawTag == "V1.2.0" && upperCandidate.version == "1.2.0",
+                   "U-META-03: uppercase V tag prefix is accepted by release discovery")
+        } else {
+            expect(false, "U-META-03: uppercase V tag release returns candidate")
+        }
+
         // Valid newer release (pkg preferred over dmg), absent digest
         let validMetaData = updaterReleaseJSON(includePkg: true, includeDMG: true)
         let validMetaStatus = updaterStatusFor {
@@ -1451,9 +1465,9 @@ func runUpdaterTests() {
             FailureExpectation(
                 failure: .launchFailed("open failed"),
                 detailToken: "open failed",
-                enTokens: ["retry", "permission"],
-                hkTokens: ["重試", "權限"],
-                cnTokens: ["重试", "权限"]
+                enTokens: ["check for updates", "download the installer again", "release page"],
+                hkTokens: ["檢查更新", "重新下載", "發佈頁面"],
+                cnTokens: ["检查更新", "重新下载", "发布页面"]
             )
         ]
 
@@ -1481,6 +1495,12 @@ func runUpdaterTests() {
         ).detail
         expect(mismatchDetail.contains(validHex) && mismatchDetail.contains(zeroHex),
                "U-UI-01: mismatch technical detail includes full expected/actual digests")
+        let launchFailedHK = KeyKeyUpdateStrings.failureText(.launchFailed("x"), lang: "zh-HK").guidance
+        let launchFailedCN = KeyKeyUpdateStrings.failureText(.launchFailed("x"), lang: "zh-CN").guidance
+        let launchFailedEN = KeyKeyUpdateStrings.failureText(.launchFailed("x"), lang: "en").guidance
+        expect(!launchFailedHK.contains("權限") && !launchFailedCN.contains("权限")
+               && !launchFailedEN.lowercased().contains("permission"),
+               "U-UI-01: launchFailed guidance does not suggest checking permissions for a deleted staged file")
 
         let verifiedAuth = KeyKeyVerifiedAuthenticity.projectSigned(keyFingerprint: updaterTestSigning.fingerprint)
         let verifiedHK = KeyKeyUpdateStrings.verifiedText(assetName: installerAssetName, sha256: validHex, authenticity: verifiedAuth, lang: "zh-HK")
@@ -1566,11 +1586,20 @@ func runUpdaterTests() {
         }
         let openResult = coordinator.openVerifiedInstaller()
         expect(openResult == nil && openCalls.count == 1 && openCalls.first == firstStaged,
-               "U-UI-02: explicit Open Installer calls opener exactly once and keeps verified state")
+               "U-UI-02: explicit Open Installer calls opener exactly once and consumes verified state")
+        let repeatOpen = coordinator.openVerifiedInstaller()
+        expect(repeatOpen == nil && openCalls.count == 1,
+               "U-UI-02: ready state consumed after successful handoff (no repeat open)")
         let cancelStatus = coordinator.cancel()
-        expect(cancelStatus == .idle && !FileManager.default.fileExists(atPath: firstStaged.path)
+        expect(cancelStatus == .idle && FileManager.default.fileExists(atPath: firstStaged.path),
+               "U-UI-02: cancel returns idle but preserves handed-off installer during grace period")
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories()
+        expect(FileManager.default.fileExists(atPath: firstStaged.path),
+               "U-UI-02: launch/termination stale cleanup preserves handed-off installer during grace period")
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories(gracePeriod: 0)
+        expect(!FileManager.default.fileExists(atPath: firstStaged.path)
                && !FileManager.default.fileExists(atPath: firstStaged.deletingLastPathComponent().path),
-               "U-UI-02: cancel returns idle and removes staged artifacts")
+               "U-UI-02: handed-off installer removed once the grace period expires")
 
         // Coordinator: failed open surfaces launchFailed, cleans staging, and clears state
         var failingOpenCount = 0
@@ -1633,15 +1662,26 @@ func runUpdaterTests() {
             )
             var raceStatuses: [KeyKeyUpdateStatus] = []
             raceCoordinator.startDownload(candidate: candidateToDownload) { raceStatuses.append($0) }
+            let raceTask = raceCoordinator.inFlightTaskForTesting
             let reachedInstaller = updaterWaitUntil { raceTransport.requests.count >= 3 }
             expect(reachedInstaller, "U-UI-03: cancellation-race download reaches installer fetch")
             _ = raceCoordinator.cancel()
             raceGate.open()
-            let cleaned = updaterWaitUntil { updaterStagingDirs().isEmpty }
-            expect(cleaned, "U-UI-03: cancellation race removes late staged installer directory")
-            var sawVerified = false
-            if case .verifiedReady = raceStatuses.last { sawVerified = true }
-            expect(!sawVerified, "U-UI-03: cancellation race never reports verifiedReady")
+            if let raceTask = raceTask {
+                _ = updaterAwait { await raceTask.value; return true }
+            } else {
+                expect(false, "U-UI-03: cancellation-race task handle available for completion barrier")
+            }
+            expect(updaterStagingDirs().isEmpty,
+                   "U-UI-03: cancellation race removes late staged installer directory after task completion barrier")
+            let raceHistory = raceStatuses
+            let sawVerified = raceHistory.contains {
+                if case .verifiedReady = $0 { return true }
+                return false
+            }
+            expect(!sawVerified && raceHistory == [.downloading(progress: 0.3)],
+                   "U-UI-03: cancellation race publishes no stale status in complete history (history=\(raceHistory))")
+            withExtendedLifetime(raceCoordinator) {}
         }
 
         // Coordinator: starting a new download removes the previous staged directory
@@ -1858,6 +1898,28 @@ func runUpdaterTests() {
                 options: .regularExpression
             )
             expectRejected(Data(flipped.utf8), "U-AUTH-02: signature bit flip", false)
+
+            let upperTagFields = updaterStatementFields(
+                manifestData: manifest,
+                installerSHA256: pkgHex,
+                tag: "V1.2.0",
+                version: "1.2.0"
+            )
+            let upperTagResult = KeyKeyUpdateAuthVerifier.verify(
+                statementData: updaterSignedStatement(fields: upperTagFields),
+                policy: signedPolicy,
+                channelSlug: slug,
+                tag: "V1.2.0",
+                version: "1.2.0",
+                installerAssetName: installerAssetName,
+                manifestData: manifest,
+                installerData: pkgData
+            )
+            if case .success = upperTagResult {
+                expect(true, "U-AUTH-02: uppercase V tag statement is accepted consistently")
+            } else {
+                expect(false, "U-AUTH-02: uppercase V tag statement is accepted consistently")
+            }
 
             let wrongKey = Curve25519.Signing.PrivateKey()
             expectRejected(updaterSignedStatement(fields: fields, signingKey: wrongKey),

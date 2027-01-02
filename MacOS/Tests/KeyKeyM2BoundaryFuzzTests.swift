@@ -254,6 +254,39 @@ private func validSnapshotBytes(
     return b
 }
 
+private func expectedSnapshotPrefix(
+    selectionKeys: [Character] = [],
+    toolTipText: String = "",
+    readingRange: KeyKeyHighlightRange = KeyKeyHighlightRange(startUtf16: 0, lengthUtf16: 0),
+    candidateInControl: Bool = true,
+    candidateHeader: String = "",
+    candidateAnnotations: [String] = []
+) -> KeyKeyStepSnapshot {
+    var s = KeyKeyStepSnapshot()
+    s.handled = true
+    s.stateChanged = true
+    s.beep = false
+    s.committedText = "香港😀"
+    s.composingText = "nei"
+    s.cursorIndexUtf16 = 3
+    s.solidHighlightRanges = [KeyKeyHighlightRange(startUtf16: 0, lengthUtf16: 3)]
+    s.candidateVisible = true
+    s.candidateHorizontal = false
+    s.highlightedCandidateIndex = 1
+    s.currentPage = 1
+    s.pageCount = 1
+    s.candidatesPerPage = 10
+    s.candidates = ["你", "呢"]
+    s.allCandidates = ["你", "呢", "𨋢"]
+    s.selectionKeys = selectionKeys
+    s.toolTipText = toolTipText
+    s.readingRangeUtf16 = readingRange
+    s.candidateInControl = candidateInControl
+    s.candidateHeader = candidateHeader
+    s.candidateAnnotations = candidateAnnotations
+    return s
+}
+
 private func validIMListBytes() -> [UInt8] {
     var b: [UInt8] = []
     pushU32(&b, 2)
@@ -583,38 +616,72 @@ private func runWireMalformedMatrix() {
     let validSnapshot = validSnapshotBytes()
     let fullSnapshotLen = validSnapshot.count
 
-    // Prefix truncation inside the mandatory snapshot fields must never commit partial content.
-    var mandatoryFailures = 0
-    for keep in 0..<fullSnapshotLen {
-        let prefix = Array(validSnapshot.prefix(keep))
-        let decoded = decodeSnapshot(prefix)
-        // Clean EOF is only possible at an optional trailing-field boundary; those still must
-        // never invent effects beyond the original snapshot.
-        if decoded.hasEngineOrUIEffects {
-            let isPrefixValidHandled = decoded.handled == true
-                && decoded.committedText == "香港😀"
-                && decoded.composingText == "nei"
-                && decoded.candidates == ["你", "呢"]
-                && decoded.allCandidates == ["你", "呢", "𨋢"]
-            if !isPrefixValidHandled {
-                mandatoryFailures += 1
-                print("[NOTE] F-PROP-02 truncated snapshot prefix keep=\(keep) produced unexpected effects")
-            }
-        }
-    }
-    expect(mandatoryFailures == 0,
-           "F-PROP-02: every truncated snapshot prefix either rejects to default or preserves exact prefix fields")
+    // Record EOF offsets that end at valid optional-field boundaries; every other truncated
+    // prefix must reject to the default snapshot, and valid boundaries must decode to the exact
+    // snapshot carrying all fields present at that boundary.
+    let selectionKeysLen = 4 + "12".utf8.count
+    let toolTipLen = 4 + "提示".utf8.count
+    let readingRangeLen = 4 + 4
+    let candidateInControlLen = 1
+    let candidateHeaderLen = 4 + "nei".utf8.count
+    let annotationsLen = 4 + (4 + "A".utf8.count) + (4 + "B".utf8.count)
+    let optionalTotal = selectionKeysLen + toolTipLen + readingRangeLen
+        + candidateInControlLen + candidateHeaderLen + annotationsLen
+    let mandatoryLen = fullSnapshotLen - optionalTotal
+    var validBoundaries: [Int: KeyKeyStepSnapshot] = [:]
+    validBoundaries[mandatoryLen] = expectedSnapshotPrefix()
+    let afterSelection = mandatoryLen + selectionKeysLen
+    validBoundaries[afterSelection] = expectedSnapshotPrefix(selectionKeys: ["1", "2"])
+    let afterToolTip = afterSelection + toolTipLen
+    validBoundaries[afterToolTip] = expectedSnapshotPrefix(
+        selectionKeys: ["1", "2"],
+        toolTipText: "提示"
+    )
+    let afterReadingRange = afterToolTip + readingRangeLen
+    validBoundaries[afterReadingRange] = expectedSnapshotPrefix(
+        selectionKeys: ["1", "2"],
+        toolTipText: "提示",
+        readingRange: KeyKeyHighlightRange(startUtf16: 0, lengthUtf16: 3)
+    )
+    let afterCandidateInControl = afterReadingRange + candidateInControlLen
+    validBoundaries[afterCandidateInControl] = expectedSnapshotPrefix(
+        selectionKeys: ["1", "2"],
+        toolTipText: "提示",
+        readingRange: KeyKeyHighlightRange(startUtf16: 0, lengthUtf16: 3),
+        candidateInControl: true
+    )
+    let afterHeader = afterCandidateInControl + candidateHeaderLen
+    validBoundaries[afterHeader] = expectedSnapshotPrefix(
+        selectionKeys: ["1", "2"],
+        toolTipText: "提示",
+        readingRange: KeyKeyHighlightRange(startUtf16: 0, lengthUtf16: 3),
+        candidateInControl: true,
+        candidateHeader: "nei"
+    )
+    validBoundaries[fullSnapshotLen] = expectedSnapshotPrefix(
+        selectionKeys: ["1", "2"],
+        toolTipText: "提示",
+        readingRange: KeyKeyHighlightRange(startUtf16: 0, lengthUtf16: 3),
+        candidateInControl: true,
+        candidateHeader: "nei",
+        candidateAnnotations: ["A", "B"]
+    )
 
-    // Truncating inside the mandatory header must return the empty default snapshot.
-    var mandatoryEarlyFailures = 0
-    for keep in stride(from: 0, to: min(30, fullSnapshotLen), by: 1) {
+    var truncationFailures = 0
+    for keep in 0..<fullSnapshotLen {
         let decoded = decodeSnapshot(Array(validSnapshot.prefix(keep)))
-        if decoded != KeyKeyStepSnapshot() {
-            mandatoryEarlyFailures += 1
+        if let expected = validBoundaries[keep] {
+            if decoded != expected {
+                truncationFailures += 1
+                print("[NOTE] F-PROP-02 valid optional boundary keep=\(keep) decoded mismatch")
+            }
+        } else if decoded != KeyKeyStepSnapshot() {
+            truncationFailures += 1
+            print("[NOTE] F-PROP-02 truncated snapshot prefix keep=\(keep) did not reject to default")
         }
     }
-    expect(mandatoryEarlyFailures == 0,
-           "F-PROP-02: snapshot prefixes within the first 30 bytes always reject to default")
+    expect(truncationFailures == 0,
+           "F-PROP-02: snapshot truncations reject to default except exact optional-field boundaries (failures=\(truncationFailures))")
 
     // Huge counts/lengths must be rejected before allocation, with no UI effects.
     var hugeCountPayload: [UInt8] = []
@@ -665,19 +732,20 @@ private func runWireMalformedMatrix() {
     expect(shortCandSnap == KeyKeyStepSnapshot() && !shortCandSnap.hasEngineOrUIEffects,
            "F-PROP-04: candidate count larger than remaining bytes rejects to default")
 
-    // Invalid UTF-8 inside a string field must reject the whole snapshot.
-    var invalidUTF8Payload: [UInt8] = []
-    pushBool(&invalidUTF8Payload, true)
-    pushBool(&invalidUTF8Payload, true)
-    pushBool(&invalidUTF8Payload, false)
-    pushU32(&invalidUTF8Payload, 2)
-    invalidUTF8Payload.append(contentsOf: [0xFF, 0xFE])
-    pushString(&invalidUTF8Payload, "ok")
-    pushU32(&invalidUTF8Payload, 0)
-    pushU32(&invalidUTF8Payload, 0)
-    let invalidUTF8Snap = decodeSnapshot(invalidUTF8Payload)
+    // Invalid UTF-8 inside a complete valid snapshot must reject the whole snapshot; the
+    // uncorrupted control must decode successfully through the same decoder.
+    let utf8ControlSnapshotBytes = validSnapshotBytes(committed: "AB")
+    let utf8ControlSnap = decodeSnapshot(utf8ControlSnapshotBytes)
+    expect(utf8ControlSnap.committedText == "AB" && utf8ControlSnap.handled
+           && utf8ControlSnap != KeyKeyStepSnapshot(),
+           "F-PROP-02: complete snapshot control decodes before UTF-8 corruption")
+    var invalidUTF8SnapshotBytes = utf8ControlSnapshotBytes
+    // Layout: 3 bools + committed string u32 length + 2-byte "AB" payload.
+    invalidUTF8SnapshotBytes[7] = 0xFF
+    invalidUTF8SnapshotBytes[8] = 0xFE
+    let invalidUTF8Snap = decodeSnapshot(invalidUTF8SnapshotBytes)
     expect(invalidUTF8Snap == KeyKeyStepSnapshot() && !invalidUTF8Snap.hasEngineOrUIEffects,
-           "F-PROP-02: invalid UTF-8 committed text rejects snapshot to default")
+           "F-PROP-02: invalid UTF-8 in complete snapshot committed text rejects snapshot to default")
 
     // Trailing garbage after a complete snapshot must reject (never commit partial/bogus state).
     var trailingSnapshot = validSnapshot
@@ -713,12 +781,17 @@ private func runWireMalformedMatrix() {
     expect(decodeAppearance(trailingAppearance) == KeyKeyAppearanceSettings(),
            "F-PROP-02: trailing garbage after appearance rejects to default settings")
 
-    var invalidUTF8Appearance: [UInt8] = []
-    pushBool(&invalidUTF8Appearance, false)
-    pushU32(&invalidUTF8Appearance, 2)
-    invalidUTF8Appearance.append(contentsOf: [0xC0, 0xAF])
+    let appearanceControl = decodeAppearance(validAppearance)
+    expect(appearanceControl == expectedAppearance(),
+           "F-PROP-02: complete appearance control decodes before UTF-8 corruption")
+    var invalidUTF8Appearance = validAppearance
+    // Layout: horizontalCandidatePanel bool + themeMode u32 length + 4-byte "Dark" payload.
+    invalidUTF8Appearance[5] = 0xFF
+    invalidUTF8Appearance[6] = 0xFE
+    invalidUTF8Appearance[7] = 0xFF
+    invalidUTF8Appearance[8] = 0xFE
     expect(decodeAppearance(invalidUTF8Appearance) == KeyKeyAppearanceSettings(),
-           "F-PROP-02: invalid UTF-8 appearance theme rejects to default settings")
+           "F-PROP-02: invalid UTF-8 in complete appearance theme rejects to default settings")
 
     var hugeStringAppearance: [UInt8] = []
     pushBool(&hugeStringAppearance, false)
@@ -771,6 +844,19 @@ private func runWireMalformedMatrix() {
     var hugePhraseCount: [UInt8] = []
     pushU32(&hugePhraseCount, 0xFFFFFFFF)
     expect(decodePhraseList(hugePhraseCount).isEmpty, "F-PROP-04: huge phrase list count rejects to empty")
+
+    // A valid producer phrase DB above the old 262,144-row cap must not appear empty.
+    let largePhraseRowCount = 262_145
+    var largePhrasePayload: [UInt8] = []
+    largePhrasePayload.reserveCapacity(4 + largePhraseRowCount * 8)
+    pushU32(&largePhrasePayload, UInt32(largePhraseRowCount))
+    for _ in 0..<largePhraseRowCount {
+        pushString(&largePhrasePayload, "")
+        pushString(&largePhrasePayload, "")
+    }
+    let largePhraseRows = decodePhraseList(largePhrasePayload)
+    expect(largePhraseRows.count == largePhraseRowCount,
+           "F-PROP-02: valid large phrase DB with 262,145 rows decodes instead of returning empty")
 }
 
 // MARK: - F-PROP-02: App-Side Parser Tests
@@ -993,10 +1079,25 @@ private func runFuzzReproducibility(config: FuzzConfig) {
     expect(first.digest == second.digest && first.passed && second.passed,
            "F-PROP-05: full fuzz corpus digest is reproducible for seed 0x\(String(config.seed, radix: 16))")
 
-    // Documented fixed regression cases (malformed discovered-shape seeds).
-    let regressionCases: [(String, [UInt8], Bool)] = [
-        ("F-REG-01-truncated-snapshot", Array(validSnapshotBytes().prefix(10)), true),
-        ("F-REG-02-trailing-snapshot", validSnapshotBytes() + [0xDE, 0xAD], true),
+    // Documented fixed regression cases (malformed discovered-shape seeds), each routed to
+    // its matching decoder with a complete valid payload corrupted in one string field.
+    var corruptedSnapshotRegression = validSnapshotBytes(committed: "AB")
+    corruptedSnapshotRegression[7] = 0xFF
+    corruptedSnapshotRegression[8] = 0xFE
+    var corruptedAppearanceRegression = validAppearanceBytes()
+    corruptedAppearanceRegression[5] = 0xFF
+    corruptedAppearanceRegression[6] = 0xFE
+    corruptedAppearanceRegression[7] = 0xFF
+    corruptedAppearanceRegression[8] = 0xFE
+    let regressionCases: [(String, [UInt8], ([UInt8]) -> Bool)] = [
+        ("F-REG-01-truncated-snapshot", Array(validSnapshotBytes().prefix(10)), {
+            let snap = decodeSnapshot($0)
+            return snap == KeyKeyStepSnapshot() && !snap.hasEngineOrUIEffects
+        }),
+        ("F-REG-02-trailing-snapshot", validSnapshotBytes() + [0xDE, 0xAD], {
+            let snap = decodeSnapshot($0)
+            return snap == KeyKeyStepSnapshot() && !snap.hasEngineOrUIEffects
+        }),
         ("F-REG-03-huge-count", {
             var b: [UInt8] = []
             pushBool(&b, true)
@@ -1007,24 +1108,26 @@ private func runFuzzReproducibility(config: FuzzConfig) {
             pushU32(&b, 0)
             pushU32(&b, 0xFFFFFFFF)
             return b
-        }(), true),
-        ("F-REG-04-invalid-utf8-appearance", {
-            var b: [UInt8] = []
-            pushBool(&b, false)
-            pushU32(&b, 2)
-            b.append(contentsOf: [0xC0, 0xAF])
-            return b
-        }(), true)
+        }(), {
+            let snap = decodeSnapshot($0)
+            return snap == KeyKeyStepSnapshot() && !snap.hasEngineOrUIEffects
+        }),
+        ("F-REG-04-invalid-utf-8-appearance", corruptedAppearanceRegression, {
+            decodeAppearance($0) == KeyKeyAppearanceSettings()
+        }),
+        ("F-REG-05-invalid-utf-8-snapshot", corruptedSnapshotRegression, {
+            let snap = decodeSnapshot($0)
+            return snap == KeyKeyStepSnapshot() && !snap.hasEngineOrUIEffects
+        })
     ]
     var regressionFailures = 0
-    for (name, bytes, expectsReject) in regressionCases {
-        let snap = decodeSnapshot(bytes)
-        if expectsReject && (snap != KeyKeyStepSnapshot() || snap.hasEngineOrUIEffects) {
+    for (name, bytes, rejects) in regressionCases {
+        if !rejects(bytes) {
             regressionFailures += 1
-            print("[FAIL] F-PROP-05 regression case=\(name) did not reject to no-effects default")
+            print("[FAIL] F-PROP-05 regression case=\(name) did not reject to expected default")
         }
     }
-    expect(regressionFailures == 0, "F-PROP-05: fixed regression corpus cases reject to default")
+    expect(regressionFailures == 0, "F-PROP-05: fixed regression corpus cases reject to default via matching decoders")
 
     // Invalid env bounds must be rejected loudly (documented behavior).
     expect(parseU64("not-a-number") == nil && parseU64("0x4B") == 0x4B && parseU64("42") == 42,
@@ -1164,6 +1267,13 @@ private func runPlistConcurrency() {
     expect(failures.snapshot().isEmpty,
            "F-LOCK-02: distinct plist handles operate concurrently without errors (\(failures.snapshot().first ?? "none"))")
     expect(persistedFailures == 0, "F-LOCK-02: distinct plist handles persisted deterministic values")
+    let fm = FileManager.default
+    let broadModePaths = paths.filter { path in
+        let mode = ((try? fm.attributesOfItem(atPath: path)[.posixPermissions]) as? NSNumber)?.intValue ?? 0
+        return (mode & 0o777) != 0o600
+    }
+    expect(broadModePaths.isEmpty,
+           "F-LOCK-02: FFI plist writes preserve owner-only 0600 permissions (broad=\(broadModePaths.count))")
 
     // Same handle: per-handle lock serializes set/get/write; no lost keys across concurrent writers.
     let sharedPath = (dir as NSString).appendingPathComponent("shared.plist")

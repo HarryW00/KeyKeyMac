@@ -2273,6 +2273,27 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
             let preservedLiveV2 = try? String(contentsOf: targetBundle.appendingPathComponent("Contents/marker.txt"), encoding: .utf8)
             expect(roRC != 0 && preservedLiveV2 == "v2",
                    "S12: postinstall deploy_user_bundle fails non-destructively on unwritable Input Methods (chmod 555) while preserving v2 (rc=\(roRC))")
+
+            // 5. Post-deploy verification failure restores previous bundle and cleans retain dirs.
+            let (verifyFailRC, verifyFailOut) = runPostinstallSnippet(
+                "KEYKEY_POSTINSTALL_SOURCE_ONLY=1 source \"$1\" && verify_deployed_bundle() { return 1; } && deploy_user_bundle \"$(/usr/bin/id -un)\" \"$2\" \"$3\"",
+                args: [spacedHome.path, tgzV1.path]
+            )
+            let markerAfterVerifyFail = try? String(contentsOf: targetBundle.appendingPathComponent("Contents/marker.txt"), encoding: .utf8)
+            let retainDirs = (try? fm.contentsOfDirectory(atPath: imDir.path))?.filter { $0.hasPrefix(".KeyKey.retain.") } ?? []
+            expect(verifyFailRC != 0 && markerAfterVerifyFail == "v2" && retainDirs.isEmpty,
+                   "S12: postinstall restores previous bundle when post-deployment verification fails (rc=\(verifyFailRC), marker=\(markerAfterVerifyFail ?? "nil"), retain=\(retainDirs), out=\(verifyFailOut))")
+
+            // 6. Post-deploy verification failure on a fresh install restores absence.
+            let verifyFailHome = piRoot.appendingPathComponent("VerifyFailFreshHome", isDirectory: true)
+            try? fm.createDirectory(at: verifyFailHome, withIntermediateDirectories: true)
+            let verifyFailFreshTarget = verifyFailHome.appendingPathComponent("Library/Input Methods/KeyKey.app", isDirectory: true)
+            let (verifyFailFreshRC, _) = runPostinstallSnippet(
+                "KEYKEY_POSTINSTALL_SOURCE_ONLY=1 source \"$1\" && verify_deployed_bundle() { return 1; } && deploy_user_bundle \"$(/usr/bin/id -un)\" \"$2\" \"$3\"",
+                args: [verifyFailHome.path, tgzV1.path]
+            )
+            expect(verifyFailFreshRC != 0 && !fm.fileExists(atPath: verifyFailFreshTarget.path),
+                   "S12: postinstall verification failure on fresh install removes unverified bundle (rc=\(verifyFailFreshRC))")
         } else {
             expect(false, "S12: Packaging/macOS/scripts/postinstall readable at \(postinstallURL.path)")
         }
@@ -5845,6 +5866,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
             }
             settleAppearanceTab()
             var orientationUpdated = prefsStore.horizontalCandidatePanel
+            var orientationControlAvailable = false
             if !orientationUpdated {
                 for _ in 0..<4 {
                     var triedThisSweep = Set<ObjectIdentifier>()
@@ -5855,6 +5877,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
                           }) {
                         triedThisSweep.insert(ObjectIdentifier(seg))
                         probes += 1
+                        orientationControlAvailable = true
                         seg.selectedSegment = 1
                         _ = seg.sendAction(seg.action, to: seg.target)
                         hosting.layoutSubtreeIfNeeded()
@@ -5878,19 +5901,14 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
                     settleAppearanceTab()
                 }
             }
-            if !orientationUpdated {
-                // Headless/offscreen hosts can fail to expose a responsive NSSegmentedControl
-                // for a .segmented Picker even though the tab is mounted; exercise the exact
-                // deferred-binding target the Picker writes to, then verify store + dirty state.
-                let orientationBinding = prefsStore.deferredBinding(\.horizontalCandidatePanel)
-                orientationBinding.wrappedValue = true
-                prefsStore.flushPendingViewActions()
-                hosting.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-                prefsStore.flushPendingViewActions()
-                orientationUpdated = prefsStore.horizontalCandidatePanel
+            if orientationControlAvailable {
+                expect(orientationUpdated,
+                       "S14: Appearance segmented orientation native control action updates store (horiz=\(prefsStore.horizontalCandidatePanel))")
+            } else {
+                print("[NOTE] S14: Appearance segmented orientation native control unavailable on this host; UI check skipped")
             }
             var fontUpdated = prefsStore.candidateFontSize != 14
+            var fontControlAvailable = false
             if !fontUpdated {
                 for _ in 0..<4 {
                     var triedThisSweep = Set<ObjectIdentifier>()
@@ -5901,6 +5919,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
                           }) {
                         triedThisSweep.insert(ObjectIdentifier(stp))
                         probes += 1
+                        fontControlAvailable = true
                         stp.integerValue = 18
                         _ = stp.sendAction(stp.action, to: stp.target)
                         hosting.layoutSubtreeIfNeeded()
@@ -5916,18 +5935,16 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
                     settleAppearanceTab()
                 }
             }
-            if !fontUpdated {
-                // Same deterministic fallback as orientation if no responsive NSStepper exists.
-                let fontBinding = prefsStore.deferredBinding(\.candidateFontSize)
-                fontBinding.wrappedValue = 18
-                prefsStore.flushPendingViewActions()
-                hosting.layoutSubtreeIfNeeded()
-                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-                prefsStore.flushPendingViewActions()
-                fontUpdated = prefsStore.candidateFontSize != 14
+            if fontControlAvailable {
+                expect(fontUpdated,
+                       "S14: Appearance font stepper native control action updates store (size=\(prefsStore.candidateFontSize))")
+            } else {
+                print("[NOTE] S14: Appearance font stepper native control unavailable on this host; UI check skipped")
             }
-            expect(orientationUpdated && fontUpdated && prefsStore.isDirty,
-                   "S14: Appearance segmented orientation & font stepper update cleanly via deferred bindings (horiz=\(prefsStore.horizontalCandidatePanel), size=\(prefsStore.candidateFontSize), dirty=\(prefsStore.isDirty))")
+            if orientationControlAvailable || fontControlAvailable {
+                expect(prefsStore.isDirty == (orientationUpdated || fontUpdated),
+                       "S14: Appearance UI control updates dirty state only when a control changes the store (dirty=\(prefsStore.isDirty), horiz=\(prefsStore.horizontalCandidatePanel), size=\(prefsStore.candidateFontSize))")
+            }
             let prefsExtraSrc = (try? String(contentsOf: repoRoot.appendingPathComponent("MacOS/Preferences/PreferencesTabsExtra.swift"), encoding: .utf8)) ?? ""
             expect(PreferencesStore.candidateFontSizeRange == 11...32
                    && prefsExtraSrc.contains("in: PreferencesStore.candidateFontSizeRange")
