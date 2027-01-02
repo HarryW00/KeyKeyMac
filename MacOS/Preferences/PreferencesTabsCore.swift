@@ -56,6 +56,17 @@ struct AssociatedPhraseSettingsSection: View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle(toggleLabel, isOn: store.deferredBinding(\.associatedPhrase))
 
+            Toggle(
+                store.t(
+                    "按空白鍵翻頁聯想詞（多頁時翻至下一頁）",
+                    "按空格键翻页联想词（多页时翻至下一页）",
+                    "Space cycles associated phrase pages (multi-page)"
+                ),
+                isOn: store.deferredBinding(\.associatedPhraseSpacePages)
+            )
+            .padding(.leading, 20)
+            .disabled(!isEnabled)
+
             Picker(
                 store.t("聯想詞庫模式：", "联想词库模式：", "Assoc. Phrase Mode:"),
                 selection: store.deferredBinding(\.associatedPhraseMode)
@@ -352,6 +363,15 @@ struct CantoneseTabView: View {
                         Toggle(KeyKeyLocalization.cantoneseMixedAbbrevLabel(lang: store.uiLang), isOn: store.deferredBinding(\.cantoMixedAbbrev))
 
                         Toggle(store.t("允許數字 1–6 輸入聲調", "允许数字 1–6 输入声调", "Allow Numeric Tone Input (1–6)"), isOn: store.deferredBinding(\.cantoNumericTones))
+
+                        Toggle(
+                            store.t(
+                                "候選字詞旁顯示粵拼與聲調（如 hoeng1 gong2）",
+                                "候选字词旁显示粤拼与声调（如 hoeng1 gong2）",
+                                "Show Cantonese Jyutping + tone next to candidates (e.g. hoeng1 gong2)"
+                            ),
+                            isOn: store.deferredBinding(\.cantoShowPronunciation)
+                        )
                     }
                     .padding(6)
                 }

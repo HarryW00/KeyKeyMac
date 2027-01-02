@@ -1188,7 +1188,7 @@ def test_inventory_parser_fixtures() -> None:
     try:
         payload = json.loads(result.stdout)
         parsed_ok = (
-            payload["rust_unit"]["total"] == 126
+            payload["rust_unit"]["total"] == 129
             and payload["rust_integration"]["files"]["ffi_abi_smoke.rs"]["tests"] == 12
             and payload["rust_integration"]["files"]["text_boundary_unicode.rs"]["tests"] == 5
             and payload["c_harness"]["files"]["kk_abi_property.c"]["cases"] == 61
@@ -1267,7 +1267,7 @@ def test_inventory_docs_check_fixtures() -> None:
     check(
         current.returncode == 0
         and "[PASS] Test inventory verified" in current.stdout
-        and "126 Rust unit" in current.stdout,
+        and "129 Rust unit" in current.stdout,
         f"current repo docs inventory check passes truthfully (rc={current.returncode})",
     )
 

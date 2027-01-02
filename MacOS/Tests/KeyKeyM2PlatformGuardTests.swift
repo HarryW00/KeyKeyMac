@@ -1057,7 +1057,9 @@ private func runStaticGuardChecks() {
            && appDelegate.contains("KeyKeyTISActionExecutor.enable")
            && appDelegate.contains("KeyKeyWorkspaceOpening")
            && appDelegate.contains("menuBadgeSupport.applyBadge")
-           && !appDelegate.contains("NSWorkspace.shared")
+           && appDelegate.contains("workspaceOpener")
+           && !appDelegate.contains("NSWorkspace.shared.open(")
+           && !appDelegate.contains("NSWorkspace.shared.openApplication(")
            && !appDelegate.contains("NSSound.beep"),
            "P-GUARD-STATIC: AppDelegate routes pasteboard/prefs/TIS/workspace/badge through guarded abstractions")
 

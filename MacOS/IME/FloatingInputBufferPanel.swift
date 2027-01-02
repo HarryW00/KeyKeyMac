@@ -58,6 +58,9 @@ public final class KeyKeyFloatingInputBufferController {
     private var view: FloatingBufferView?
     internal var hostPanel: NSPanel? { panel }
     public var isVisible: Bool { panel?.isVisible ?? false }
+    public var panelCollectionBehavior: NSWindow.CollectionBehavior { panel?.collectionBehavior ?? [] }
+    public var panelLevel: NSWindow.Level { panel?.level ?? .normal }
+    public var panelHidesOnDeactivate: Bool { panel?.hidesOnDeactivate ?? true }
 
     public init() {}
 
@@ -69,15 +72,14 @@ public final class KeyKeyFloatingInputBufferController {
             backing: .buffered,
             defer: false
         )
-        p.isFloatingPanel = true
-        p.level = .popUpMenu
-        p.becomesKeyOnlyIfNeeded = true
-        p.canHide = false
+        KeyKeyPanelSpacePolicy.configurePanel(
+            p,
+            level: .popUpMenu,
+            collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior
+        )
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
-        p.hidesOnDeactivate = false
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
         let v = FloatingBufferView(frame: p.contentView?.bounds ?? .zero)
         v.autoresizingMask = [.width, .height]
@@ -105,8 +107,20 @@ public final class KeyKeyFloatingInputBufferController {
         let frame = NSRect(origin: origin, size: panelSize)
         panel.setFrame(frame, display: true)
         v.needsDisplay = true
-        panel.orderFrontRegardless()
+        KeyKeyPanelSpacePolicy.orderFrontOnActiveSpace(
+            panel,
+            collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior
+        )
         return frame
+    }
+
+    public func reassertOnActiveSpace(forceReattach: Bool = true) {
+        guard let panel = panel, panel.isVisible else { return }
+        KeyKeyPanelSpacePolicy.orderFrontOnActiveSpace(
+            panel,
+            collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior,
+            forceReattach: forceReattach
+        )
     }
 
     public func hide() {

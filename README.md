@@ -3,8 +3,7 @@
   <h1>KeyKey for macOS</h1>
   <p>
     <strong>經典 KeyKey 打字靈魂，為 macOS 原生重鑄。</strong><br />
-    以<strong>粵語輸入優先</strong>的全套<strong>繁體中文輸入法</strong>：內建連續整句<strong>智慧粵語</strong>，同時齊備<strong>速成／倉頡（3代與5代）</strong>、<strong>五筆畫</strong>、<strong>正統漢語拼音（香港繁體）</strong>、<strong>好打／傳統注音</strong>、一鍵匯入 <strong><code>.cin</code> 自訂碼表</strong>，以及零外部依賴、完全離線的<strong>純 Rust 引擎</strong>。<br />
-    <sub>The classic KeyKey typing soul, reborn natively for macOS. Cantonese-first, full Traditional Chinese IME suite.</sub>
+    以<strong>粵語輸入為核心</strong>，同時內建<strong>完整 12 種繁體中文輸入法套件</strong>：連續整句<strong>智慧粵語</strong>、免切換<strong>混合輸入（倉頡＋粵語＋英譯）</strong>、<strong>鬆馳耶魯</strong>、<strong>新耶魯</strong>、<strong>速成與倉頡（三代與香港五代）</strong>、<strong>五筆畫</strong>、<strong>正統漢語拼音（香港繁體）</strong>、<strong>好打與傳統注音</strong>，以及一鍵匯入 <strong><code>.cin</code> 自訂碼表</strong>，全由零外部依賴、100% 離線的<strong>純 Rust 引擎</strong>驅動。
   </p>
 
   <table>
@@ -25,7 +24,7 @@
   </p>
 
   <p>
-    <a href="https://github.com/HarryW00/KeyKeyMac/releases/latest"><img src="docs/assets/badge-release.svg" alt="最新版本 v1.1.3" height="24" /></a>
+    <a href="https://github.com/HarryW00/KeyKeyMac/releases/latest"><img src="docs/assets/badge-release.svg" alt="最新版本 v1.1.4" height="24" /></a>
     <a href="https://github.com/keithligh/KeyKeyMac"><img src="docs/assets/badge-star-zh.svg" alt="GitHub: 按 Star 支持專案" height="24" /></a>
     <a href="#下載及安裝"><img src="docs/assets/badge-platform.svg" alt="macOS 13+: Apple Silicon 與 Intel" height="24" /></a>
     <a href="#內建輸入法與常用快捷鍵"><img src="docs/assets/badge-hk.svg" alt="內建輸入法：粵、鬆、耶、速、倉、混、筆、拼、注、.cin" height="24" /></a>
@@ -36,6 +35,7 @@
   </p>
 
   <p>
+    <a href="#熱門功能一覽現已內建"><strong>熱門功能一覽</strong></a> &nbsp;·&nbsp;
     <a href="#下載及安裝"><strong>下載及安裝</strong></a> &nbsp;·&nbsp;
     <a href="#支援香港教育標準的正統漢語拼音輸入法"><strong>漢語拼音（香港教育標準）</strong></a> &nbsp;·&nbsp;
     <a href="#windowsubuntu-版本與新耶魯生態"><strong>跨平台與新耶魯</strong></a> &nbsp;·&nbsp;
@@ -56,6 +56,19 @@
 </div>
 
 <br />
+
+## 熱門功能一覽（現已內建）
+
+KeyKeyMac 以粵語輸入為核心，同時是一套完整的 **12 模式繁體中文輸入法套件**。許多用家經常詢問的進階功能，早已全面內建於 macOS、Windows 11 與 Ubuntu Linux 共用的純 Rust 核心之中，安裝即用：
+
+1. **完整 12 種繁體中文輸入法＋自訂 `.cin` 碼表：** 除了**智慧粵語**、**混合輸入**、**鬆馳耶魯**與**新耶魯**外，習慣**速成（三代及香港五代）**、**倉頡（三代及香港五代）**、**五筆畫**、**正統漢語拼音（香港繁體）**、**好打注音**、**傳統注音**以及**自訂 `.cin` 碼表**的用家均可直接原生使用，無須在粵語與傳統形碼或音碼之間取捨。
+2. **入英出中／粵（打英文單字直出粵語或繁體候選）：** 前往 `KeyKeyPreferences` 的 **偏好設定 → 一般**（或 **倉頡／速成**），勾選 **「打英文單字直出粵語／繁體翻譯候選（如 `but → 但係`、`forget → 唔記得`、`lift → 𨋢`）」** 即可啟用，全面支援**速成、倉頡、智慧粵語、漢語拼音及五筆畫**（例如 `apple → 蘋果`、`forget → 唔記得`、`but → 但係`、`lift → 𨋢`，候選窗附 `· 英譯` 標記，按 `Enter` 直出英文原文）。內建超過 2,000 筆常用詞條，並支援**匯入自訂英譯詞表**（`CustomEnglishTranslation.txt`）。
+3. **混合輸入（`BlendedMixed`，徽章 `混`）：** 免切換輸入法，同一組字框同時支援**三代＋香港五代雙碼倉頡**（含已有精確字碼後的 3 至 4 碼字首延伸候選與動態餘碼提示，如 `喿 (+木)`）、**日常粵語拼音**、**英譯中／粵候選**，以及無縫直打**網址、電郵與英數符號**（如 `www.gov.hk`、`gpt4`、`12:30`；按 `Enter` 直接送出原文）。
+4. **聯想詞與可選空白鍵循環翻頁（`v1.1.4`）：** 於 **偏好設定 → 一般**（或 **倉頡／速成**）勾選 **「啟用聯想詞」**，內建 **「廣東話口語優先（預設）」** 與 **「傳統書面語」** 雙詞庫模式及**自訂聯想詞表匯入**（`CustomAssociatedPhrases.txt`），並提供選用項目 **「按空白鍵翻頁聯想詞（多頁時翻至下一頁）」**（`AssociatedPhraseSpacePages`：多頁時按 `Space` 循環翻頁並於尾頁回到第 1 頁；單頁時仍自動關閉聯想詞並正常送出空白）。
+5. **候選字詞旁即時顯示粵拼與聲調（`v1.1.4`）：** 於 **偏好設定 → 粵語** 勾選 **「候選字詞旁顯示粵拼與聲調（如 `hoeng1 gong2`）」**（`ShowCantonesePronunciation`），全面適用於**全部 5 種智慧粵語拼音方案**（新耶魯、耶魯、劉錫祥、教院及香港粵拼，直式與橫式候選窗均完整顯示），並依語境**區分多音字讀音**（如 `行` 區分 `haang4` 與 `hong4`）及**複合詞口語變音標註**（如 `阿爸阿媽` 顯示 `aa3 baa4 aa3 maa1`）。
+6. **零衝突快捷鍵與 macOS 多桌面（Spaces）原生支援：** 所有容易與開發工具衝突的快捷鍵（單擊 `Shift` 或 `Caps Lock` 切換中英、組字時按 `Shift` 送出已輸入英文字母、`` ` `` 一點通、`Ctrl + Option + S` 繁簡切換、`Ctrl + Option + G` 重複輸出）均為**選用且預設停用**，不干擾 IDE 雙擊 `Shift` 或終端機寫作；浮動狀態列與所有候選及輔助視窗亦原生支援 macOS 多桌面（Spaces）自動跟隨。
+
+---
 
 ## 初心與理念
 
@@ -99,19 +112,19 @@ KeyKeyMac 繼續堅持以 **智慧粵語（新耶魯 `NewYale`）** 作為預設
 
 | 安裝檔案 | 說明 |
 | :--- | :--- |
-| **[`KeyKeyMac-1.1.3.pkg`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3.pkg)** | **推薦：** macOS 原生安裝程式（安裝至 `~/Library/Input Methods/KeyKey.app` 並自動註冊至 macOS 輸入來源） |
-| [`KeyKeyMac-1.1.3-Universal.dmg`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/KeyKeyMac-1.1.3-Universal.dmg) | 通用磁碟映像檔（內附 `KeyKeyMac-1.1.3.pkg`、`Uninstall KeyKeyMac.command` 解除安裝腳本與授權文件） |
-| [所有版本（`v1.1.3`）](https://github.com/HarryW00/KeyKeyMac/releases/latest) | 版本更新紀錄與 [`SHA256SUMS.txt`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.3/SHA256SUMS.txt)（SHA-256 校驗值） |
+| **[`KeyKeyMac-1.1.4.pkg`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.4/KeyKeyMac-1.1.4.pkg)** | **推薦：** macOS 原生安裝程式（安裝至 `~/Library/Input Methods/KeyKey.app` 並自動註冊至 macOS 輸入來源） |
+| [`KeyKeyMac-1.1.4-Universal.dmg`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.4/KeyKeyMac-1.1.4-Universal.dmg) | 通用磁碟映像檔（內附 `KeyKeyMac-1.1.4.pkg`、`Uninstall KeyKeyMac.command` 解除安裝腳本與授權文件） |
+| [所有版本（`v1.1.4`）](https://github.com/HarryW00/KeyKeyMac/releases/latest) | 版本更新紀錄與 [`SHA256SUMS.txt`](https://github.com/HarryW00/KeyKeyMac/releases/download/v1.1.4/SHA256SUMS.txt)（SHA-256 校驗值） |
 
 > [!IMPORTANT]
-> **目前公開發佈檔案為未簽署／未公證（ad-hoc 簽署）。** 本分支現時發佈的 `KeyKeyMac-1.1.3.pkg` 與 `KeyKeyMac-1.1.3-Universal.dmg` 沒有 Apple Developer ID 簽名，亦未經 Apple 公證，因此 macOS Gatekeeper 會顯示警告，屬預期行為。信任錨點是**官方儲存庫**加上**您獨立核對的 SHA-256**；請先完成以下校驗再安裝，詳見[發佈信任與簽署狀態](#發佈信任與簽署狀態release-trust--verification)與 [`ReleaseNotes.md`](ReleaseNotes.md)。
+> **目前公開發佈檔案為未簽署／未公證（ad-hoc 簽署）。** 本分支現時發佈的 `KeyKeyMac-1.1.4.pkg` 與 `KeyKeyMac-1.1.4-Universal.dmg` 沒有 Apple Developer ID 簽名，亦未經 Apple 公證，因此 macOS Gatekeeper 會顯示警告，屬預期行為。信任錨點是**官方儲存庫**加上**您獨立核對的 SHA-256**；請先完成以下校驗再安裝，詳見[發佈信任與簽署狀態](#發佈信任與簽署狀態release-trust--verification)與 [`ReleaseNotes.md`](ReleaseNotes.md)。
 
 ### 獨立核對 SHA-256（安裝前建議先做）
 
 ```bash
 cd ~/Downloads
 REPO="HarryW00/KeyKeyMac"
-VERSION="1.1.3"
+VERSION="1.1.4"
 curl -fsSLO "https://github.com/${REPO}/releases/download/v${VERSION}/SHA256SUMS.txt"
 shasum -a 256 -c SHA256SUMS.txt
 # 手動核對替代做法：
@@ -125,12 +138,12 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 
 ### 3 步完成 macOS 安裝
 
-1. **下載並執行 `KeyKeyMac-1.1.3.pkg`**（或開啟 `KeyKeyMac-1.1.3-Universal.dmg` 後雙擊 `KeyKeyMac-1.1.3.pkg`）。
+1. **下載並執行 `KeyKeyMac-1.1.4.pkg`**（或開啟 `KeyKeyMac-1.1.4-Universal.dmg` 後雙擊 `KeyKeyMac-1.1.4.pkg`）。
    > **macOS Gatekeeper 提示（未簽署／未公證之 ad-hoc 開源版本）：** 本版本沒有付費 Apple Developer ID 簽署與公證，若系統顯示「無法驗證開發者」或「Apple 無法檢查是否包含惡意軟體」，屬預期行為。**請先完成上方 SHA-256 校驗**，再選擇以下其中一種方式：
-   > - **按右鍵（或按住 Control 點按）** `KeyKeyMac-1.1.3.pkg` → 選擇「**打開**」，或前往「**系統設定 → 隱私權與安全性**」點按「**強制打開**」；或
+   > - **按右鍵（或按住 Control 點按）** `KeyKeyMac-1.1.4.pkg` → 選擇「**打開**」，或前往「**系統設定 → 隱私權與安全性**」點按「**強制打開**」；或
    > - **僅在核對 `SHA256SUMS.txt` 之後**，在終端機移除此下載檔的隔離屬性（不應作為預設做法）：
    >   ```bash
-   >   xattr -dr com.apple.quarantine ~/Downloads/KeyKeyMac-1.1.3*
+   >   xattr -dr com.apple.quarantine ~/Downloads/KeyKeyMac-1.1.4*
    >   ```
    > - 請**不要**全域停用 Gatekeeper 或系統安全評估；上述步驟只針對此單一已核對的安裝檔。
 2. **依安裝精靈完成安裝：** 會將 `KeyKey.app` 安裝至 `~/Library/Input Methods/KeyKey.app`（並自動清理舊版 `/Library/Input Methods/KeyKey.app`）且自動註冊 **KeyKey** 輸入來源。
@@ -200,16 +213,18 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 
 | 輸入法 | 徽章 | 特色與核心能力 |
 | :--- | :---: | :--- |
-| **智慧粵語（`SmartCantonese`）** | `粵` | 連續多音節 Viterbi 引擎，支援**新耶魯（預設）**、**耶魯**、**劉錫祥**、**教院**及**香港粵拼（永遠排最後）**；預設新耶魯內建單步口語懶音容錯、每鍵即時 `1–9, 0` 選字、漸進選詞與 10 秒反查提示。 |
+| **智慧粵語（`SmartCantonese`）** | `粵` | 連續多音節 Viterbi 引擎，支援**新耶魯（預設）**、**耶魯**、**劉錫祥**、**教院**及**香港粵拼（永遠排最後）**；預設新耶魯內建單步口語懶音容錯、每鍵即時 `1–9, 0` 選字、漸進選詞、可選候選字旁即時粵拼與聲調標註（`v1.1.4`，含多音字與口語變音）及 10 秒反查提示。 |
 | **鬆馳耶魯（`RelaxHK`）** | `鬆` | 作者 Keith Li 基於耶魯個人修訂的 `.cin` 碼表（`DataTables/Relaxhk.cin`，`11,671` 筆，原封隨附），支援寬鬆懶音拼法與常用字置頂（MRU）。 |
 | **新耶魯（`NewYale`）** | `耶` | 隨附跨習慣香港粵語單字 `.cin`（`DataTables/NewYale.cin`，源自 [`keithligh/NewYale`](https://github.com/keithligh/NewYale)，`179,651` 筆），保留高達 `4,096` 筆精確同音字候選。 |
-| **速成三代／倉頡三代** | `速`／`倉` | 經典 KeyKey 三代速成與倉頡（預設 `BIG5-HKSCS` 字集），經 NFC 去重與零 PUA 豆腐字處理，具獨立三代偏好設定。 |
+| **速成三代** | `速` | 經典 KeyKey 三代速成（預設 `BIG5-HKSCS` 字集），經 NFC 去重與零 PUA 豆腐字處理，具獨立三代偏好設定，並可開啟全域英譯候選與聯想詞。 |
+| **倉頡三代** | `倉` | 經典 KeyKey 三代倉頡（預設 `BIG5-HKSCS` 字集），保留經典首選排序與零 PUA 豆腐字處理，具獨立三代偏好設定。 |
 | **速成五代（香港）** | `速` | 正宗香港五代速成，支援動態常用字置頂、經典 `z*` 標點優先、香港標準字形與 HKSCS。 |
 | **倉頡五代（香港）** | `倉` | 香港倉頡五代，保留香港字形寫法（`裏`、`着`、`羣`、`啓`、`邨`、`滙`、`恒`、`麪`）與 `<首碼>*<尾碼>` 萬用字元。 |
-| **混合輸入（倉頡＋粵語＋英譯）（`BlendedMixed`）** | `混` | 免切換同時輸入三代＋香港五代雙碼倉頡（可選優先世代並附 `(+字根)` 餘碼提示）、粵語連續拼音（沿用智慧粵語方案）、英文直譯粵語／繁體（如 `igp`/`iogp → 應`、`tlw → 苖／銅鑼灣`、`but → 但係`、`forget → 唔記得`、`lift → 𨋢`）及網址／電郵／數字直打，候選窗清楚標註來源標籤（`倉`／`粵`／`英譯`／`EN`），按 `Enter` 直出英文原文；亦支援於「偏好設定 → 一般」將英譯候選及自訂 `CustomEnglishTranslation.txt` 啟用至所有拉丁鍵輸入法。 |
+| **混合輸入（倉頡＋粵語＋英譯）（`BlendedMixed`）** | `混` | 免切換同時輸入三代＋香港五代雙碼倉頡（可選優先世代，支援精確字碼後的 3 至 4 碼字首延伸與 `喿 (+木)` 動態餘碼提示）、粵語連續拼音（沿用智慧粵語方案）、英文直譯粵語／繁體（如 `apple → 蘋果`、`but → 但係`、`forget → 唔記得`、`lift → 𨋢`）及網址／電郵／英數直打（如 `www.gov.hk`、`gpt4`、`12:30`），候選窗標註來源標籤（`倉`、`粵`、`英譯`、`EN`），按 `Enter` 直出英文原文。 |
 | **五筆畫** | `筆` | 同時支援標準 `hspnz`、香港粵語 `wsadz` 及 macOS／六碼 `jklui`（`o` 為 `*` 萬用字元），並可於 **偏好設定 → 通用 → 五筆畫** 啟用六碼／T5 **`uiojkl`**（`l` 為 `*`）與 **G6 數字小鍵盤單手模式**（`78945 = 一丨丿丶乛`、`6 = *`、`.` 刪筆／返回、`0` 鎖定 `1–9` 選字、`+ / -` 翻頁）。 |
 | **漢語拼音（`HanyuPinyin`）** | `拼` | 支援香港教育標準的正統普通話繁體漢語拼音（全拼單字及 2–4 字標準詞語），嚴格 `ü → v`（`nv`/`lv`/`nve`/`lve`）與 `'` 隔音符號，以《通用規範漢字字典》與香港《常用字字形表》為讀音及字形基準，支援 `Tab` 切換聲調、可選 `1–5` 數字聲調練習模式、反查漢語拼音及詞庫自訂詞管理。 |
-| **好打注音／傳統注音** | `注` | 採用 2026 McBopomofo + OpenFormosa 語料，支援 5 種鍵盤排列、`BopomofoCorrection` 簡拼糾錯與可選 Big5 篩選。 |
+| **好打注音** | `注` | 採用 2026 McBopomofo + OpenFormosa 語料的連續整句注音 Viterbi 引擎，支援 5 種鍵盤排列與 `BopomofoCorrection` 簡拼糾錯。 |
+| **傳統注音** | `注` | 經典逐字注音模式，支援 5 種鍵盤排列與可選 Big5 字集篩選。 |
 | **自訂 `.cin` 碼表** | `泛` | 支援匯入 UTF-8、UTF-16 與 Big5/CP950 `.cin` 表格、HKSCS 第二平面字元（`𨋢`）及動態詞頻學習。 |
 
 ### macOS 日常快捷鍵
@@ -220,7 +235,7 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 | `Shift` *（單擊，選用）* 或 `Caps Lock` *（選用）* | 切換中文／英文模式 *（預設停用，絕不干擾 PyCharm／IntelliJ 雙擊 `Shift` 等 IDE 快捷鍵；可於「偏好設定 → 一般」啟用）* |
 | `Ctrl + \` | 循環切換已啟用的 KeyKey 輸入法模組 |
 | `1–9, 0` | 每鍵即時 10 鍵選取候選字詞 |
-| `Space` | 送出首選／反白候選字 *（預設）* 或翻頁 *（可於「偏好設定 → 粵語」自訂）* |
+| `Space` | 送出首選／反白候選字 *（預設）* 或翻頁 *（可於「偏好設定 → 粵語」自訂；另可於「偏好設定 → 一般」或「倉頡／速成」開啟聯想詞多頁空白鍵循環翻頁）* |
 | `Ctrl + 2..6` 或 `Shift + ←/→` + `Enter` | 打字途中即時儲存個人粵語詞彙 |
 | `Tab` | 粵語組字時手動斷詞分節 |
 | `Ctrl + Option + .` | 開啟 18 分類 **符號與常用文字選擇器** |
@@ -234,7 +249,7 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 
 ## 為何選擇 KeyKeyMac
 
-| 比較項目 | 2009 舊版 macOS KeyKey | KeyKeyMac（`v1.1.3`，2026） |
+| 比較項目 | 2009 舊版 macOS KeyKey | KeyKeyMac（`v1.1.4`，2026） |
 | :--- | :--- | :--- |
 | **系統架構** | 舊式 32 位元 Intel / Objective-C++ | **原生通用執行檔（Apple Silicon `arm64` + Intel `x86_64`）** `InputMethodKit` + 零套件純 Rust 核心 |
 | **詞庫記憶體** | 每鍵查詢 SQLite | **`KKLM2026`（`KeyKeyLexicon.klm`，約 `45.3 MiB`）** 零拷貝 POSIX `mmap(PROT_READ, MAP_SHARED)` 與 FNV-1a 校驗 |
@@ -276,7 +291,7 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 - **離線金鑰工具與保管：** 金鑰生成／指紋／簽署／驗證工具為 `Tools/release/keykey-update-auth.swift`（`keygen`、`fingerprint`、`sign`、`verify`，僅用 Apple CryptoKit，無網路），發佈真實性守門為 `Tools/release/verify-release-assets.sh`；私鑰永不出現在儲存庫、`dist/`、`build/`、CI 或日誌中。保管、備份、指紋固定與分階段輪換規則見 [`docs/KEY_CUSTODY.md`](docs/KEY_CUSTODY.md)。
 - **本機使用者資料權限（僅限擁有者，owner-only）：** 應用程式管理的使用者資料根目錄（預設 `~/Library/Application Support/KeyKey`）及其目錄為 `0700`、檔案為 `0600`；涵蓋偏好 `.plist`、罐頭訊息、自訂關聯／英譯文字、自訂 `.cin` 碼表、重載標記、詞庫 SQLite 資料庫與其 `-wal`／`-shm`／`-journal`／`.epoch` 附屬檔。新寫入自建立起即為 `0600`，原子替換只會收緊、絕不擴大權限並移除 setuid／setgid／sticky 特殊位元。啟動與偏好設定載入時會執行有界限（預設 20,000 個項目／2.0 秒，可用 `KEYKEY_PERMISSION_MIGRATION_MAX_ENTRIES`／`KEYKEY_PERMISSION_MIGRATION_MAX_SECONDS` 覆寫）、冪等且非破壞性的遷移（migration，`KeyKeyUserDataPermissions`）：絕不跟隨符號連結、跳過硬連結（hardlink）／非一般檔案／其他使用者擁有項目，不刪除、不截斷、不移動、不強制清除不可變旗標、不對根目錄以外路徑 chmod。殘餘（residual）限制會誠實回報而非過度宣稱：明確擴充 ACL 不會被剝除、硬連結會被略過、不可寫入（unwritable）／不可變更／root 擁有的舊項目維持不動，SQLite 附屬檔由共用 Rust 引擎建立，存在毫秒級 create→chmod 窗口（由 `0700` 父目錄與鎖內收緊緩解）。失敗只會產生非致命警告（精簡 `NSLog` 與非模態偏好設定提示），不阻擋啟動或打字。解除安裝程式預設安全保留 `~/Library/Application Support/KeyKey`，只在明確要求（`--purge-user-data`）時清除；安裝程式只修復 `~/Library`、`~/Library/Input Methods`、`~/Library/Caches` 的 `0700` 權限，絕不觸碰使用者資料根目錄。完整事實見 [`docs/SYSTEM_KNOWLEDGE.md`](docs/SYSTEM_KNOWLEDGE.md)。
 - **引擎邊界與執行緒契約：** 凍結的 61 個 `kk_*` C ABI 符號契約（[`docs/FFI_CONTRACT.md`](docs/FFI_CONTRACT.md)）定義執行緒類別、擁有權／`kk_bytes_free` 規則、每個匯出函式的 panic 收容（`catch_unwind`）與安全回退；Swift 端以 `NSRecursiveLock` 落實鎖紀律（`KeyKeyRuntime`、`KeyKeyPlistHandle`、`KeyKeyPhraseBridge`），靜態稽核 `Tools/check-ffi-contract.py` 拒絕未加鎖呼叫點。確定性 C property／mutation／concurrency harness（`Tools/tests/kk_abi_property.c`，涵蓋全部 61 個符號的有效與畸形案例）在正常、ASan 與 TSan 下執行（`./Tools/run-c-abi-tests.sh`、`./Tools/run-sanitizer-tests.sh asan|tsan`），另有 Swift 邊界 fuzz／誤用／並行測試 `MacOS/Tests/KeyKeyM2BoundaryFuzzTests.swift`。`EngineRust/` 維持唯讀下游鏡像，零新增 Rust crate。
-- **可靠且有時限的測試與真實計數：** 所有測試層級都經 `Tools/run-with-timeout.py` 包裝，逾時（timeout）預設集中於 `Tools/test-timeouts.env`（行程群組終止、exit 124／`[TIMEOUT]`）；每次執行使用獨立暫存根目錄與環境（`KEYKEY_TEST_ROOT`、`KEYKEY_UPDATE_STAGING_ROOT`、`KEYKEY_KEEP_TEST_TMP=1`），以 hermetic 隔離方式互相獨立可並行。單一夾具入口為 `bash Tools/run-fixture-tests.sh`；測試計數由原始碼推導並以 `python3 Tools/test-inventory.py --check-docs` 核對文件（真實計數：126 Rust 單元 + 12 ABI + 5 Unicode，另加 61 符號 C property harness、M2 Swift 測試套件 `KeyKeyM2*Tests` 與 Python／shell 夾具套件）；表面覆蓋與手動專用理由由 `python3 Tools/test-surface-inventory.py --repo-root .` 與 `Tools/test-surface-map.json` 檢查（`Tools/ScreenshotGen.swift` 僅手動使用，附型別檢查冒煙測試）。
+- **可靠且有時限的測試與真實計數：** 所有測試層級都經 `Tools/run-with-timeout.py` 包裝，逾時（timeout）預設集中於 `Tools/test-timeouts.env`（行程群組終止、exit 124／`[TIMEOUT]`）；每次執行使用獨立暫存根目錄與環境（`KEYKEY_TEST_ROOT`、`KEYKEY_UPDATE_STAGING_ROOT`、`KEYKEY_KEEP_TEST_TMP=1`），以 hermetic 隔離方式互相獨立可並行。單一夾具入口為 `bash Tools/run-fixture-tests.sh`；測試計數由原始碼推導並以 `python3 Tools/test-inventory.py --check-docs` 核對文件（真實計數：129 Rust 單元 + 12 ABI + 5 Unicode，另加 61 符號 C property harness、M2 Swift 測試套件 `KeyKeyM2*Tests` 與 Python／shell 夾具套件）；表面覆蓋與手動專用理由由 `python3 Tools/test-surface-inventory.py --repo-root .` 與 `Tools/test-surface-map.json` 檢查（`Tools/ScreenshotGen.swift` 僅手動使用，附型別檢查冒煙測試）。
 - **macOS 平台能力探測、安裝程式擺放與隔離屬性誠實性：** 系統整合一律經 `MacOS/Shared/KeyKeyPlatformGuards.swift` 的能力探測與具型別回退（HIToolbox 私有符號、TIS 屬性／偏好／狀態、輸入來源列表、pasteboard 快取、`IntlDataCache`、`lsregister`、選單徽章、`NSWorkspace`／`NSSound`、面板層級），缺少能力時安全降級並記錄診斷，不會強制轉型崩潰；完整回退矩陣（fallback matrix）見 [`docs/SYSTEM_KNOWLEDGE.md`](docs/SYSTEM_KNOWLEDGE.md)。安裝程式擺放（placement）一律「先驗證、後修改」（validate-before-modify）：`KeyKeyBundleValidator` 在 `KeyKeyBundleDeployer` 建立父目錄或改動目標前驗證套件（真實目錄、無符號連結、必要執行檔、`Info.plist` 身分／版本、巢狀偏好設定 App 與簽署等級）；`postinstall` 在解壓前先以白名單核對封存項目（拒絕絕對路徑、`..` 穿越、符號連結、硬連結、裝置／FIFO 等），再驗證解壓後的套件與 root 擁有的 `expected-signing-class.txt` 標記（`adhoc` 或 `developer-id`，fail closed）；採同磁碟區原子交換、回滾與清理，失敗時保留舊安裝。隔離屬性（quarantine）只在完成驗證後、針對應用程式內部的暫存路徑移除，絕不對使用者下載檔或全域路徑操作，且絕不建議全域停用 Gatekeeper。安裝程式不使用 `/usr/bin/sudo`、不執行暫存二進位檔、不終止 ExtensionKit／TextInput 代理程序；`dist/SIGNING_MODE` 維持誠實標示。
 - **更新程式行為：** 僅在使用者主動點按時於 `KeyKeyPreferences.app` 內透過 HTTPS 查詢（啟動與背景零聯網）；專案簽署模式下先驗證 `KeyKeyMac-UpdateAuth.json` 聲明（固定金鑰指紋與所有綁定），再核對 `SHA256SUMS.txt`、預期的 owner/repo/tag 下載路徑、安裝檔摘要一致，才建立 `0700` 暫存目錄與 `0600` 安裝檔；未固定金鑰模式則在連網前直接拒絕。核對通過後先顯示已驗證的檔名、SHA-256（及專案簽署模式的金鑰指紋），必須由您明確點按 **「開啟安裝程式」（Open Installer）** 才會開啟安裝檔（**絕不自動開啟**）；任何失敗都會以本地化訊息說明並提供重試、開啟發佈頁面手動核對或從原始碼編譯的指引。
 - **建置時決定的發佈通道：** 更新通道於建置時由 `Tools/release-channel.conf` 決定，沒有執行期切換選項。本分支（fork）建置指向 `HarryW00/KeyKeyMac`；上游儲存庫 `keithligh/KeyKeyMac` 的建置則指向 `keithligh/KeyKeyMac`（上游匯出時會重設此設定）。實際生效通道會顯示於應用程式「關於」、更新介面與發佈說明文件。
@@ -284,7 +299,7 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 - **Apple Developer ID 簽署／公證啟用路徑（憑證目前不可用）：** 本里程碑**沒有** Apple Developer Program 會員資格、Developer ID Application／Installer 憑證或公證憑證，因此**無法**產出真正已簽署並公證的公開產物；公開建置維持誠實的未簽署／ad-hoc 模式。當憑證可用時，本機建置需同時設定 `APPLE_DEV_ID_APP`、`APPLE_DEV_ID_INSTALLER`、`APPLE_NOTARY_PROFILE`（可選 `APPLE_NOTARY_KEYCHAIN`）；三者必須完整一致，部分設定或缺漏會在建置前直接失敗，任何簽署／公證／裝訂／驗證失敗都會中止，**絕不靜默降級**為 ad-hoc。簽署模式下 `.pkg` 與 `.dmg` **兩者**都必須通過 Developer ID 簽名、公證狀態為 `Accepted`、`stapler validate` 裝訂驗證與 Gatekeeper `spctl` 評估後才可上載。
 - **Fork CI 憑證與發佈設定：** 憑證匯入與 fork 發佈通道接線由 fork 專屬的發佈工作流程負責，使用以下 GitHub Actions Secrets：`APPLE_DEV_ID_APP_CERT_P12_BASE64`、`APPLE_DEV_ID_APP_CERT_PASSWORD`、`APPLE_DEV_ID_INSTALLER_CERT_P12_BASE64`、`APPLE_DEV_ID_INSTALLER_CERT_PASSWORD`、`APPLE_NOTARY_APPLE_ID`、`APPLE_NOTARY_TEAM_ID`、`APPLE_NOTARY_PASSWORD`；fork 亦設定 Repo Variable `KEYKEY_EXTERNAL_RELEASE_WORKFLOW=true`，令通用未簽署工作流程略過重複的 tag 發佈，由 fork 工作流程主導發佈。上游 PR 只包含與儲存庫無關的輔助程式與驗證邏輯，沒有憑證時自動略過（no-op），不會帶入任何 fork 憑證名稱或通道設定。
 - **供應鏈與建置出處政策：** 所有第三方 GitHub Actions 以完整 40-hex commit SHA 搭配版本註解固定於 `Tools/ci-actions.conf`；Rust 穩定版 `1.98.1`、淨化器 nightly `nightly-2026-12-30` 與目標平台固定於 `Tools/ci-toolchains.env`；每個工作流程宣告最小權限（least privilege）與 `persist-credentials: false`，fork 簽署憑證僅於 fork 專屬工作流程的專用暫時鑰匙圈步驟注入並以 `if: always()` 清理。公開儲存庫的建置出處證明由 `actions/attest-build-provenance` 產生且 fail closed（驗證指令 `gh attestation verify` 見文件）；私有或未支援儲存庫只發出誠實通知、不宣稱任何 provenance。fork 專屬與上游可合併檔案的邊界由 `python3 Tools/audit-privacy-license.py --repo-root . --upstream-mode` 強制執行；完整政策見 [`docs/SUPPLY_CHAIN.md`](docs/SUPPLY_CHAIN.md)。
-- **維護者發佈程序與剩餘外部前置條件：** 完整維護者專用程序見 [`docs/RELEASE_PROCEDURE.md`](docs/RELEASE_PROCEDURE.md)，M2 發佈材料草稿見 [`docs/RELEASE_MATERIALS_M2.md`](docs/RELEASE_MATERIALS_M2.md)（僅為維護者草稿，不是發佈公告，無新版本標題），草稿 PR 範本見 [`docs/PR_M2_DRAFT.md`](docs/PR_M2_DRAFT.md)。**尚未完成的外部前置條件與排除項目：**（1）Apple Developer Program 會員資格、Developer ID 憑證與公證憑證目前不可用，真實已簽署／公證的公開產物仍受阻，未簽署路徑可執行且誠實；（2）離線專案更新簽署金鑰的保管與輪換預設尚未推行（預設 `unsigned-unkeyed`，應用程式內更新拒絕未驗證更新，請手動核對 SHA-256 或由原始碼建置）；（3）對 `keithligh/KeyKeyMac` 的上游（upstream）PR 與 `keithligh/KeyKeyWin` 共用核心工作已明確排除／延後；（4）版本升級、標籤建立與發佈均為維護者在審查與合併後才執行的步驟。本里程碑僅以 `feature/keykeymac-m2-hardening` 對 `main` 的一份 draft PR 交付，**尚未合併、未建立標籤、未發佈任何新版本、亦未升級版本（canonical `1.1.3`）**。
+- **維護者發佈程序與剩餘外部前置條件：** 完整維護者專用程序見 [`docs/RELEASE_PROCEDURE.md`](docs/RELEASE_PROCEDURE.md)，M2 發佈材料草稿見 [`docs/RELEASE_MATERIALS_M2.md`](docs/RELEASE_MATERIALS_M2.md)（僅為維護者草稿，不是發佈公告，無新版本標題），草稿 PR 範本見 [`docs/PR_M2_DRAFT.md`](docs/PR_M2_DRAFT.md)。**尚未完成的外部前置條件與排除項目：**（1）Apple Developer Program 會員資格、Developer ID 憑證與公證憑證目前不可用，真實已簽署／公證的公開產物仍受阻，未簽署路徑可執行且誠實；（2）離線專案更新簽署金鑰的保管與輪換預設尚未推行（預設 `unsigned-unkeyed`，應用程式內更新拒絕未驗證更新，請手動核對 SHA-256 或由原始碼建置）；（3）對 `keithligh/KeyKeyMac` 的上游（upstream）PR 與 `keithligh/KeyKeyWin` 共用核心工作已明確排除／延後；（4）版本升級、標籤建立與發佈均為維護者在審查與合併後才執行的步驟。M2 強化起初以 `feature/keykeymac-m2-hardening` 對 `main` 的一份 draft PR 交付（當時尚未合併、未升級版本 canonical `1.1.3`），其後已透過 PR #2 合併入 `main`，並隨本次上游 `v1.1.4` 同步保留；目前 canonical 版本為 `1.1.4`，**仍未建立標籤、未發佈任何新版本**。
 - 完整授權與語料出處見 [`LICENSE.txt`](LICENSE.txt)（MIT）與 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；發佈信任提示同時見於 [`ReleaseNotes.md`](ReleaseNotes.md) 與安裝程式畫面（Welcome／Conclusion）。
 
 ---
@@ -297,7 +312,7 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 # 0. 安裝 Apple Silicon 與 Intel Rust 目標
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
-# 1. 完整通用編譯 + Rust 測試 (126 單元 + 12 ABI + 5 Unicode) + C ABI 冒煙測試 + C ABI property harness + 新 M2 Swift 測試套件（KeyKeyM2*Tests）+ 私隱／授權來源稽核 + KeyKeyMacTests + .pkg/.dmg 打包
+# 1. 完整通用編譯 + Rust 測試 (129 單元 + 12 ABI + 5 Unicode) + C ABI 冒煙測試 + C ABI property harness + 新 M2 Swift 測試套件（KeyKeyM2*Tests）+ 私隱／授權來源稽核 + KeyKeyMacTests + .pkg/.dmg 打包
 #    預設未簽署模式：產出 ad-hoc 檔案，dist/SIGNING_MODE 記錄為 unsigned-unnotarized
 ./Tools/build-macos.sh --package
 
@@ -360,8 +375,7 @@ python3 Tools/test-surface-inventory.py --repo-root .
 
 ## 作者
 
-KeyKeyMac 由 **Keith Li** 創作，歡迎於 [LinkedIn](https://www.linkedin.com/in/keithlihk/) 或 [keithli.com](https://keithli.com) 追蹤我。  
-<sub>KeyKeyMac created by Keith Li, follow me on <a href="https://www.linkedin.com/in/keithlihk/">LinkedIn</a> or <a href="https://keithli.com">keithli.com</a>.</sub>
+KeyKeyMac 由 **Keith Li** 創作，歡迎於 [LinkedIn](https://www.linkedin.com/in/keithlihk/) 或 [keithli.com](https://keithli.com) 追蹤我。
 
 KeyKeyMac 以 MIT 開源授權釋出，衷心期望它能陪伴用家與開發者走過未來二十年甚至更長的日子。誠摯歡迎各位研究、改編或 Fork 本專案；若您以此建立衍生作品，除了依 MIT 條款保留 [`LICENSE.txt`](LICENSE.txt) 外，如能一併保留上述原作者署名，將非常感激。
 

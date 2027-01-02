@@ -77,7 +77,14 @@
 - **Rule:** Expose all `IMKInputController` `@objc` menu actions as `(_ sender: Any?)`, unpack `(menuItem, client)` from both `NSDictionary` and `NSMenuItem`, assign positive integer `tag`s (`1000+`/`2000+`) alongside `representedObject`, use `ensureSession()`, and test `representedObject == nil` + `tag` in `KeyKeyMacTests` S13r.
 - **Reader:** `MacOS/IME/KeyKeyInputController.swift` & `MacOS/Tests/KeyKeyMacTests.swift`.
 
-## 12. macOS Platform Capability Probes & Fallback Matrix
+## 12. Never Pair `.stationary` with `.canJoinAllSpaces` on macOS IME `NSPanel`s — Separate Persistent vs Transient Space Policy and Observe `activeSpaceDidChangeNotification`
+
+- **Hidden Truth:** On macOS 15–27 (`KeyKeyMac#12`, macOS `26.7.5`), pairing `.stationary` (intended for desktop-pinned wallpaper widgets) with `.canJoinAllSpaces` on IME `NSPanel`s across `orderOut(nil)` / `orderFrontRegardless()` transitions can desync WindowServer Space membership (`kCGWindowIsOnscreen == false` on the new Space even when AppKit reports `isVisible == true`), stranding both the Floating Status Bar and Candidate Panel on Desktop 1. Additionally, AppKit forbids setting both `.canJoinAllSpaces` and `.moveToActiveSpace` simultaneously, `FloatingBarPanel` permanently latching `hasPositioned` strands it on Display 1 across multi-display Spaces, and preserving `hasValidCaretRect` across `deactivateServer(_:)` leaks Desktop 1 coordinates to Desktop 2.
+- **Consequence if Violated:** Switching macOS Desktops/Spaces leaves the Floating Status Bar stuck on the original Desktop and hides the Candidate Panel on the new Desktop so users cannot select candidates.
+- **Rule:** Route all 6 IME panels through `KeyKeyPanelSpacePolicy` (`ToolTipAndToastPanel.swift`): use `[.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]` for persistent `FloatingBarPanel`, `[.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle, .transient]` for all 5 transient/on-demand popups (`CandidatePanel`, `FloatingInputBufferPanel`, `ToolTipAndToastPanel`, `SymbolPanel`, `PunctuationKeyboardPanel`), never set `.stationary` or both Space flags together, observe `NSWorkspace.activeSpaceDidChangeNotification` + `didChangeScreenParametersNotification` in `AppDelegate.swift` to re-attach visible panels onto the active Space (`orderOut(nil)` -> `orderFrontRegardless()`), keep `isFloatingPanel = true` before `level` on all 6 panels, and reset `hasValidCaretRect` / `lastCaretRect` in `KeyKeyInputController.deactivateServer(_:)`.
+- **Reader:** `MacOS/Tests/KeyKeyMacTests.swift` (Section 12 & `S13v` 6-panel Space-policy assertions), `MacOS/IME/ToolTipAndToastPanel.swift` (`KeyKeyPanelSpacePolicy`), `MacOS/IME/AppDelegate.swift`, and `MacOS/IME/KeyKeyInputController.swift`.
+
+## 13. macOS Platform Capability Probes & Fallback Matrix
 
 - **Hidden Truth:** Each macOS integration KeyKeyMac depends on can be missing,
   malformed, or change behavior on a future OS release (private HIToolbox
@@ -93,7 +100,7 @@
   networking) and keep every probe injectable for tests in
   `MacOS/Tests/KeyKeyM2PlatformGuardTests.swift`. Probe capabilities rather than
   cutting support by a hard OS version number; prefer graceful degradation with
-  diagnostics over crashing. Preserve the existing safety rules in Sections 1–11
+  diagnostics over crashing. Preserve the existing safety rules in Sections 1–12
   (no `ComponentInputModeDict`, no killing ExtensionKit/TextInput agents,
   user-domain atomic install, panel ordering, no staging-binary execution, no
   `/usr/bin/sudo`).
@@ -114,7 +121,7 @@
 | Panel `.statusBar` level ordering (`isFloatingPanel` before `level = .statusBar`) | `FloatingBarPanel.swift` + `KeyKeyPanelLevelSupport` / `KeyKeyPanelLevelCapabilities` (fallback contract for Section 4 ordering) | Preserves Section 4 ordering; if `.statusBar` or `isFloatingPanel` capability is unavailable, falls back to `.floating` with diagnostic and marks `usedFallback`; tests cover `panelLevel` | Panel level fallback diagnostic; level remains visible/usable | AppKit window-level semantics could change; regression tests guard the ordering contract |
 | Installer/deployer tools `dscl -plist` + `plutil`, `/usr/bin/perl` privilege drop, `SYS_renameatx_np` (`RENAME_SWAP`), `ditto`, `xattr`, `tar`, `chflags`, `codesign`/`pkgutil`/`spctl` | `KeyKeyBundleValidator`/`KeyKeyBundleDeployer`, `Packaging/macOS/scripts/postinstall` (archive/bundle/marker validators), `Tools/build-macos.sh` | Missing required tool (`plutil`, `ditto`, `codesign`, `tar`) produces a clear non-destructive error in strict production paths; existing EXDEV/ENOTSUP/EINVAL/EPERM/EACCES fallback with same-volume `ditto` + backup-swap rollback preserved; never executes staging binaries, never uses `/usr/bin/sudo`, never kills ExtensionKit/TextInput agents | Explicit `[KeyKeyMac postinstall] ERROR: ...` / deployer error with typed reason; previous install left untouched on failure | System tool paths/locales/output formats could change on future macOS; validators parse strictly and fail closed in strict mode |
 
-### 12.1 Manual compatibility checklist for an unknown future macOS
+### 13.1 Manual compatibility checklist for an unknown future macOS
 
 A future macOS release cannot be certified in advance. When testing on a new OS
 version or seed, use a spare user account or VM and record the OS build:
@@ -130,7 +137,7 @@ version or seed, use a spare user account or VM and record the OS build:
    statuses, pasteboard rebuild, cache flush, `lsregister`, menu badge,
    `NSWorkspace` open, beep, panel level).
 3. Open Preferences, change and save settings, verify owner-only permissions on
-   the user data tree and phrase SQLite sidecars (Section 14), and verify the
+   the user data tree and phrase SQLite sidecars (Section 15), and verify the
    non-modal residual warning appears only when migration reports issues.
 4. Exercise **Check for Updates** and confirm behavior matches the actual
    `updateAuthenticityMode` (default `unsigned-unkeyed` refuses unverified
@@ -141,7 +148,7 @@ version or seed, use a spare user account or VM and record the OS build:
 6. Do not claim an untested or partially degraded OS is certified; document the
    OS build, observed fallbacks, and any manual workaround.
 
-## 13. Installer Placement Validation & Quarantine Guarantees
+## 14. Installer Placement Validation & Quarantine Guarantees
 
 - **Hidden Truth:** A packaged installer, an updater download, and a local
   `--install-user` deployment all cross a trust boundary where malformed, partial,
@@ -156,7 +163,7 @@ version or seed, use a spare user account or VM and record the OS build:
   staging — and preserve no-`/usr/bin/sudo`, no staging-binary execution, and
   no-kill of ExtensionKit/TextInput agents (Sections 2, 5, 7).
 
-### 13.1 Bundle validation and atomic deployment
+### 14.1 Bundle validation and atomic deployment
 
 - `KeyKeyBundleValidator.validateStagedBundle` (Shared,
   `MacOS/Shared/KeyKeyBundleValidation.swift`) validates before deployment:
@@ -194,7 +201,7 @@ version or seed, use a spare user account or VM and record the OS build:
 - `preinstall` stops running KeyKey/KeyKeyPreferences processes only; it does not
   touch user data and never kills ExtensionKit or TextInput agents.
 
-### 13.2 Installer archive preflight, marker, and scoped quarantine
+### 14.2 Installer archive preflight, marker, and scoped quarantine
 
 - `postinstall` validates the root-staged archive
   `/Library/Application Support/KeyKeyMac/KeyKey.app.tgz` before extraction:
@@ -229,7 +236,7 @@ version or seed, use a spare user account or VM and record the OS build:
   use right-click **Open** or **System Settings → Privacy & Security → Open
   Anyway**, or build from source.
 
-### 13.3 Updater staging and honest signing-mode separation
+### 14.3 Updater staging and honest signing-mode separation
 
 - Updater placement validates before creating the staging directory/file: in
   `project-signed` mode it downloads and verifies the `KeyKeyMac-UpdateAuth.json`
@@ -254,7 +261,7 @@ version or seed, use a spare user account or VM and record the OS build:
   for unsigned builds) is separate from the project update-authenticity mode
   (`unsigned-unkeyed` vs `project-signed`); neither implies the other.
 
-## 14. Owner-Only Local Data Permissions & Safe Migration
+## 15. Owner-Only Local Data Permissions & Safe Migration
 
 - **Hidden Truth:** Other local accounts can read process-umask-created files
   (`0644`) under `~/Library/Application Support/KeyKey`, and SQLite creates
@@ -268,7 +275,7 @@ version or seed, use a spare user account or VM and record the OS build:
   idempotent, non-destructive, and reports residual ACL/hardlink/unwritable/
   incomplete conditions honestly without blocking app startup or typing.
 
-### 14.1 Contract and creation/replacement guarantees
+### 15.1 Contract and creation/replacement guarantees
 
 - **Scope:** the app-owned user data root (default
   `~/Library/Application Support/KeyKey`, plus explicit override directories via
@@ -289,7 +296,7 @@ version or seed, use a spare user account or VM and record the OS build:
   are tightened, never widened, and setuid/setgid/sticky bits are stripped. Temp
   files are cleaned up on failure.
 
-### 14.2 Bounded non-destructive migration
+### 15.2 Bounded non-destructive migration
 
 - `KeyKeyUserDataPermissions.migrateUserDataTree` runs on IME startup after CLI
   modes have returned (`MacOS/IME/main.swift`) and on Preferences load
@@ -318,7 +325,7 @@ version or seed, use a spare user account or VM and record the OS build:
   plus a localized non-modal Preferences warning when `hasIssues`; data is never
   deleted and the app remains usable.
 
-### 14.3 SQLite sidecars and honest residuals
+### 15.3 SQLite sidecars and honest residuals
 
 - The shared Rust engine (`EngineRust/src/user_db.rs`, read-only downstream
   mirror) creates the phrase DB and sidecars with process umask. The macOS layer
@@ -359,7 +366,7 @@ version or seed, use a spare user account or VM and record the OS build:
   installer `0700` repair, no user-data-root mutation, and uninstaller preserve/
   purge behavior.
 
-## 15. M2 Contract & Documentation Index and Enforcement
+## 16. M2 Contract & Documentation Index and Enforcement
 
 - `docs/FFI_CONTRACT.md` — normative frozen C ABI contract: 61 exported `kk_*`
   symbols across five families, per-symbol threading classes (independent,

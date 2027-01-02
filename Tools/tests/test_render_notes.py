@@ -545,7 +545,7 @@ class RenderReleaseNotesTests(unittest.TestCase):
         actual_notes = REPO_ROOT / "ReleaseNotes.md"
         if not actual_notes.is_file():
             self.skipTest("ReleaseNotes.md not present")
-        version = "1.1.3"
+        version = "1.1.4"
         output = self.dir / "curated-rendered.md"
         result = run_renderer(
             [

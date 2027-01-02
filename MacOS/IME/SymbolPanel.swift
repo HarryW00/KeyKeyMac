@@ -13,6 +13,9 @@ public final class KeyKeySymbolPanelController: NSObject {
 
     public var isVisible: Bool { panel?.isVisible == true }
     internal var hostPanel: NSPanel? { panel }
+    public var panelCollectionBehavior: NSWindow.CollectionBehavior { panel?.collectionBehavior ?? [] }
+    public var panelLevel: NSWindow.Level { panel?.level ?? .normal }
+    public var panelHidesOnDeactivate: Bool { panel?.hidesOnDeactivate ?? true }
     public var onSelectSymbolText: ((String) -> Void)?
     public var onPersistPage: ((Int) -> Void)?
 
@@ -28,9 +31,11 @@ public final class KeyKeySymbolPanelController: NSObject {
             backing: .buffered,
             defer: false
         )
-        p.level = .floating
-        p.hidesOnDeactivate = false
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        KeyKeyPanelSpacePolicy.configurePanel(
+            p,
+            level: .popUpMenu,
+            collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior
+        )
         p.title = "KeyKey Symbols"
 
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 380, height: 270))
@@ -96,8 +101,20 @@ public final class KeyKeySymbolPanelController: NSObject {
         if let p = panel {
             let origin = KeyKeyPanelPositioning.anchorBelowOrAbove(panelSize: p.frame.size, caretRect: caretRect, verticalGap: 10)
             p.setFrameOrigin(origin)
-            p.orderFrontRegardless()
+            KeyKeyPanelSpacePolicy.orderFrontOnActiveSpace(
+                p,
+                collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior
+            )
         }
+    }
+
+    public func reassertOnActiveSpace(forceReattach: Bool = true) {
+        guard let p = panel, p.isVisible else { return }
+        KeyKeyPanelSpacePolicy.orderFrontOnActiveSpace(
+            p,
+            collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior,
+            forceReattach: forceReattach
+        )
     }
 
     public func hide() {

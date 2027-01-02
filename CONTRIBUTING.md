@@ -55,7 +55,7 @@ KeyKey 橫跨三個倉庫，共用引擎、詞庫與字碼表的唯一上游真�
 需求：macOS 13 以上、Xcode Command Line Tools 與 Rust（`aarch64-apple-darwin` 與 `x86_64-apple-darwin`）。
 
 ```bash
-# 共用 Rust 引擎單元測試（126 項 Rust 單元測試，另有 12 ABI + 5 Unicode 邊界整合測試）
+# 共用 Rust 引擎單元測試（129 項 Rust 單元測試，另有 12 ABI + 5 Unicode 邊界整合測試）
 cargo test --manifest-path EngineRust/Cargo.toml --lib
 
 # macOS 完整通用編譯、離線防火牆稽核、KeyKeyMacTests 與新 M2 Swift 測試套件（KeyKeyM2*Tests）、C ABI property harness 與打包
@@ -81,7 +81,7 @@ python3 Tools/test-inventory.py --check-docs
 python3 Tools/test-surface-inventory.py --repo-root .
 ```
 
-- **測試計數與真實性：** 目前 `python3 Tools/test-inventory.py --check-docs` 的真實計數為 126 項 Rust 單元測試、12 ABI 與 5 Unicode 邊界整合測試，另加 61 符號 C property harness（`Tools/tests/kk_abi_property.c`）、M2 Swift 測試套件（`KeyKeyM2*Tests`）與 Python／shell 夾具套件；請勿在文件中寫入過時或未經驗證的計數。所有測試層級由 `Tools/run-with-timeout.py` 與 `Tools/test-timeouts.env` 施加時限，並以獨立暫存根隔離。
+- **測試計數與真實性：** 目前 `python3 Tools/test-inventory.py --check-docs` 的真實計數為 129 項 Rust 單元測試、12 ABI 與 5 Unicode 邊界整合測試，另加 61 符號 C property harness（`Tools/tests/kk_abi_property.c`）、M2 Swift 測試套件（`KeyKeyM2*Tests`）與 Python／shell 夾具套件；請勿在文件中寫入過時或未經驗證的計數。所有測試層級由 `Tools/run-with-timeout.py` 與 `Tools/test-timeouts.env` 施加時限，並以獨立暫存根隔離。
 - **固定約束：** 保持 `KeyKey.app` 嚴格離線（零網路函式庫符號、零遙測；僅 `KeyKeyPreferences.app` 內使用者主動點按的更新程式可連網）；`EngineRust/` 零外部 Cargo crate、不新增第三方依賴（工具與測試僅用 Python 標準庫）；`EngineRust/`、`DataTables/` 與 `Tools/BuildDatabase.py` 為唯讀下游鏡像；`DataTables/Relaxhk.cin` 為受保護檔案；維持 `SmartCantonese`（`NewYale`）為預設輸入法且 `Jyutping` 排於最後；維持 MIT 授權，勿提交密鑰、憑證或 Apple 簽署憑證。
 - **程序與安全文件：**
   - 維護者專用發佈程序（版本升級、標籤、發佈、金鑰與憑證前置條件）：[`docs/RELEASE_PROCEDURE.md`](docs/RELEASE_PROCEDURE.md)

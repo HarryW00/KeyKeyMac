@@ -136,7 +136,7 @@ class GenerateReleaseConfigTests(unittest.TestCase):
         self.assertTrue(expected_repo)
 
         output = self.dir / "out.swift"
-        result = run_generator(repo_config, "1.1.3", output)
+        result = run_generator(repo_config, "1.1.4", output)
         self.assertEqual(result.returncode, 0, result.stderr)
         swift = output.read_text(encoding="utf-8")
         self.assertIn('public static let updateAuthenticityMode = "unsigned-unkeyed"', swift)
@@ -154,7 +154,7 @@ class GenerateReleaseConfigTests(unittest.TestCase):
             f'public static let updateChannelSlug = "{expected_owner}/{expected_repo}"',
             swift,
         )
-        self.assertIn('public static let appVersion = "1.1.3"', swift)
+        self.assertIn('public static let appVersion = "1.1.4"', swift)
         self.assertIn("unsigned-unkeyed", result.stdout)
 
     def test_one_public_key_generates_project_signed_mode(self):
@@ -602,7 +602,7 @@ class ReleaseBoundaryAndHygieneTests(unittest.TestCase):
     """Version-boundary, draft-material, gitignore, and git-hygiene checks."""
 
     REPO_ROOT = TOOLS_DIR.parent
-    CANONICAL_VERSION = "1.1.3"
+    CANONICAL_VERSION = "1.1.4"
 
     def run_repo_checker(self):
         return subprocess.run(
@@ -612,7 +612,7 @@ class ReleaseBoundaryAndHygieneTests(unittest.TestCase):
             timeout=60,
         )
 
-    def test_repository_canonical_version_remains_1_1_3_and_is_consistent(self):
+    def test_repository_canonical_version_remains_1_1_4_and_is_consistent(self):
         cargo = (self.REPO_ROOT / "EngineRust" / "Cargo.toml").read_text(encoding="utf-8")
         match = re.search(r'^version = "([^"]+)"', cargo, re.MULTILINE)
         self.assertIsNotNone(match)
@@ -659,7 +659,7 @@ class ReleaseBoundaryAndHygieneTests(unittest.TestCase):
             "draft pull request",
             "not merged",
             "feature/keykeymac-m2-hardening",
-            "canonical version remains `1.1.3`",
+            "canonical version remains `1.1.4`",
             "Apple Developer Program",
             "not available",
             "unsigned-unkeyed",

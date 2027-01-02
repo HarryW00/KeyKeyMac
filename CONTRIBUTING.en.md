@@ -55,7 +55,7 @@ Every community report, idea, prototype, and Pull Request is a valued contributi
 Prerequisites: macOS 13+, Xcode Command Line Tools, and Rust (`aarch64-apple-darwin` and `x86_64-apple-darwin`).
 
 ```bash
-# Shared Rust engine unit tests (126 unit tests, plus 12 ABI + 5 Unicode boundary integration tests)
+# Shared Rust engine unit tests (129 unit tests, plus 12 ABI + 5 Unicode boundary integration tests)
 cargo test --manifest-path EngineRust/Cargo.toml --lib
 
 # Full Universal macOS build, offline firewall audit, KeyKeyMacTests + new M2 Swift suites (KeyKeyM2*Tests), C ABI property harness, and packaging
@@ -81,7 +81,7 @@ python3 Tools/test-inventory.py --check-docs
 python3 Tools/test-surface-inventory.py --repo-root .
 ```
 
-- **Test counts and truthfulness:** Current `python3 Tools/test-inventory.py --check-docs` counts are 126 Rust unit tests, 12 ABI and 5 Unicode boundary integration tests, plus the 61-symbol C property harness (`Tools/tests/kk_abi_property.c`), M2 Swift suites (`KeyKeyM2*Tests`), and Python/shell fixture suites; do not document stale or unverified counts. Every test tier is bounded by `Tools/run-with-timeout.py` with `Tools/test-timeouts.env` and isolated temp roots.
+- **Test counts and truthfulness:** Current `python3 Tools/test-inventory.py --check-docs` counts are 129 Rust unit tests, 12 ABI and 5 Unicode boundary integration tests, plus the 61-symbol C property harness (`Tools/tests/kk_abi_property.c`), M2 Swift suites (`KeyKeyM2*Tests`), and Python/shell fixture suites; do not document stale or unverified counts. Every test tier is bounded by `Tools/run-with-timeout.py` with `Tools/test-timeouts.env` and isolated temp roots.
 - **Fixed constraints:** Keep `KeyKey.app` strictly offline (zero networking symbols, zero telemetry; only the user-initiated updater inside `KeyKeyPreferences.app` may use the network); keep `EngineRust/` free of external Cargo crates and add no third-party dependencies (Python stdlib only for tools/tests); `EngineRust/`, `DataTables/`, and `Tools/BuildDatabase.py` are read-only downstream mirrors; `DataTables/Relaxhk.cin` is protected; keep `SmartCantonese` (`NewYale`) as the default input method with `Jyutping` last; keep the MIT license and never commit secrets, private keys, credentials, or Apple signing material.
 - **Procedure and security documents:**
   - Maintainer-only release procedure (version bump, tags, publishing, key/credential prerequisites): [`docs/RELEASE_PROCEDURE.md`](docs/RELEASE_PROCEDURE.md)
