@@ -26,11 +26,14 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchains (arm64 & x86_64 Darwin)
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
+          toolchain: 1.98.1
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Build Universal KeyKeyMac, run Rust & Golden tests, and package .pkg/.dmg (unsigned fallback)
@@ -70,15 +73,10 @@ jobs:
             --stage-dir build/stage --dist-dir dist
 
       - name: Run Python/shell fixture test suites and sync guard verifier
-        run: |
-          for t in test_config_version test_audit_privacy_license test_render_notes test_release_docs test_ci_workflows test_sync_guards; do
-            python3 "Tools/tests/$t.py"
-          done
-          bash Tools/tests/test_release_pipeline.sh
-          python3 Tools/verify-sync-guards.py --repo-root .
+        run: bash Tools/run-fixture-tests.sh
 
       - name: Upload macOS release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: KeyKeyMac-macOS-Universal
           path: |
@@ -94,7 +92,9 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Run blocking ASan gate with pinned nightly
         run: |
@@ -104,10 +104,13 @@ jobs:
   privacy-license-audit:
     name: Privacy, license and upstream split audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Audit privacy and licenses (source)
         run: python3 Tools/audit-privacy-license.py --repo-root . --source-only
@@ -115,33 +118,95 @@ jobs:
       - name: Audit fork/upstream token split
         run: python3 Tools/audit-privacy-license.py --repo-root . --upstream-mode
 
-  publish-release:
+  attest-provenance:
     if: startsWith(github.ref, 'refs/tags/v') && vars.KEYKEY_EXTERNAL_RELEASE_WORKFLOW != 'true'
     needs: [ build-and-test, asan-c-abi, privacy-license-audit ]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: KeyKeyMac-macOS-Universal
+          path: dist
+
+      - name: Check artifact attestation capability
+        id: capability
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 Tools/ci-attestation-support.py \
+            --repository "$GITHUB_REPOSITORY" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Stage final release artifacts for attestation
+        run: |
+          set -euo pipefail
+          mkdir -p dist/attest-subjects
+          cp dist/KeyKeyMac-*.pkg dist/KeyKeyMac-*-Universal.dmg dist/SHA256SUMS.txt dist/attest-subjects/
+          if [ -f dist/KeyKeyMac-UpdateAuth.json ]; then
+            cp dist/KeyKeyMac-UpdateAuth.json dist/attest-subjects/
+          fi
+
+      - name: Attest build provenance for final release artifacts
+        if: steps.capability.outputs.supported == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/attest-subjects/*
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v') && vars.KEYKEY_EXTERNAL_RELEASE_WORKFLOW != 'true'
+    needs: [ build-and-test, asan-c-abi, privacy-license-audit, attest-provenance ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Download release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: KeyKeyMac-macOS-Universal
           path: dist
+
+      - name: Verify release assets and update authenticity gate
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          set +x
+          VERSION="${TAG#v}"
+          bash Tools/release/verify-release-assets.sh \
+            --release-channel Tools/release-channel.conf \
+            --dist-dir dist \
+            --version "$VERSION" \
+            --tag "$TAG"
 
       - name: Render curated release notes and publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
           ALLOW_SIGNING_MODE_CHANGE: ${{ inputs.allow_signing_mode_change || 'false' }}
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
           MODE="$(tr -d '[:space:]' < dist/SIGNING_MODE)"
           case "$MODE" in
@@ -160,6 +225,7 @@ jobs:
             --version "$VERSION"
             --tag "$TAG"
             --signing-mode "$MODE"
+            --update-auth-mode unsigned
             --owner "${GITHUB_REPOSITORY_OWNER}"
             --repo "${GITHUB_REPOSITORY#*/}"
             --output release-notes.md
@@ -172,6 +238,11 @@ jobs:
           if [[ ! -s release-notes.md ]]; then
             echo "[ERROR] Rendered release notes are empty" >&2
             exit 1
+          fi
+
+          ASSETS=(dist/KeyKeyMac-*.pkg dist/KeyKeyMac-*-Universal.dmg dist/SHA256SUMS.txt)
+          if [ -f dist/KeyKeyMac-UpdateAuth.json ]; then
+            ASSETS+=(dist/KeyKeyMac-UpdateAuth.json)
           fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -187,16 +258,12 @@ jobs:
               exit 1
             fi
             gh release upload "$TAG" \
-              dist/KeyKeyMac-*.pkg \
-              dist/KeyKeyMac-*-Universal.dmg \
-              dist/SHA256SUMS.txt \
+              "${ASSETS[@]}" \
               --clobber
             gh release edit "$TAG" --notes-file release-notes.md
           else
             gh release create "$TAG" \
-              dist/KeyKeyMac-*.pkg \
-              dist/KeyKeyMac-*-Universal.dmg \
-              dist/SHA256SUMS.txt \
+              "${ASSETS[@]}" \
               --title "KeyKey for macOS ${TAG}" \
               --notes-file release-notes.md \
               --verify-tag

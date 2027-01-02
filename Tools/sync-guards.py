@@ -22,6 +22,9 @@ REQUIRED_ARTIFACTS = (
     "EngineRust/tests/ffi_abi_smoke.rs",
     "EngineRust/tests/text_boundary_unicode.rs",
     "Tools/tests/kk_abi_smoke.c",
+    "Tools/tests/kk_abi_property.c",
+    "Tools/check-ffi-contract.py",
+    "docs/FFI_CONTRACT.md",
     "Tools/run-c-abi-tests.sh",
     "Tools/audit-privacy-license.py",
 )

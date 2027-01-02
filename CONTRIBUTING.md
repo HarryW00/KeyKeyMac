@@ -26,7 +26,7 @@ KeyKey 橫跨三個倉庫，共用引擎、詞庫與字碼表的唯一上游真�
 - **macOS 小型錯誤修正、測試補充、文件改善：** 歡迎直接在本倉庫提交 Pull Request。
 - **重大功能請先開 Issue 討論：** 若涉及共用引擎、新輸入法模式、新 `.plist` 或 FFI 介面、候選字排序或預設按鍵改動，請先到 [`keithligh/KeyKeyWin`](https://github.com/keithligh/KeyKeyWin/issues/new/choose) 開一個簡短的設計討論 Issue；若涉及大型 macOS 原生介面改版，請先在本倉庫開 Issue 對齊設計與預設體驗再動工，避免方向落差而需要大幅重寫。
 - **受保護檔案：** `DataTables/Relaxhk.cin` 為作者個人長期維護字表，請勿在 PR 中修改。
-- **版本號與發佈筆記：** 貢獻者 PR 不需要修改版本號（`Info.plist`、`Localization.swift`、`Packaging/macOS/`、`EngineRust/Cargo.toml` 等）或編輯 `ReleaseNotes.md`，發佈時由維護者統一更新。
+- **版本號與發佈筆記：** 貢獻者 PR 不需要修改版本號（`Info.plist`、`Localization.swift`、`Packaging/macOS/`、`EngineRust/Cargo.toml` 等）或編輯 `ReleaseNotes.md`，發佈時由維護者統一更新；亦不得建立標籤、發佈、合併 PR 或作已發佈／已合併宣稱。維護者專用流程見 [`docs/RELEASE_PROCEDURE.md`](docs/RELEASE_PROCEDURE.md)。在維護者明確指派的發佈就緒範圍內，可作與現有版本一致、忠實的公開文件修正（例如修正過時計數或信任描述），但不得新增版本標題、升級版本或作發佈／標籤／合併宣稱。
 
 ---
 
@@ -55,12 +55,39 @@ KeyKey 橫跨三個倉庫，共用引擎、詞庫與字碼表的唯一上游真�
 需求：macOS 13 以上、Xcode Command Line Tools 與 Rust（`aarch64-apple-darwin` 與 `x86_64-apple-darwin`）。
 
 ```bash
-# 共用 Rust 引擎單元測試
+# 共用 Rust 引擎單元測試（126 項 Rust 單元測試，另有 12 ABI + 5 Unicode 邊界整合測試）
 cargo test --manifest-path EngineRust/Cargo.toml --lib
 
-# macOS 完整通用編譯、離線防火牆稽核與 KeyKeyMacTests 測試
-./Tools/build-macos.sh
+# macOS 完整通用編譯、離線防火牆稽核、KeyKeyMacTests 與新 M2 Swift 測試套件（KeyKeyM2*Tests）、C ABI property harness 與打包
+./Tools/build-macos.sh --package
+
+# 選用：同時安裝至 ~/Library/Input Methods/KeyKey.app 供本機測試
+./Tools/build-macos.sh --install-user
+
+# C ABI 正常快速驗證（含 61 符號 property harness）與阻塞式 AddressSanitizer
+./Tools/run-c-abi-tests.sh
+./Tools/run-sanitizer-tests.sh asan
+
+# 選用：TSan、Swift／Clang 與排程淨化器檢查（固定 nightly-2026-12-30 與 rust-src）
+./Tools/run-sanitizer-tests.sh tsan
+./Tools/run-sanitizer-tests.sh swift
+./Tools/run-sanitizer-tests.sh scheduled
+
+# 夾具測試（Python／shell，含逾時包裝）、同步守門、FFI 契約、測試清單與表面覆蓋檢查
+bash Tools/run-fixture-tests.sh
+python3 Tools/verify-sync-guards.py --repo-root .
+python3 Tools/check-ffi-contract.py --repo-root .
+python3 Tools/test-inventory.py --check-docs
+python3 Tools/test-surface-inventory.py --repo-root .
 ```
 
-- 請保持 `KeyKey.app` 嚴格離線（零網路函式庫符號），且不要在 `EngineRust/` 引入任何外部 Cargo crate。
+- **測試計數與真實性：** 目前 `python3 Tools/test-inventory.py --check-docs` 的真實計數為 126 項 Rust 單元測試、12 ABI 與 5 Unicode 邊界整合測試，另加 61 符號 C property harness（`Tools/tests/kk_abi_property.c`）、M2 Swift 測試套件（`KeyKeyM2*Tests`）與 Python／shell 夾具套件；請勿在文件中寫入過時或未經驗證的計數。所有測試層級由 `Tools/run-with-timeout.py` 與 `Tools/test-timeouts.env` 施加時限，並以獨立暫存根隔離。
+- **固定約束：** 保持 `KeyKey.app` 嚴格離線（零網路函式庫符號、零遙測；僅 `KeyKeyPreferences.app` 內使用者主動點按的更新程式可連網）；`EngineRust/` 零外部 Cargo crate、不新增第三方依賴（工具與測試僅用 Python 標準庫）；`EngineRust/`、`DataTables/` 與 `Tools/BuildDatabase.py` 為唯讀下游鏡像；`DataTables/Relaxhk.cin` 為受保護檔案；維持 `SmartCantonese`（`NewYale`）為預設輸入法且 `Jyutping` 排於最後；維持 MIT 授權，勿提交密鑰、憑證或 Apple 簽署憑證。
+- **程序與安全文件：**
+  - 維護者專用發佈程序（版本升級、標籤、發佈、金鑰與憑證前置條件）：[`docs/RELEASE_PROCEDURE.md`](docs/RELEASE_PROCEDURE.md)
+  - 工作流程與供應鏈政策（動作固定、最小權限、建置出處證明）：[`docs/SUPPLY_CHAIN.md`](docs/SUPPLY_CHAIN.md)
+  - 凍結 C ABI 執行緒／擁有權契約：[`docs/FFI_CONTRACT.md`](docs/FFI_CONTRACT.md)
+  - 離線更新簽署金鑰保管與輪換：[`docs/KEY_CUSTODY.md`](docs/KEY_CUSTODY.md)
+  - 平台回退矩陣、安裝程式擺放與本機資料權限事實：[`docs/SYSTEM_KNOWLEDGE.md`](docs/SYSTEM_KNOWLEDGE.md)
+  - M2 維護者發佈材料草稿：[`docs/RELEASE_MATERIALS_M2.md`](docs/RELEASE_MATERIALS_M2.md)
 - 安全漏洞請透過 [GitHub Security Advisories](https://github.com/keithligh/KeyKeyMac/security/advisories/new) 私下回報。

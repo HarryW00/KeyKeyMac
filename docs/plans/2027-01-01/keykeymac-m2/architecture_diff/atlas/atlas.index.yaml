@@ -1,0 +1,93 @@
+edges:
+  - id: e-v29nox
+    from:
+      feature: ci-supply-chain
+    to:
+      feature: test-infrastructure
+    kind: dependency
+    label: ''
+  - id: e-vt9wbq
+    from:
+      feature: ffi-contract
+    to:
+      feature: test-infrastructure
+    kind: dependency
+    label: ''
+  - id: e-w6wltl
+    from:
+      feature: data-permissions
+    to:
+      feature: test-infrastructure
+    kind: dependency
+    label: ''
+  - id: e-32pct9
+    from:
+      feature: updater-signed-manifest
+    to:
+      feature: ci-supply-chain
+    kind: dependency
+    label: ''
+  - id: e-5hfp8f
+    from:
+      feature: platform-and-installer-hardening
+    to:
+      feature: updater-signed-manifest
+    kind: dependency
+    label: ''
+  - id: e-iwfih0
+    from:
+      feature: platform-and-installer-hardening
+    to:
+      feature: test-infrastructure
+    kind: dependency
+    label: ''
+  - id: e-xepd94
+    from:
+      feature: release-readiness
+    to:
+      feature: updater-signed-manifest
+    kind: dependency
+    label: ''
+  - id: e-pvlg1h
+    from:
+      feature: release-readiness
+    to:
+      feature: data-permissions
+    kind: dependency
+    label: ''
+  - id: e-si36gn
+    from:
+      feature: release-readiness
+    to:
+      feature: ci-supply-chain
+    kind: dependency
+    label: ''
+  - id: e-ext0ys
+    from:
+      feature: release-readiness
+    to:
+      feature: ffi-contract
+    kind: dependency
+    label: ''
+  - id: e-uei1j0
+    from:
+      feature: release-readiness
+    to:
+      feature: test-infrastructure
+    kind: dependency
+    label: ''
+  - id: e-lmz5vp
+    from:
+      feature: release-readiness
+    to:
+      feature: platform-and-installer-hardening
+    kind: dependency
+    label: ''
+features:
+  - test-infrastructure
+  - ci-supply-chain
+  - ffi-contract
+  - data-permissions
+  - updater-signed-manifest
+  - platform-and-installer-hardening
+  - release-readiness

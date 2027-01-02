@@ -1,0 +1,35 @@
+slug: ci-supply-chain
+title: ci-supply-chain
+story: ''
+dependsOn:
+  - test-infrastructure
+submodules:
+  - slug: workflow-pin-policy
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: workflow-permissions-isolation
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: build-provenance-attestation
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: supply-chain-check-docs
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+edges: []

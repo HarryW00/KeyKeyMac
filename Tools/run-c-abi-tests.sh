@@ -14,6 +14,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+set -a
+# shellcheck source=Tools/test-timeouts.env
+source "$ROOT_DIR/Tools/test-timeouts.env"
+set +a
 CARGO_BIN="${CARGO_BIN:-cargo}"
 CALLER_RUST_NIGHTLY="${RUST_NIGHTLY:-}"
 # shellcheck source=Tools/ci-toolchains.env
@@ -39,21 +43,28 @@ fi
 # Per-run temp workspace: user data dir, harness object, binaries.
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/kk-abi.XXXXXX")"
 TMP_USER="$WORK_DIR/user"
+TMP_TMP="$WORK_DIR/tmp"
 BIN="$WORK_DIR/kk_abi_smoke"
 OBJ="$WORK_DIR/kk_abi_smoke.o"
+PROP_BIN="$WORK_DIR/kk_abi_property"
+PROP_OBJ="$WORK_DIR/kk_abi_property.o"
 SHIM_SRC="$WORK_DIR/asan_version_shim.c"
 SHIM_OBJ="$WORK_DIR/asan_version_shim.o"
+PROP_SHIM_SRC="$WORK_DIR/asan_version_shim_property.c"
+PROP_SHIM_OBJ="$WORK_DIR/asan_version_shim_property.o"
 
 cleanup() {
     rm -rf "$WORK_DIR"
 }
 trap cleanup EXIT
 
-mkdir -p "$TMP_USER"
+mkdir -p "$TMP_USER" "$TMP_TMP"
 
 if [[ "$MODE" == "normal" ]]; then
     TARGET_DIR="$ROOT_DIR/build/c-abi-normal"
-    "$CARGO_BIN" build \
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-cargo-build \
+        --phase build --tier c-abi-build -- \
+        "$CARGO_BIN" build \
         --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml" \
         --lib \
         --target-dir "$TARGET_DIR"
@@ -62,13 +73,28 @@ if [[ "$MODE" == "normal" ]]; then
         echo "[FAIL] C ABI smoke: static library missing at $LIB" >&2
         exit 1
     fi
-    clang \
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-clang-build \
+        --phase build --tier c-abi-build -- \
+        clang \
         -I "$ROOT_DIR/include" \
         "$ROOT_DIR/Tools/tests/kk_abi_smoke.c" \
         "$LIB" \
         -lsqlite3 -framework CoreFoundation \
         -o "$BIN"
-    "$BIN" "$ROOT_DIR" "$TMP_USER"
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-property-clang-build \
+        --phase build --tier c-abi-build -- \
+        clang -O1 -std=c99 -pthread \
+        -I "$ROOT_DIR/include" \
+        "$ROOT_DIR/Tools/tests/kk_abi_property.c" \
+        "$LIB" \
+        -lsqlite3 -framework CoreFoundation \
+        -o "$PROP_BIN"
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-smoke \
+        --phase test --tier c-abi-tests -- \
+        "$BIN" "$ROOT_DIR" "$TMP_USER"
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-property \
+        --phase test --tier c-abi-tests -- \
+        env TMPDIR="$TMP_TMP" "$PROP_BIN" "$ROOT_DIR" "$TMP_USER"
     exit 0
 fi
 
@@ -99,6 +125,8 @@ fi
 
 TARGET_DIR="$ROOT_DIR/build/c-abi-asan"
 CARGO_TARGET_DIR="$TARGET_DIR" RUSTFLAGS="-Zsanitizer=address" \
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-cargo-build \
+    --phase build --tier c-abi-build -- \
     "$CARGO_BIN" +"$RUST_NIGHTLY" build \
     --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml" \
     --lib \
@@ -111,28 +139,50 @@ if [[ ! -f "$LIB" ]]; then
     exit 1
 fi
 
-# Compile the harness object with clang ASan instrumentation only.
-clang -O0 -fsanitize=address -fno-omit-frame-pointer -g \
+# Compile the harness objects with clang ASan instrumentation only.
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-clang-object \
+    --phase build --tier c-abi-build -- \
+    clang -O0 -fsanitize=address -fno-omit-frame-pointer -g \
     -I "$ROOT_DIR/include" \
     -c "$ROOT_DIR/Tools/tests/kk_abi_smoke.c" \
     -o "$OBJ"
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-property-clang-object \
+    --phase build --tier c-abi-build -- \
+    clang -O0 -std=c99 -pthread -fsanitize=address -fno-omit-frame-pointer -g \
+    -I "$ROOT_DIR/include" \
+    -c "$ROOT_DIR/Tools/tests/kk_abi_property.c" \
+    -o "$PROP_OBJ"
 
 # Apple clang's ASan object references a version-mismatch symbol. The Rust ASan
-# runtime does not define it, so detect the undefined symbol and provide a shim
-# defining the C symbol without one leading underscore.
+# runtime does not define it, so detect the undefined symbol for each harness
+# object and provide a shim defining the C symbol without one leading underscore.
 CLANG_ASAN_SYM="$(nm -u "$OBJ" | tr -d ' ' | grep '^___asan_version_mismatch_check_apple_clang_' | head -n 1 || true)"
 SHIM_ARGS=()
 if [[ -n "$CLANG_ASAN_SYM" ]]; then
     CSYM="${CLANG_ASAN_SYM#_}"
     printf 'void %s(void) {}\n' "$CSYM" > "$SHIM_SRC"
-    clang -c "$SHIM_SRC" -o "$SHIM_OBJ"
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-clang-shim \
+        --phase build --tier c-abi-build -- \
+        clang -c "$SHIM_SRC" -o "$SHIM_OBJ"
     SHIM_ARGS=("$SHIM_OBJ")
+fi
+PROP_CLANG_ASAN_SYM="$(nm -u "$PROP_OBJ" | tr -d ' ' | grep '^___asan_version_mismatch_check_apple_clang_' | head -n 1 || true)"
+PROP_SHIM_ARGS=()
+if [[ -n "$PROP_CLANG_ASAN_SYM" ]]; then
+    PROP_CSYM="${PROP_CLANG_ASAN_SYM#_}"
+    printf 'void %s(void) {}\n' "$PROP_CSYM" > "$PROP_SHIM_SRC"
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-property-clang-shim \
+        --phase build --tier c-abi-build -- \
+        clang -c "$PROP_SHIM_SRC" -o "$PROP_SHIM_OBJ"
+    PROP_SHIM_ARGS=("$PROP_SHIM_OBJ")
 fi
 
 RUST_LIBDIR="$(rustc +"$RUST_NIGHTLY" --print target-libdir --target "$TARGET")"
 
-# Final link WITHOUT -fsanitize=address; link only Rust's ASan runtime dylib.
-clang \
+# Final links WITHOUT -fsanitize=address; link only Rust's ASan runtime dylib.
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-clang-link \
+    --phase build --tier c-abi-build -- \
+    clang \
     "$OBJ" \
     ${SHIM_ARGS[@]+"${SHIM_ARGS[@]}"} \
     "$LIB" \
@@ -141,7 +191,24 @@ clang \
     -Wl,-rpath,"$RUST_LIBDIR" \
     -lsqlite3 -framework CoreFoundation \
     -o "$BIN"
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-property-clang-link \
+    --phase build --tier c-abi-build -- \
+    clang \
+    "$PROP_OBJ" \
+    ${PROP_SHIM_ARGS[@]+"${PROP_SHIM_ARGS[@]}"} \
+    "$LIB" \
+    -L"$RUST_LIBDIR" \
+    -lrustc-nightly_rt.asan \
+    -Wl,-rpath,"$RUST_LIBDIR" \
+    -lsqlite3 -framework CoreFoundation -pthread \
+    -o "$PROP_BIN"
 
 # Run with default environment; never set ASAN_OPTIONS=detect_leaks=1.
-env -u ASAN_OPTIONS "$BIN" "$ROOT_DIR" "$TMP_USER"
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-smoke \
+    --phase test --tier c-abi-tests -- \
+    env -u ASAN_OPTIONS "$BIN" "$ROOT_DIR" "$TMP_USER"
+python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label c-abi-asan-property \
+    --phase test --tier c-abi-tests -- \
+    env -u ASAN_OPTIONS TMPDIR="$TMP_TMP" "$PROP_BIN" "$ROOT_DIR" "$TMP_USER"
 echo "[PASS] C ABI smoke (ASan)"
+echo "[PASS] C ABI property harness (ASan)"

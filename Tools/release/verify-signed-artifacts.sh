@@ -3,7 +3,12 @@
 #
 # Usage:
 #   Tools/release/verify-signed-artifacts.sh --mode signed|unsigned \
-#     --pkg <path> --dmg <path> [--app-bundle <path>] [--prefs-bundle <path>]
+#     --pkg <path> --dmg <path> [--app-bundle <path>] [--prefs-bundle <path>] \
+#     [--expected-signing-class-file <path>]
+#
+# When --expected-signing-class-file is supplied, its content must match the
+# selected mode (`adhoc` for unsigned, `developer-id` for signed); mismatch or
+# missing marker fails closed before any unsigned notice or signed pass.
 #
 # signed mode verifies:
 #   - optional bundle codesign (--deep --strict)
@@ -25,9 +30,10 @@ PKG=""
 DMG=""
 APP_BUNDLE=""
 PREFS_BUNDLE=""
+EXPECTED_SIGNING_CLASS_FILE=""
 
 usage() {
-  echo "usage: $0 --mode signed|unsigned --pkg <path> --dmg <path> [--app-bundle <path>] [--prefs-bundle <path>]" >&2
+  echo "usage: $0 --mode signed|unsigned --pkg <path> --dmg <path> [--app-bundle <path>] [--prefs-bundle <path>] [--expected-signing-class-file <path>]" >&2
   exit 2
 }
 
@@ -56,6 +62,11 @@ while [[ $# -gt 0 ]]; do
     --prefs-bundle)
       [[ $# -ge 2 ]] || usage
       PREFS_BUNDLE="$2"
+      shift 2
+      ;;
+    --expected-signing-class-file)
+      [[ $# -ge 2 ]] || usage
+      EXPECTED_SIGNING_CLASS_FILE="$2"
       shift 2
       ;;
     -h|--help)
@@ -91,6 +102,31 @@ fi
 if [[ -n "$PREFS_BUNDLE" && ! -d "$PREFS_BUNDLE" ]]; then
   echo "[FAIL] Signed artifact verification failed: ${PREFS_BUNDLE} (missing preferences bundle)" >&2
   exit 1
+fi
+
+if [[ -n "$EXPECTED_SIGNING_CLASS_FILE" ]]; then
+  if [[ -L "$EXPECTED_SIGNING_CLASS_FILE" || ! -f "$EXPECTED_SIGNING_CLASS_FILE" || ! -r "$EXPECTED_SIGNING_CLASS_FILE" ]]; then
+    echo "[FAIL] Expected signing class marker is missing, unreadable, or a symlink: ${EXPECTED_SIGNING_CLASS_FILE}" >&2
+    exit 1
+  fi
+  ACTUAL_SIGNING_CLASS="$(tr -d ' \t\r\n' < "$EXPECTED_SIGNING_CLASS_FILE" 2>/dev/null || true)"
+  if [[ "$MODE" == "signed" ]]; then
+    REQUIRED_SIGNING_CLASS="developer-id"
+  else
+    REQUIRED_SIGNING_CLASS="adhoc"
+  fi
+  if [[ "$ACTUAL_SIGNING_CLASS" != "$REQUIRED_SIGNING_CLASS" ]]; then
+    echo "[FAIL] Expected signing class marker mismatch: mode=${MODE} requires '${REQUIRED_SIGNING_CLASS}' (got '${ACTUAL_SIGNING_CLASS}')." >&2
+    exit 1
+  fi
+  case "$ACTUAL_SIGNING_CLASS" in
+    adhoc|developer-id) ;;
+    *)
+      echo "[FAIL] Expected signing class marker has invalid value: '${ACTUAL_SIGNING_CLASS}'." >&2
+      exit 1
+      ;;
+  esac
+  echo "[PASS] expected-signing-class marker matches mode (${ACTUAL_SIGNING_CLASS})"
 fi
 
 if [[ "$MODE" == "unsigned" ]]; then

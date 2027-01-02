@@ -240,6 +240,98 @@ else
   pass "empty pkg fails validation"
 fi
 
+# Expected signing class marker consistency (P-SIGN-01 honest mode labels).
+MARKER_ADHOC="$TMP_DIR/expected-adhoc.txt"
+MARKER_DEV="$TMP_DIR/expected-developer-id.txt"
+printf 'adhoc\n' > "$MARKER_ADHOC"
+printf 'developer-id\n' > "$MARKER_DEV"
+
+LOG="$TMP_DIR/marker-unsigned.log"
+: > "$LOG"
+set +e
+STUB_LOG="$LOG" PATH="$STUB_BIN:$PATH" STUB_CODESIGN_RC=1 STUB_PKGUTIL_RC=1 STUB_STAPLER_RC=1 STUB_SPCTL_RC=1 \
+  "$VERIFY_HELPER" --mode unsigned --pkg "$PKG" --dmg "$DMG" \
+  --expected-signing-class-file "$MARKER_ADHOC" \
+  > "$TMP_DIR/marker-unsigned.out" 2>&1
+rc=$?
+set -e
+if [[ "$rc" -eq 0 ]] &&
+   grep -q "expected-signing-class marker matches mode (adhoc)" "$TMP_DIR/marker-unsigned.out" &&
+   grep -q "\[UNSIGNED\] Skipping signature/notarization/stapling/Gatekeeper checks" "$TMP_DIR/marker-unsigned.out" &&
+   [[ ! -s "$LOG" ]]; then
+  pass "unsigned mode + adhoc marker passes honestly without signing tools"
+else
+  cat "$TMP_DIR/marker-unsigned.out" >&2
+  cat "$LOG" >&2
+  fail "unsigned mode + adhoc marker check (rc=$rc)"
+fi
+
+LOG="$TMP_DIR/marker-signed.log"
+: > "$LOG"
+if env STUB_LOG="$LOG" PATH="$STUB_BIN:$PATH" "$VERIFY_HELPER" --mode signed \
+     --pkg "$PKG" --dmg "$DMG" \
+     --app-bundle "$ART_DIR/KeyKey.app" --prefs-bundle "$ART_DIR/KeyKeyPreferences.app" \
+     --expected-signing-class-file "$MARKER_DEV" \
+     > "$TMP_DIR/marker-signed.out" 2>&1 &&
+   grep -q "expected-signing-class marker matches mode (developer-id)" "$TMP_DIR/marker-signed.out" &&
+   grep -q "\[PASS\] Signed artifact verification passed (pkg + dmg)" "$TMP_DIR/marker-signed.out"; then
+  pass "signed mode + developer-id marker passes after full verification"
+else
+  cat "$TMP_DIR/marker-signed.out" >&2
+  cat "$LOG" >&2
+  fail "signed mode + developer-id marker check"
+fi
+
+assert_marker_failure() {
+  local label="$1"
+  local mode="$2"
+  local marker="$3"
+  local out="$TMP_DIR/marker-fail-${label}.out"
+  if env STUB_LOG="$TMP_DIR/marker-fail-${label}.log" PATH="$STUB_BIN:$PATH" "$VERIFY_HELPER" --mode "$mode" \
+       --pkg "$PKG" --dmg "$DMG" \
+       --app-bundle "$ART_DIR/KeyKey.app" --prefs-bundle "$ART_DIR/KeyKeyPreferences.app" \
+       --expected-signing-class-file "$marker" > "$out" 2>&1; then
+    fail "marker failure '$label' unexpectedly succeeded"
+    return
+  fi
+  if ! grep -q "\[FAIL\] Expected signing class marker" "$out"; then
+    cat "$out" >&2
+    fail "marker failure '$label' missing fail-closed diagnostic"
+    return
+  fi
+  if [[ "$mode" == "unsigned" ]] && grep -q "\[UNSIGNED\]" "$out"; then
+    cat "$out" >&2
+    fail "marker failure '$label' emitted unsigned notice despite mismatch"
+    return
+  fi
+  if [[ "$mode" == "signed" ]] && grep -q "\[PASS\] Signed artifact verification passed" "$out"; then
+    cat "$out" >&2
+    fail "marker failure '$label' claimed signed pass despite mismatch"
+    return
+  fi
+  pass "marker failure '$label' fails closed"
+}
+
+assert_marker_failure "signed-with-adhoc-marker" signed "$MARKER_ADHOC"
+assert_marker_failure "unsigned-with-developer-id-marker" unsigned "$MARKER_DEV"
+assert_marker_failure "signed-missing-marker" signed "$TMP_DIR/missing-marker.txt"
+assert_marker_failure "unsigned-missing-marker" unsigned "$TMP_DIR/missing-marker.txt"
+
+mkdir -p "$TMP_DIR/marker-dir"
+printf 'developer-id\n' > "$TMP_DIR/marker-dir/real.txt"
+ln -s "$TMP_DIR/marker-dir/real.txt" "$TMP_DIR/marker-symlink.txt"
+assert_marker_failure "signed-symlink-marker" signed "$TMP_DIR/marker-symlink.txt"
+
+# Static honesty check: build script derives pkg marker from SIGNED_MODE.
+if grep -q 'EXPECTED_MARKER_CLASS="developer-id"' "$BUILD_SCRIPT" &&
+   grep -q 'EXPECTED_MARKER_CLASS="adhoc"' "$BUILD_SCRIPT" &&
+   grep -q 'expected-signing-class.txt' "$BUILD_SCRIPT" &&
+   grep -q -- '--expected-signing-class-file' "$BUILD_SCRIPT"; then
+  pass "build-macos.sh derives and verifies expected-signing-class marker from SIGNED_MODE"
+else
+  fail "build-macos.sh missing expected-signing-class marker wiring"
+fi
+
 
 # ---------------------------------------------------------------------------
 # 3. sign-installer.sh and notarize-and-staple.sh fail-closed helper tests
@@ -366,6 +458,464 @@ if PATH="$STUB_BIN:$PATH" bash "$NOTARY_HELPER" \
 else
   pass "notarize-and-staple missing artifact fails closed"
 fi
+
+# ---------------------------------------------------------------------------
+# 4. verify-release-assets.sh offline release-asset authenticity gate
+# ---------------------------------------------------------------------------
+GATE="$ROOT_DIR/Tools/release/verify-release-assets.sh"
+AUTH_TOOL="$ROOT_DIR/Tools/release/keykey-update-auth.swift"
+GATE_OWNER="example-org"
+GATE_REPO="ExampleRepo"
+GATE_VERSION="1.2.3"
+GATE_TAG="v1.2.3"
+GATE_INSTALLER="KeyKeyMac-1.2.3.pkg"
+GATE_DMG="KeyKeyMac-1.2.3-Universal.dmg"
+
+write_channel_config() {
+  local path="$1"
+  local owner="$2"
+  local repo="$3"
+  local keys="${4:-}"
+  {
+    printf '# release channel fixture\n'
+    printf 'owner=%s\n' "$owner"
+    printf 'repo=%s\n' "$repo"
+    if [[ -n "$keys" ]]; then
+      printf 'update_public_keys=%s\n' "$keys"
+    fi
+  } > "$path"
+}
+
+make_dist_case() {
+  local dir="$1"
+  local version="$2"
+  mkdir -p "$dir"
+  printf 'installer-bytes-%s\n' "$version" > "$dir/KeyKeyMac-${version}.pkg"
+  printf 'dmg-bytes-%s\n' "$version" > "$dir/KeyKeyMac-${version}-Universal.dmg"
+  (
+    cd "$dir"
+    shasum -a 256 "KeyKeyMac-${version}.pkg" "KeyKeyMac-${version}-Universal.dmg" > SHA256SUMS.txt
+  )
+}
+
+run_gate() {
+  local out="$1"
+  shift
+  local rc=0
+  "$GATE" "$@" > "$out" 2>&1 || rc=$?
+  return "$rc"
+}
+
+assert_gate_fails_with() {
+  local label="$1"
+  local pattern="$2"
+  shift 2
+  local out="$TMP_DIR/gate-fail-${label}.out"
+  if run_gate "$out" "$@"; then
+    cat "$out" >&2
+    fail "gate failure '$label' unexpectedly succeeded"
+    return
+  fi
+  if ! grep -qF -- "$pattern" "$out"; then
+    cat "$out" >&2
+    fail "gate failure '$label' missing diagnostic '$pattern'"
+    return
+  fi
+  pass "gate failure '$label' fails closed"
+}
+
+BASE_SIGNED="$TMP_DIR/gate-signed"
+copy_signed_case() {
+  local dst="$1"
+  rm -rf "$dst"
+  cp -R "$BASE_SIGNED" "$dst"
+  rm -f "$dst/out.txt" "$dst/sign.out"
+}
+
+sign_case_statement() {
+  local case_dir="$1"
+  local statement_out="$2"
+  local sign_key="$3"
+  local sign_owner="$4"
+  local sign_repo="$5"
+  local sign_tag="$6"
+  local sign_version="$7"
+  swift "$AUTH_TOOL" sign \
+    --key "$sign_key" \
+    --owner "$sign_owner" \
+    --repo "$sign_repo" \
+    --tag "$sign_tag" \
+    --version "$sign_version" \
+    --installer-asset "$GATE_INSTALLER" \
+    --sums "$case_dir/dist/SHA256SUMS.txt" \
+    --installer-file "$case_dir/dist/$GATE_INSTALLER" \
+    --output "$statement_out"
+}
+
+if [[ ! -x "$GATE" ]]; then
+  fail "verify-release-assets.sh missing or not executable"
+fi
+
+# 4.1 Unsigned-unkeyed config with valid checksums and no statement succeeds.
+UNSIGNED_CASE="$TMP_DIR/gate-unsigned"
+mkdir -p "$UNSIGNED_CASE"
+write_channel_config "$UNSIGNED_CASE/release-channel.conf" "$GATE_OWNER" "$GATE_REPO"
+make_dist_case "$UNSIGNED_CASE/dist" "$GATE_VERSION"
+if run_gate "$UNSIGNED_CASE/out.txt" \
+    --release-channel "$UNSIGNED_CASE/release-channel.conf" \
+    --dist-dir "$UNSIGNED_CASE/dist" \
+    --version "$GATE_VERSION" \
+    --tag "$GATE_TAG"; then
+  if grep -qF "[NOTICE] Update authenticity mode: unsigned-unkeyed (no update_public_keys configured); in-app updater refuses unverified updates; publish with honest unsigned claims only." "$UNSIGNED_CASE/out.txt" &&
+     ! grep -q "project-signed" "$UNSIGNED_CASE/out.txt" &&
+     grep -qF "[OK] Release asset checksums verified (2 asset(s))" "$UNSIGNED_CASE/out.txt"; then
+    pass "gate: unsigned config with valid checksums and no statement succeeds with honest notice"
+  else
+    cat "$UNSIGNED_CASE/out.txt" >&2
+    fail "gate: unsigned success output missing expected honest notice"
+  fi
+else
+  cat "$UNSIGNED_CASE/out.txt" >&2
+  fail "gate: unsigned config with valid artifacts unexpectedly failed"
+fi
+
+# 4.2 Unsigned-unkeyed config with an unexpected statement asset fails closed.
+UNSIGNED_STATEMENT_CASE="$TMP_DIR/gate-unsigned-statement"
+mkdir -p "$UNSIGNED_STATEMENT_CASE"
+write_channel_config "$UNSIGNED_STATEMENT_CASE/release-channel.conf" "$GATE_OWNER" "$GATE_REPO"
+make_dist_case "$UNSIGNED_STATEMENT_CASE/dist" "$GATE_VERSION"
+printf '{}\n' > "$UNSIGNED_STATEMENT_CASE/dist/KeyKeyMac-UpdateAuth.json"
+assert_gate_fails_with "unsigned-unexpected-statement" \
+  "unsigned-unkeyed config must not publish a statement asset" \
+  --release-channel "$UNSIGNED_STATEMENT_CASE/release-channel.conf" \
+  --dist-dir "$UNSIGNED_STATEMENT_CASE/dist" \
+  --version "$GATE_VERSION" \
+  --tag "$GATE_TAG"
+
+# 4.3 Malformed config / missing config / missing dist / malformed arguments.
+MALFORMED_CONFIG_CASE="$TMP_DIR/gate-malformed-config"
+mkdir -p "$MALFORMED_CONFIG_CASE"
+write_channel_config "$MALFORMED_CONFIG_CASE/release-channel.conf" "$GATE_OWNER" "$GATE_REPO" "not-base64!"
+make_dist_case "$MALFORMED_CONFIG_CASE/dist" "$GATE_VERSION"
+assert_gate_fails_with "malformed-config" "Invalid release config" \
+  --release-channel "$MALFORMED_CONFIG_CASE/release-channel.conf" \
+  --dist-dir "$MALFORMED_CONFIG_CASE/dist" \
+  --version "$GATE_VERSION" \
+  --tag "$GATE_TAG"
+
+assert_gate_fails_with "missing-config" "Release config not found" \
+  --release-channel "$TMP_DIR/gate-no-such.conf" \
+  --dist-dir "$UNSIGNED_CASE/dist" \
+  --version "$GATE_VERSION" \
+  --tag "$GATE_TAG"
+
+assert_gate_fails_with "missing-dist" "Dist directory not found" \
+  --release-channel "$UNSIGNED_CASE/release-channel.conf" \
+  --dist-dir "$TMP_DIR/gate-no-such-dir" \
+  --version "$GATE_VERSION" \
+  --tag "$GATE_TAG"
+
+assert_gate_fails_with "missing-version-arg" "Missing required argument --version" \
+  --release-channel "$UNSIGNED_CASE/release-channel.conf" \
+  --dist-dir "$UNSIGNED_CASE/dist" \
+  --tag "$GATE_TAG"
+
+assert_gate_fails_with "unknown-arg" "Unknown argument: --bogus" \
+  --release-channel "$UNSIGNED_CASE/release-channel.conf" \
+  --dist-dir "$UNSIGNED_CASE/dist" \
+  --version "$GATE_VERSION" \
+  --tag "$GATE_TAG" \
+  --bogus value
+
+assert_gate_fails_with "invalid-version" "Invalid --version" \
+  --release-channel "$UNSIGNED_CASE/release-channel.conf" \
+  --dist-dir "$UNSIGNED_CASE/dist" \
+  --version "1.2" \
+  --tag "v1.2"
+
+assert_gate_fails_with "tag-mismatch" "Invalid --tag" \
+  --release-channel "$UNSIGNED_CASE/release-channel.conf" \
+  --dist-dir "$UNSIGNED_CASE/dist" \
+  --version "$GATE_VERSION" \
+  --tag "v9.9.9"
+
+assert_gate_fails_with "unsafe-installer-asset" "Invalid --installer-asset" \
+  --release-channel "$UNSIGNED_CASE/release-channel.conf" \
+  --dist-dir "$UNSIGNED_CASE/dist" \
+  --version "$GATE_VERSION" \
+  --tag "$GATE_TAG" \
+  --installer-asset "../evil.pkg"
+
+# 4.4 Configured-key (project-signed) fixtures using ephemeral temp keys.
+KEY_DIR="$TMP_DIR/gate-keys"
+mkdir -p "$KEY_DIR"
+KEY_FILE="$KEY_DIR/update.key"
+KEYGEN_RC=0
+KEYGEN_OUT="$TMP_DIR/gate-keygen.out"
+swift "$AUTH_TOOL" keygen --key "$KEY_FILE" > "$KEYGEN_OUT" 2>&1 || KEYGEN_RC=$?
+PUBLIC_KEY_B64="$(sed -n 's/^public_key_base64=//p' "$KEYGEN_OUT" | head -n 1)"
+KEY_FINGERPRINT="$(sed -n 's/^key_fingerprint=//p' "$KEYGEN_OUT" | head -n 1)"
+if [[ "$KEYGEN_RC" -ne 0 || -z "$PUBLIC_KEY_B64" || -z "$KEY_FINGERPRINT" ]]; then
+  cat "$KEYGEN_OUT" >&2
+  fail "gate: keygen fixture setup failed (rc=$KEYGEN_RC)"
+else
+  mkdir -p "$BASE_SIGNED/dist"
+  write_channel_config "$BASE_SIGNED/release-channel.conf" "$GATE_OWNER" "$GATE_REPO" "$PUBLIC_KEY_B64"
+  make_dist_case "$BASE_SIGNED/dist" "$GATE_VERSION"
+  SIGN_RC=0
+  sign_case_statement "$BASE_SIGNED" "$BASE_SIGNED/dist/KeyKeyMac-UpdateAuth.json" \
+    "$KEY_FILE" "$GATE_OWNER" "$GATE_REPO" "$GATE_TAG" "$GATE_VERSION" \
+    > "$BASE_SIGNED/sign.out" 2>&1 || SIGN_RC=$?
+  if [[ "$SIGN_RC" -ne 0 ]]; then
+    cat "$BASE_SIGNED/sign.out" >&2
+    fail "gate: fixture statement signing failed (rc=$SIGN_RC)"
+  fi
+
+  if [[ -s "$BASE_SIGNED/dist/KeyKeyMac-UpdateAuth.json" ]]; then
+    # 4.4.1 Valid statement with configured key verifies project-signed mode.
+    if run_gate "$BASE_SIGNED/out.txt" \
+        --release-channel "$BASE_SIGNED/release-channel.conf" \
+        --dist-dir "$BASE_SIGNED/dist" \
+        --version "$GATE_VERSION" \
+        --tag "$GATE_TAG" \
+        --installer-asset "$GATE_INSTALLER"; then
+      if grep -qF "[OK] Update authenticity mode: project-signed (key_fingerprint=$KEY_FINGERPRINT, tag=$GATE_TAG, installer_asset=$GATE_INSTALLER)" "$BASE_SIGNED/out.txt" &&
+         grep -qF "[OK] Release asset checksums verified (2 asset(s))" "$BASE_SIGNED/out.txt"; then
+        pass "gate: configured key with valid statement verifies project-signed release"
+      else
+        cat "$BASE_SIGNED/out.txt" >&2
+        fail "gate: project-signed success output missing expected mode/fingerprint line"
+      fi
+    else
+      cat "$BASE_SIGNED/out.txt" >&2
+      fail "gate: configured key with valid statement unexpectedly failed"
+    fi
+
+    # 4.4.2 Missing statement.
+    CASE="$TMP_DIR/gate-missing-statement"
+    copy_signed_case "$CASE"
+    rm -f "$CASE/dist/KeyKeyMac-UpdateAuth.json"
+    assert_gate_fails_with "missing-statement" \
+      "missing required statement asset 'KeyKeyMac-UpdateAuth.json'" \
+      --release-channel "$CASE/release-channel.conf" \
+      --dist-dir "$CASE/dist" \
+      --version "$GATE_VERSION" \
+      --tag "$GATE_TAG" \
+      --installer-asset "$GATE_INSTALLER"
+
+    # 4.4.3 Empty statement.
+    CASE="$TMP_DIR/gate-empty-statement"
+    copy_signed_case "$CASE"
+    : > "$CASE/dist/KeyKeyMac-UpdateAuth.json"
+    assert_gate_fails_with "empty-statement" \
+      "statement asset 'KeyKeyMac-UpdateAuth.json' is empty" \
+      --release-channel "$CASE/release-channel.conf" \
+      --dist-dir "$CASE/dist" \
+      --version "$GATE_VERSION" \
+      --tag "$GATE_TAG" \
+      --installer-asset "$GATE_INSTALLER"
+
+    # 4.4.4 Symlinked statement asset.
+    CASE="$TMP_DIR/gate-symlink-statement"
+    copy_signed_case "$CASE"
+    rm -f "$CASE/dist/KeyKeyMac-UpdateAuth.json"
+    ln -s "$BASE_SIGNED/dist/KeyKeyMac-UpdateAuth.json" "$CASE/dist/KeyKeyMac-UpdateAuth.json"
+    assert_gate_fails_with "symlink-statement" \
+      "must be a regular non-symlink file" \
+      --release-channel "$CASE/release-channel.conf" \
+      --dist-dir "$CASE/dist" \
+      --version "$GATE_VERSION" \
+      --tag "$GATE_TAG" \
+      --installer-asset "$GATE_INSTALLER"
+
+    # 4.4.5 Extra/duplicate statement asset.
+    CASE="$TMP_DIR/gate-duplicate-statement"
+    copy_signed_case "$CASE"
+    cp "$CASE/dist/KeyKeyMac-UpdateAuth.json" "$CASE/dist/KeyKeyMac-UpdateAuth-extra.json"
+    assert_gate_fails_with "duplicate-statement" \
+      "expected exactly one statement asset 'KeyKeyMac-UpdateAuth.json'" \
+      --release-channel "$CASE/release-channel.conf" \
+      --dist-dir "$CASE/dist" \
+      --version "$GATE_VERSION" \
+      --tag "$GATE_TAG" \
+      --installer-asset "$GATE_INSTALLER"
+
+    # 4.4.6 Tampered signature bytes (bit flip in canonical statement).
+    CASE="$TMP_DIR/gate-tampered-signature"
+    copy_signed_case "$CASE"
+    python3 - "$CASE/dist/KeyKeyMac-UpdateAuth.json" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, "rb") as handle:
+    data = handle.read()
+marker = b'"signature":"'
+index = data.index(marker) + len(marker)
+replacement = b"B" if data[index : index + 1] != b"B" else b"C"
+with open(path, "wb") as handle:
+    handle.write(data[:index] + replacement + data[index + 1 :])
+PY
+    assert_gate_fails_with "tampered-signature" \
+      "Ed25519 signature verification failed" \
+      --release-channel "$CASE/release-channel.conf" \
+      --dist-dir "$CASE/dist" \
+      --version "$GATE_VERSION" \
+      --tag "$GATE_TAG" \
+      --installer-asset "$GATE_INSTALLER"
+
+    # 4.4.7 Tampered version field.
+    CASE="$TMP_DIR/gate-tampered-version"
+    copy_signed_case "$CASE"
+    python3 - "$CASE/dist/KeyKeyMac-UpdateAuth.json" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, "rb") as handle:
+    data = handle.read()
+old = b'"version":"1.2.3"'
+new = b'"version":"1.2.4"'
+if old not in data:
+    raise SystemExit("expected version field not found")
+with open(path, "wb") as handle:
+    handle.write(data.replace(old, new, 1))
+PY
+    assert_gate_fails_with "tampered-version" \
+      "tag does not match statement version" \
+      --release-channel "$CASE/release-channel.conf" \
+      --dist-dir "$CASE/dist" \
+      --version "$GATE_VERSION" \
+      --tag "$GATE_TAG" \
+      --installer-asset "$GATE_INSTALLER"
+
+    # 4.4.8 Gate requested tag/version differs from the signed statement.
+    assert_gate_fails_with "wrong-requested-version" \
+      "tag mismatch" \
+      --release-channel "$BASE_SIGNED/release-channel.conf" \
+      --dist-dir "$BASE_SIGNED/dist" \
+      --version "1.2.4" \
+      --tag "v1.2.4" \
+      --installer-asset "$GATE_INSTALLER"
+
+    # 4.4.9 Statement signed by an unknown/wrong key fails closed.
+    CASE="$TMP_DIR/gate-wrong-key"
+    copy_signed_case "$CASE"
+    WRONG_KEY_FILE="$KEY_DIR/wrong.key"
+    WRONG_KEYGEN_RC=0
+    swift "$AUTH_TOOL" keygen --key "$WRONG_KEY_FILE" \
+      > "$TMP_DIR/gate-wrong-keygen.out" 2>&1 || WRONG_KEYGEN_RC=$?
+    if [[ "$WRONG_KEYGEN_RC" -ne 0 || ! -s "$WRONG_KEY_FILE" ]]; then
+      cat "$TMP_DIR/gate-wrong-keygen.out" >&2
+      fail "gate: wrong-key fixture generation failed"
+    else
+      WRONG_SIGN_RC=0
+      sign_case_statement "$CASE" "$CASE/dist/KeyKeyMac-UpdateAuth.json" \
+        "$WRONG_KEY_FILE" "$GATE_OWNER" "$GATE_REPO" "$GATE_TAG" "$GATE_VERSION" \
+        > "$TMP_DIR/gate-wrong-key-sign.out" 2>&1 || WRONG_SIGN_RC=$?
+      if [[ "$WRONG_SIGN_RC" -ne 0 ]]; then
+        cat "$TMP_DIR/gate-wrong-key-sign.out" >&2
+        fail "gate: wrong-key fixture signing failed"
+      else
+        assert_gate_fails_with "wrong-key" \
+          "not a configured update_public_keys entry" \
+          --release-channel "$CASE/release-channel.conf" \
+          --dist-dir "$CASE/dist" \
+          --version "$GATE_VERSION" \
+          --tag "$GATE_TAG" \
+          --installer-asset "$GATE_INSTALLER"
+      fi
+    fi
+
+    # 4.4.10 Statement signed for a different owner/repo channel.
+    CASE="$TMP_DIR/gate-wrong-channel"
+    copy_signed_case "$CASE"
+    CHANNEL_SIGN_RC=0
+    sign_case_statement "$CASE" "$CASE/dist/KeyKeyMac-UpdateAuth.json" \
+      "$KEY_FILE" "other-org" "OtherRepo" "$GATE_TAG" "$GATE_VERSION" \
+      > "$TMP_DIR/gate-wrong-channel-sign.out" 2>&1 || CHANNEL_SIGN_RC=$?
+    if [[ "$CHANNEL_SIGN_RC" -ne 0 ]]; then
+      cat "$TMP_DIR/gate-wrong-channel-sign.out" >&2
+      fail "gate: wrong-channel fixture signing failed"
+    else
+      assert_gate_fails_with "wrong-channel" \
+        "channel mismatch" \
+        --release-channel "$CASE/release-channel.conf" \
+        --dist-dir "$CASE/dist" \
+        --version "$GATE_VERSION" \
+        --tag "$GATE_TAG" \
+        --installer-asset "$GATE_INSTALLER"
+    fi
+
+    # 4.4.11 Checksum mismatch between manifest and installer bytes.
+    CASE="$TMP_DIR/gate-checksum-mismatch"
+    copy_signed_case "$CASE"
+    printf 'tampered-installer-bytes\n' >> "$CASE/dist/$GATE_INSTALLER"
+    assert_gate_fails_with "checksum-mismatch" \
+      "checksum mismatch for release asset '$GATE_INSTALLER'" \
+      --release-channel "$CASE/release-channel.conf" \
+      --dist-dir "$CASE/dist" \
+      --version "$GATE_VERSION" \
+      --tag "$GATE_TAG" \
+      --installer-asset "$GATE_INSTALLER"
+
+    # 4.4.12 Consistent manifest/installer tamper still mismatches statement digest.
+    CASE="$TMP_DIR/gate-statement-digest-mismatch"
+    copy_signed_case "$CASE"
+    printf 'tampered-installer-bytes\n' > "$CASE/dist/$GATE_INSTALLER"
+    (
+      cd "$CASE/dist"
+      shasum -a 256 "$GATE_INSTALLER" "$GATE_DMG" > SHA256SUMS.txt
+    )
+    assert_gate_fails_with "statement-digest-mismatch" \
+      "digest mismatch" \
+      --release-channel "$CASE/release-channel.conf" \
+      --dist-dir "$CASE/dist" \
+      --version "$GATE_VERSION" \
+      --tag "$GATE_TAG" \
+      --installer-asset "$GATE_INSTALLER"
+
+    # 4.4.13 Missing installer asset listed in the manifest.
+    CASE="$TMP_DIR/gate-missing-installer"
+    copy_signed_case "$CASE"
+    rm -f "$CASE/dist/$GATE_INSTALLER"
+    assert_gate_fails_with "missing-installer" \
+      "missing release asset '$GATE_INSTALLER' listed in SHA256SUMS.txt" \
+      --release-channel "$CASE/release-channel.conf" \
+      --dist-dir "$CASE/dist" \
+      --version "$GATE_VERSION" \
+      --tag "$GATE_TAG" \
+      --installer-asset "$GATE_INSTALLER"
+
+    # 4.4.14 Manifest does not list the installer asset.
+    CASE="$TMP_DIR/gate-installer-unlisted"
+    copy_signed_case "$CASE"
+    (
+      cd "$CASE/dist"
+      shasum -a 256 "$GATE_DMG" > SHA256SUMS.txt
+    )
+    assert_gate_fails_with "installer-not-in-manifest" \
+      "does not list required installer asset '$GATE_INSTALLER'" \
+      --release-channel "$CASE/release-channel.conf" \
+      --dist-dir "$CASE/dist" \
+      --version "$GATE_VERSION" \
+      --tag "$GATE_TAG" \
+      --installer-asset "$GATE_INSTALLER"
+
+    # 4.4.15 Malformed manifest line fails validation.
+    CASE="$TMP_DIR/gate-malformed-manifest"
+    copy_signed_case "$CASE"
+    printf 'not-a-valid-manifest\n' > "$CASE/dist/SHA256SUMS.txt"
+    assert_gate_fails_with "malformed-manifest" \
+      "malformed entry" \
+      --release-channel "$CASE/release-channel.conf" \
+      --dist-dir "$CASE/dist" \
+      --version "$GATE_VERSION" \
+      --tag "$GATE_TAG" \
+      --installer-asset "$GATE_INSTALLER"
+  else
+    fail "gate: signed fixture statement missing after signing"
+  fi
+fi
+
 
 if [[ "$FAILURES" -gt 0 ]]; then
   echo "[FAIL] release pipeline tests: $FAILURES failure(s)" >&2

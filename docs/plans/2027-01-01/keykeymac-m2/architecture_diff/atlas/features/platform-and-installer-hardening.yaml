@@ -1,0 +1,50 @@
+slug: platform-and-installer-hardening
+title: platform-and-installer-hardening
+story: ''
+dependsOn:
+  - updater-signed-manifest
+  - test-infrastructure
+submodules:
+  - slug: platform-capability-guards
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: tis-safe-accessors
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: bundle-placement-validator
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: installer-preflight-quarantine
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: signing-mode-honesty
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+  - slug: installer-docs
+    kind: service
+    role: ''
+    functions: []
+    variables: []
+    dataflow: []
+    errors: []
+edges: []

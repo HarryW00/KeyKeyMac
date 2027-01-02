@@ -3,8 +3,8 @@
 #
 # Usage: Tools/run-sanitizer-tests.sh [asan|tsan|swift|scheduled]
 #
-#   asan      Blocking AddressSanitizer gate: Rust engine tests + C ABI smoke.
-#   tsan      Scheduled ThreadSanitizer gate: Rust engine tests.
+#   asan      Blocking AddressSanitizer gate: Rust engine tests + C ABI smoke/property.
+#   tsan      Scheduled ThreadSanitizer gate: Rust engine tests + C ABI property harness.
 #   swift     Scheduled Swift/Clang ASan/UBSan smoke with a bounded watchdog.
 #   scheduled Run tsan then swift, reporting failure if either fails.
 #
@@ -16,6 +16,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=Tools/ci-toolchains.env
 source "$ROOT_DIR/Tools/ci-toolchains.env"
+set -a
+# shellcheck source=Tools/test-timeouts.env
+source "$ROOT_DIR/Tools/test-timeouts.env"
+set +a
 
 CARGO_BIN="${CARGO_BIN:-cargo}"
 TARGET="${KEYKEY_SANITIZER_TARGET:-$(uname -m)-apple-darwin}"
@@ -78,8 +82,11 @@ run_asan() {
     ensure_nightly
     CARGO_TARGET_DIR="${KEYKEY_ASAN_TARGET_DIR:-$ROOT_DIR/build/asan-target}" \
         RUSTFLAGS="-Zsanitizer=address" \
+        python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label sanitizer-asan-rust \
+        --phase test --tier sanitizers -- \
         "$CARGO_BIN" +"$NIGHTLY" test \
         --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml" \
+        --lib --tests \
         --target "$TARGET" \
         -Zbuild-std
     "$ROOT_DIR/Tools/run-c-abi-tests.sh" --asan
@@ -88,13 +95,79 @@ run_asan() {
 
 run_tsan() {
     ensure_nightly
-    CARGO_TARGET_DIR="${KEYKEY_TSAN_TARGET_DIR:-$ROOT_DIR/build/tsan-target}" \
+    local tsan_target_dir
+    tsan_target_dir="${KEYKEY_TSAN_TARGET_DIR:-$ROOT_DIR/build/tsan-target}"
+
+    CARGO_TARGET_DIR="$tsan_target_dir" \
         RUSTFLAGS="-Zsanitizer=thread" \
-        "$CARGO_BIN" +"$NIGHTLY" test \
+        python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label sanitizer-tsan-rust-build \
+        --phase build --tier sanitizers -- \
+        "$CARGO_BIN" +"$NIGHTLY" build \
         --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml" \
+        --lib \
         --target "$TARGET" \
         -Zbuild-std
-    echo "[PASS] Scheduled ThreadSanitizer gate (Rust engine)"
+
+    CARGO_TARGET_DIR="$tsan_target_dir" \
+        RUSTFLAGS="-Zsanitizer=thread" \
+        python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label sanitizer-tsan-rust \
+        --phase test --tier sanitizers -- \
+        "$CARGO_BIN" +"$NIGHTLY" test \
+        --manifest-path "$ROOT_DIR/EngineRust/Cargo.toml" \
+        --lib --tests \
+        --target "$TARGET" \
+        -Zbuild-std
+
+    local tsan_lib
+    tsan_lib="$tsan_target_dir/$TARGET/debug/libkeykey_engine.a"
+    if [[ ! -f "$tsan_lib" ]]; then
+        echo "[FAIL] Scheduled ThreadSanitizer gate: static library missing at $tsan_lib" >&2
+        exit 1
+    fi
+
+    local tmp_dir
+    tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/kk-tsan-c-abi.XXXXXX")"
+    cleanup_tsan() {
+        rm -rf "$tmp_dir"
+    }
+    trap cleanup_tsan RETURN
+
+    mkdir -p "$tmp_dir/user" "$tmp_dir/tmp"
+    local prop_obj prop_bin rust_libdir
+    prop_obj="$tmp_dir/kk_abi_property_tsan.o"
+    prop_bin="$tmp_dir/kk_abi_property_tsan"
+    rust_libdir="$(rustc +"$NIGHTLY" --print target-libdir --target "$TARGET")"
+
+    # Compile the C property harness with clang TSan instrumentation, then link
+    # WITHOUT -fsanitize=thread and against Rust's TSan runtime dylib only:
+    # Apple clang's TSan runtime loads too late for Rust staticlib interceptors
+    # ("Interceptors are not working"), while librustc-nightly_rt.tsan installs
+    # working interceptors and detects races in both C and Rust code.
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label sanitizer-tsan-c-abi-object \
+        --phase build --tier sanitizers -- \
+        clang -O1 -g -std=c99 -pthread -fsanitize=thread \
+        -I "$ROOT_DIR/include" \
+        -c "$ROOT_DIR/Tools/tests/kk_abi_property.c" \
+        -o "$prop_obj"
+
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label sanitizer-tsan-c-abi-link \
+        --phase build --tier sanitizers -- \
+        clang \
+        "$prop_obj" \
+        "$tsan_lib" \
+        -L"$rust_libdir" \
+        -lrustc-nightly_rt.tsan \
+        -Wl,-rpath,"$rust_libdir" \
+        -lsqlite3 -framework CoreFoundation -pthread \
+        -o "$prop_bin"
+
+    python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label sanitizer-tsan-c-abi-property \
+        --phase test --tier sanitizers -- \
+        env TMPDIR="$tmp_dir/tmp" "$prop_bin" "$ROOT_DIR" "$tmp_dir/user"
+
+    rm -rf "$tmp_dir"
+    trap - RETURN
+    echo "[PASS] Scheduled ThreadSanitizer gate (Rust engine + C ABI property harness)"
 }
 
 run_swift() {

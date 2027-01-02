@@ -1,3 +1,20 @@
+// Manual-only visual generator (not invoked by build, CI, or test suites).
+// Rationale: generates README screenshots for visual review; AppKit/SwiftUI
+// rasterization is non-deterministic across OS/SDK versions, so it is not a
+// golden CI suite. Deterministic compile smoke check:
+//   python3 Tools/test-surface-inventory.py --repo-root . --check-smoke
+// Reproducible manual render command (after ./Tools/build-macos.sh --package):
+//   swiftc -O -sdk "$(xcrun --show-sdk-path)" -D KEYKEY_SCREENSHOT_GEN \
+//     -import-objc-header include/keykey_engine_ffi.h \
+//     MacOS/Shared/*.swift MacOS/Preferences/*.swift \
+//     $(find MacOS/IME -maxdepth 1 -name '*.swift' ! -name main.swift | LC_ALL=C sort) \
+//     build/generated/KeyKeyBuildConfig.swift Tools/ScreenshotGen.swift \
+//     build/universal/libkeykey_engine.a -lsqlite3 -framework CoreFoundation \
+//     -framework CoreText -framework AppKit -framework SwiftUI -framework Carbon \
+//     -framework InputMethodKit -framework CryptoKit -framework Security \
+//     -o build/ScreenshotGen
+//   build/ScreenshotGen build/stage/KeyKey.app/Contents/Resources docs/assets
+
 import AppKit
 import CoreGraphics
 import Foundation

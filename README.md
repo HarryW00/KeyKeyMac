@@ -138,8 +138,8 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 
 ### 更新與乾淨解除安裝
 
-- **應用程式內手動檢查更新：** 點按浮動語言列 `⚙`（或選單列輸入法選單）→ **檢查更新…**，或前往 **偏好設定 → 關於 → 立即檢查更新**。`KeyKeyPreferences.app` 僅於您主動點按時透過 HTTPS 查詢 GitHub Releases（啟動與背景零聯網）；更新程式會嚴格核對 `SHA256SUMS.txt`、預期的 owner/repo/tag 下載路徑，並在 GitHub API 提供 `sha256` 資產摘要時交叉核對摘要一致；核對通過後會先顯示已驗證的檔名與 SHA-256，必須由您明確點按 **「開啟安裝程式」（Open Installer）** 才會開啟安裝檔（絕不自動開啟）。失敗時會以本地化訊息提示重試、前往發佈頁面手動核對或從原始碼編譯；升級完整保留 `~/Library/Application Support/KeyKey`。
-- **零殘留解除安裝：** 雙擊 `.dmg` 內的 **`Uninstall KeyKeyMac.command`**（或執行 `"./Packaging/macOS/Uninstall KeyKeyMac.command"`），即可自動停用並移除 `KeyKey.app` 與安裝收據，並預設安全保留 `~/Library/Application Support/KeyKey` 個人詞庫與自訂 `.cin` 表格（可於提示時選擇一併清除或加上 `--purge-user-data`）。
+- **應用程式內手動檢查更新：** 點按浮動語言列 `⚙`（或選單列輸入法選單）→ **檢查更新…**，或前往 **偏好設定 → 關於 → 立即檢查更新**。`KeyKeyPreferences.app` 僅於您主動點按時透過 HTTPS 查詢 GitHub Releases（啟動與背景零聯網）。在已設定 `update_public_keys` 的專案簽署建置（`project-signed`）中，更新程式會先驗證 `KeyKeyMac-UpdateAuth.json` 對固定公鑰的 Ed25519 真實性聲明，再核對 `SHA256SUMS.txt`、預期的 owner/repo/tag 下載路徑與安裝檔摘要，全部通過才建立 `0700` 暫存目錄與 `0600` 安裝檔；預設 `unsigned-unkeyed` 建置則在連網前直接拒絕，並以本地化訊息引導您手動核對 SHA-256 或由原始碼建置（絕不以校驗清單作為唯一信任）。核對通過後會先顯示已驗證的檔名與 SHA-256（專案簽署模式另顯示金鑰指紋），必須由您明確點按 **「開啟安裝程式」（Open Installer）** 才會開啟安裝檔（絕不自動開啟）。失敗時會以本地化訊息提示重試、前往發佈頁面手動核對或從原始碼編譯；升級完整保留 `~/Library/Application Support/KeyKey`（目錄 `0700`／檔案 `0600`）。
+- **零殘留解除安裝：** 雙擊 `.dmg` 內的 **`Uninstall KeyKeyMac.command`**（或執行 `"./Packaging/macOS/Uninstall KeyKeyMac.command"`），即可自動停用並移除 `KeyKey.app` 與安裝收據，並預設安全保留 `~/Library/Application Support/KeyKey` 個人詞庫與自訂 `.cin` 表格（權限維持僅限擁有者 `0700`／`0600`；可於提示時選擇一併清除或加上 `--purge-user-data`）。
 
 ---
 
@@ -254,13 +254,15 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 1. **零外部套件純 Rust 核心（`EngineRust/`）：** 編譯為通用靜態函式庫（`libkeykey_engine.a`，零外部 Cargo crate），透過 `macos_ffi.rs` 直接銜接 macOS 內建 `libsqlite3.dylib`、POSIX `mmap` 與 `CoreFoundation`（`CFStringNormalize` NFC 與 CP950/Big5-HKSCS）。
 2. **零拷貝 `KeyKeyLexicon.klm`（`"KKLM2026"` v2）：** 唯讀 POSIX `mmap` 映射與 FNV-1a 完整性校驗，實現低於 1 毫秒冷啟動。
 3. **嚴格離線 `InputMethodKit` 防火牆：** `KeyKey.app/Contents/MacOS/KeyKey` 零網路函式庫符號（編譯期 `nm -u` 強制核驗）；手動更新檢查與強制 `SHA256SUMS.txt` 校驗僅於獨立的 `KeyKeyPreferences.app` 內按需執行。
+4. **凍結 C ABI 與唯讀下游核心：** 61 個 `kk_*` 符號的執行緒／擁有權／panic 收容契約見 [`docs/FFI_CONTRACT.md`](docs/FFI_CONTRACT.md)；`EngineRust/`、`DataTables/` 與 `Tools/BuildDatabase.py` 為上游 `keithligh/KeyKeyWin` 的唯讀下游鏡像，本倉庫不直接修改，且零新增 Cargo crate。
 
 ---
 
 ## 私隱保障與開源詞庫授權
 
 - **輸入法引擎 100% 完全離線：** `KeyKey.app` 不含任何網路程式碼，亦不開啟任何網路連線；您的打字內容與個人詞庫絕不離開本機。
-- **僅於主動點按時檢查更新：** `KeyKeyPreferences.app` 啟動及背景零聯網，僅在您點按「立即檢查更新」時透過 HTTPS 連線至 GitHub Releases 並嚴格核對 `SHA256SUMS.txt`。
+- **僅於主動點按時檢查更新：** `KeyKeyPreferences.app` 啟動及背景零聯網，僅在您點按「立即檢查更新」時透過 HTTPS 連線至 GitHub Releases；專案簽署建置先核對 `KeyKeyMac-UpdateAuth.json` 與 `SHA256SUMS.txt`，預設 `unsigned-unkeyed` 建置則拒絕任何未驗證更新。
+- **本機使用者資料僅限擁有者：** 應用程式管理的 `~/Library/Application Support/KeyKey` 目錄為 `0700`、檔案為 `0600`（含 SQLite 附屬檔），啟動時執行非破壞性有界限遷移並誠實回報殘餘限制。
 - **27 個寬鬆授權語料防火牆（11 個上游來源，`Tools/BuildDatabase.py`）：** 僅採用 `MIT`、`CC0-1.0`、`CC-BY-4.0`、`Apache-2.0` 與 `Unicode-3.0` 資料集（嚴格排除 `GPL`/`LGPL`/`CC-BY-SA`/`ODbL`/`NC`/`BSD-3-Clause`）。完整授權與校驗紀錄見 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)、`.pkg` 授權頁面及 **偏好設定 → 關於 → 檢視授權與鳴謝…**。
 
 ---
@@ -268,12 +270,21 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 ## 發佈信任與簽署狀態（Release Trust & Verification）
 
 - **目前公開發佈狀態：未簽署／未公證（ad-hoc 簽署）。** 本分支現時發佈的 `.pkg` 與 `.dmg` 沒有 Apple Developer ID 簽署，且未經 Apple 公證（Apple 並未驗證此版本）；macOS Gatekeeper 會顯示警告，屬預期行為。信任錨點是**官方原始碼儲存庫**加上**您獨立核對的 SHA-256**，請依[下載及安裝](#下載及安裝)的 `SHA256SUMS.txt` 校驗步驟自行確認後再安裝。
-- **信任模型的限制：** 現時沒有獨立的專案簽署金鑰，也沒有 Apple 身分驗證。更新程式（`KeyKeyPreferences.app`）會嚴格核對 `SHA256SUMS.txt`、預期的 owner/repo/tag 下載路徑，以及 GitHub API 提供的 `sha256` 資產摘要（若有提供）；但安裝檔與校驗清單同樣來自 GitHub Releases 的**同一發佈通道**，因此這屬於同一通道內的縱深防禦（defense-in-depth），**不等同**於獨立專案金鑰的真實性保證。獨立的分離式簽章（detached-signature）介面已預留但**尚未啟用**。
-- **更新程式行為：** 僅在使用者主動點按時於 `KeyKeyPreferences.app` 內透過 HTTPS 查詢；核對通過後先顯示已驗證的 SHA-256 與檔名，必須由您明確點按 **「開啟安裝程式」（Open Installer）** 才會開啟安裝檔，**絕不自動開啟**；任何失敗都會以本地化訊息說明並提供重試、開啟發佈頁面手動核對或從原始碼編譯的指引。
+- **專案更新真實性（Ed25519 分離式簽章）：** 發佈可附帶由離線維護者金鑰簽署的 `KeyKeyMac-UpdateAuth.json` 真實性聲明（Apple CryptoKit `Curve25519.Signing`）；應用程式只信任建置時由 `Tools/release-channel.conf` 的 `update_public_keys` 固定於 `KeyKeyBuildConfig` 的公鑰（1–2 把金鑰支援分階段輪換）。聲明以規範化位元組綁定發佈通道（owner/repo）、tag、版本、安裝檔名稱、`SHA256SUMS.txt` 摘要、安裝檔摘要與金鑰指紋（`key_fingerprint`）。任何缺漏、重複、格式錯誤／非規範化、未知或錯誤金鑰、重放、超大輸入或綁定不符，都會在建立暫存目錄或下載前 fail closed；驗證通過的 UI 會顯示已固定的金鑰指紋。
+- **誠實的未固定金鑰模式（`unsigned-unkeyed`）：** 預設設定不含任何 `update_public_keys`，因此預設建置模式為 `unsigned-unkeyed`：應用程式內更新程式會拒絕檢查、下載、暫存或開啟任何更新，**絕不退回以校驗清單作為唯一信任**，並以本地化訊息引導您由官方發佈頁面手動核對 `SHA256SUMS.txt` 的 SHA-256，或由原始碼自行建置。未簽署版本絕不會被標示為已由專案簽署；Apple 簽署模式（`dist/SIGNING_MODE` 的 `unsigned-unnotarized`／`signed-notarized`）與專案更新真實性模式（`unsigned-unkeyed`／`project-signed`）分開追蹤，兩者互不代替。
+- **信任模型的界線（同一發佈通道）：** 在未固定金鑰模式下，`SHA256SUMS.txt`、預期的 owner/repo/tag 下載路徑與 GitHub API 提供的 `sha256` 資產摘要同樣來自 GitHub Releases 的**同一發佈通道**，只屬通道內的縱深防禦（defense-in-depth），因此本專案選擇在未固定專案金鑰時拒絕應用程式內更新，而不是假裝已完成獨立真實性驗證。Apple Developer ID／公證（notarization）身分驗證是另一項獨立前置條件。
+- **離線金鑰工具與保管：** 金鑰生成／指紋／簽署／驗證工具為 `Tools/release/keykey-update-auth.swift`（`keygen`、`fingerprint`、`sign`、`verify`，僅用 Apple CryptoKit，無網路），發佈真實性守門為 `Tools/release/verify-release-assets.sh`；私鑰永不出現在儲存庫、`dist/`、`build/`、CI 或日誌中。保管、備份、指紋固定與分階段輪換規則見 [`docs/KEY_CUSTODY.md`](docs/KEY_CUSTODY.md)。
+- **本機使用者資料權限（僅限擁有者，owner-only）：** 應用程式管理的使用者資料根目錄（預設 `~/Library/Application Support/KeyKey`）及其目錄為 `0700`、檔案為 `0600`；涵蓋偏好 `.plist`、罐頭訊息、自訂關聯／英譯文字、自訂 `.cin` 碼表、重載標記、詞庫 SQLite 資料庫與其 `-wal`／`-shm`／`-journal`／`.epoch` 附屬檔。新寫入自建立起即為 `0600`，原子替換只會收緊、絕不擴大權限並移除 setuid／setgid／sticky 特殊位元。啟動與偏好設定載入時會執行有界限（預設 20,000 個項目／2.0 秒，可用 `KEYKEY_PERMISSION_MIGRATION_MAX_ENTRIES`／`KEYKEY_PERMISSION_MIGRATION_MAX_SECONDS` 覆寫）、冪等且非破壞性的遷移（migration，`KeyKeyUserDataPermissions`）：絕不跟隨符號連結、跳過硬連結（hardlink）／非一般檔案／其他使用者擁有項目，不刪除、不截斷、不移動、不強制清除不可變旗標、不對根目錄以外路徑 chmod。殘餘（residual）限制會誠實回報而非過度宣稱：明確擴充 ACL 不會被剝除、硬連結會被略過、不可寫入（unwritable）／不可變更／root 擁有的舊項目維持不動，SQLite 附屬檔由共用 Rust 引擎建立，存在毫秒級 create→chmod 窗口（由 `0700` 父目錄與鎖內收緊緩解）。失敗只會產生非致命警告（精簡 `NSLog` 與非模態偏好設定提示），不阻擋啟動或打字。解除安裝程式預設安全保留 `~/Library/Application Support/KeyKey`，只在明確要求（`--purge-user-data`）時清除；安裝程式只修復 `~/Library`、`~/Library/Input Methods`、`~/Library/Caches` 的 `0700` 權限，絕不觸碰使用者資料根目錄。完整事實見 [`docs/SYSTEM_KNOWLEDGE.md`](docs/SYSTEM_KNOWLEDGE.md)。
+- **引擎邊界與執行緒契約：** 凍結的 61 個 `kk_*` C ABI 符號契約（[`docs/FFI_CONTRACT.md`](docs/FFI_CONTRACT.md)）定義執行緒類別、擁有權／`kk_bytes_free` 規則、每個匯出函式的 panic 收容（`catch_unwind`）與安全回退；Swift 端以 `NSRecursiveLock` 落實鎖紀律（`KeyKeyRuntime`、`KeyKeyPlistHandle`、`KeyKeyPhraseBridge`），靜態稽核 `Tools/check-ffi-contract.py` 拒絕未加鎖呼叫點。確定性 C property／mutation／concurrency harness（`Tools/tests/kk_abi_property.c`，涵蓋全部 61 個符號的有效與畸形案例）在正常、ASan 與 TSan 下執行（`./Tools/run-c-abi-tests.sh`、`./Tools/run-sanitizer-tests.sh asan|tsan`），另有 Swift 邊界 fuzz／誤用／並行測試 `MacOS/Tests/KeyKeyM2BoundaryFuzzTests.swift`。`EngineRust/` 維持唯讀下游鏡像，零新增 Rust crate。
+- **可靠且有時限的測試與真實計數：** 所有測試層級都經 `Tools/run-with-timeout.py` 包裝，逾時（timeout）預設集中於 `Tools/test-timeouts.env`（行程群組終止、exit 124／`[TIMEOUT]`）；每次執行使用獨立暫存根目錄與環境（`KEYKEY_TEST_ROOT`、`KEYKEY_UPDATE_STAGING_ROOT`、`KEYKEY_KEEP_TEST_TMP=1`），以 hermetic 隔離方式互相獨立可並行。單一夾具入口為 `bash Tools/run-fixture-tests.sh`；測試計數由原始碼推導並以 `python3 Tools/test-inventory.py --check-docs` 核對文件（真實計數：126 Rust 單元 + 12 ABI + 5 Unicode，另加 61 符號 C property harness、M2 Swift 測試套件 `KeyKeyM2*Tests` 與 Python／shell 夾具套件）；表面覆蓋與手動專用理由由 `python3 Tools/test-surface-inventory.py --repo-root .` 與 `Tools/test-surface-map.json` 檢查（`Tools/ScreenshotGen.swift` 僅手動使用，附型別檢查冒煙測試）。
+- **macOS 平台能力探測、安裝程式擺放與隔離屬性誠實性：** 系統整合一律經 `MacOS/Shared/KeyKeyPlatformGuards.swift` 的能力探測與具型別回退（HIToolbox 私有符號、TIS 屬性／偏好／狀態、輸入來源列表、pasteboard 快取、`IntlDataCache`、`lsregister`、選單徽章、`NSWorkspace`／`NSSound`、面板層級），缺少能力時安全降級並記錄診斷，不會強制轉型崩潰；完整回退矩陣（fallback matrix）見 [`docs/SYSTEM_KNOWLEDGE.md`](docs/SYSTEM_KNOWLEDGE.md)。安裝程式擺放（placement）一律「先驗證、後修改」（validate-before-modify）：`KeyKeyBundleValidator` 在 `KeyKeyBundleDeployer` 建立父目錄或改動目標前驗證套件（真實目錄、無符號連結、必要執行檔、`Info.plist` 身分／版本、巢狀偏好設定 App 與簽署等級）；`postinstall` 在解壓前先以白名單核對封存項目（拒絕絕對路徑、`..` 穿越、符號連結、硬連結、裝置／FIFO 等），再驗證解壓後的套件與 root 擁有的 `expected-signing-class.txt` 標記（`adhoc` 或 `developer-id`，fail closed）；採同磁碟區原子交換、回滾與清理，失敗時保留舊安裝。隔離屬性（quarantine）只在完成驗證後、針對應用程式內部的暫存路徑移除，絕不對使用者下載檔或全域路徑操作，且絕不建議全域停用 Gatekeeper。安裝程式不使用 `/usr/bin/sudo`、不執行暫存二進位檔、不終止 ExtensionKit／TextInput 代理程序；`dist/SIGNING_MODE` 維持誠實標示。
+- **更新程式行為：** 僅在使用者主動點按時於 `KeyKeyPreferences.app` 內透過 HTTPS 查詢（啟動與背景零聯網）；專案簽署模式下先驗證 `KeyKeyMac-UpdateAuth.json` 聲明（固定金鑰指紋與所有綁定），再核對 `SHA256SUMS.txt`、預期的 owner/repo/tag 下載路徑、安裝檔摘要一致，才建立 `0700` 暫存目錄與 `0600` 安裝檔；未固定金鑰模式則在連網前直接拒絕。核對通過後先顯示已驗證的檔名、SHA-256（及專案簽署模式的金鑰指紋），必須由您明確點按 **「開啟安裝程式」（Open Installer）** 才會開啟安裝檔（**絕不自動開啟**）；任何失敗都會以本地化訊息說明並提供重試、開啟發佈頁面手動核對或從原始碼編譯的指引。
 - **建置時決定的發佈通道：** 更新通道於建置時由 `Tools/release-channel.conf` 決定，沒有執行期切換選項。本分支（fork）建置指向 `HarryW00/KeyKeyMac`；上游儲存庫 `keithligh/KeyKeyMac` 的建置則指向 `keithligh/KeyKeyMac`（上游匯出時會重設此設定）。實際生效通道會顯示於應用程式「關於」、更新介面與發佈說明文件。
-- **發佈說明流程：** 公開發佈的版本說明以人工整理的 [`ReleaseNotes.md`](ReleaseNotes.md) 為唯一來源，發佈工作流程會依實際建置模式（`dist/SIGNING_MODE`：`unsigned-unnotarized` 或 `signed-notarized`）在最前面加上產生的雙語簽署狀態提示，並可附加自動產生的版本比較頁尾；簽署版本不會保留過時的未簽署警告。
-- **未來簽署／公證啟用路徑：** 本機建置需同時設定 `APPLE_DEV_ID_APP`、`APPLE_DEV_ID_INSTALLER`、`APPLE_NOTARY_PROFILE`（可選 `APPLE_NOTARY_KEYCHAIN`）；三者必須完整一致，部分設定或缺漏會在建置前直接失敗，任何簽署／公證／裝訂／驗證失敗都會中止，**絕不靜默降級**為 ad-hoc。簽署模式下 `.pkg` 與 `.dmg` **兩者**都必須通過 Developer ID 簽名、公證狀態為 `Accepted`、`stapler validate` 裝訂驗證與 Gatekeeper `spctl` 評估後才可上載。
+- **發佈說明流程：** 公開發佈的版本說明以人工整理的 [`ReleaseNotes.md`](ReleaseNotes.md) 為唯一來源，發佈工作流程會依實際建置模式（`dist/SIGNING_MODE`：`unsigned-unnotarized` 或 `signed-notarized`）在最前面加上產生的雙語簽署狀態提示，並可附加自動產生的版本比較頁尾；已簽署版本（當 Apple 憑證可用時）不會保留過時的未簽署警告。
+- **Apple Developer ID 簽署／公證啟用路徑（憑證目前不可用）：** 本里程碑**沒有** Apple Developer Program 會員資格、Developer ID Application／Installer 憑證或公證憑證，因此**無法**產出真正已簽署並公證的公開產物；公開建置維持誠實的未簽署／ad-hoc 模式。當憑證可用時，本機建置需同時設定 `APPLE_DEV_ID_APP`、`APPLE_DEV_ID_INSTALLER`、`APPLE_NOTARY_PROFILE`（可選 `APPLE_NOTARY_KEYCHAIN`）；三者必須完整一致，部分設定或缺漏會在建置前直接失敗，任何簽署／公證／裝訂／驗證失敗都會中止，**絕不靜默降級**為 ad-hoc。簽署模式下 `.pkg` 與 `.dmg` **兩者**都必須通過 Developer ID 簽名、公證狀態為 `Accepted`、`stapler validate` 裝訂驗證與 Gatekeeper `spctl` 評估後才可上載。
 - **Fork CI 憑證與發佈設定：** 憑證匯入與 fork 發佈通道接線由 fork 專屬的發佈工作流程負責，使用以下 GitHub Actions Secrets：`APPLE_DEV_ID_APP_CERT_P12_BASE64`、`APPLE_DEV_ID_APP_CERT_PASSWORD`、`APPLE_DEV_ID_INSTALLER_CERT_P12_BASE64`、`APPLE_DEV_ID_INSTALLER_CERT_PASSWORD`、`APPLE_NOTARY_APPLE_ID`、`APPLE_NOTARY_TEAM_ID`、`APPLE_NOTARY_PASSWORD`；fork 亦設定 Repo Variable `KEYKEY_EXTERNAL_RELEASE_WORKFLOW=true`，令通用未簽署工作流程略過重複的 tag 發佈，由 fork 工作流程主導發佈。上游 PR 只包含與儲存庫無關的輔助程式與驗證邏輯，沒有憑證時自動略過（no-op），不會帶入任何 fork 憑證名稱或通道設定。
+- **供應鏈與建置出處政策：** 所有第三方 GitHub Actions 以完整 40-hex commit SHA 搭配版本註解固定於 `Tools/ci-actions.conf`；Rust 穩定版 `1.98.1`、淨化器 nightly `nightly-2026-12-30` 與目標平台固定於 `Tools/ci-toolchains.env`；每個工作流程宣告最小權限（least privilege）與 `persist-credentials: false`，fork 簽署憑證僅於 fork 專屬工作流程的專用暫時鑰匙圈步驟注入並以 `if: always()` 清理。公開儲存庫的建置出處證明由 `actions/attest-build-provenance` 產生且 fail closed（驗證指令 `gh attestation verify` 見文件）；私有或未支援儲存庫只發出誠實通知、不宣稱任何 provenance。fork 專屬與上游可合併檔案的邊界由 `python3 Tools/audit-privacy-license.py --repo-root . --upstream-mode` 強制執行；完整政策見 [`docs/SUPPLY_CHAIN.md`](docs/SUPPLY_CHAIN.md)。
+- **維護者發佈程序與剩餘外部前置條件：** 完整維護者專用程序見 [`docs/RELEASE_PROCEDURE.md`](docs/RELEASE_PROCEDURE.md)，M2 發佈材料草稿見 [`docs/RELEASE_MATERIALS_M2.md`](docs/RELEASE_MATERIALS_M2.md)（僅為維護者草稿，不是發佈公告，無新版本標題），草稿 PR 範本見 [`docs/PR_M2_DRAFT.md`](docs/PR_M2_DRAFT.md)。**尚未完成的外部前置條件與排除項目：**（1）Apple Developer Program 會員資格、Developer ID 憑證與公證憑證目前不可用，真實已簽署／公證的公開產物仍受阻，未簽署路徑可執行且誠實；（2）離線專案更新簽署金鑰的保管與輪換預設尚未推行（預設 `unsigned-unkeyed`，應用程式內更新拒絕未驗證更新，請手動核對 SHA-256 或由原始碼建置）；（3）對 `keithligh/KeyKeyMac` 的上游（upstream）PR 與 `keithligh/KeyKeyWin` 共用核心工作已明確排除／延後；（4）版本升級、標籤建立與發佈均為維護者在審查與合併後才執行的步驟。本里程碑僅以 `feature/keykeymac-m2-hardening` 對 `main` 的一份 draft PR 交付，**尚未合併、未建立標籤、未發佈任何新版本、亦未升級版本（canonical `1.1.3`）**。
 - 完整授權與語料出處見 [`LICENSE.txt`](LICENSE.txt)（MIT）與 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；發佈信任提示同時見於 [`ReleaseNotes.md`](ReleaseNotes.md) 與安裝程式畫面（Welcome／Conclusion）。
 
 ---
@@ -286,7 +297,7 @@ shasum -a 256 ~/Downloads/KeyKeyMac-${VERSION}.pkg
 # 0. 安裝 Apple Silicon 與 Intel Rust 目標
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
-# 1. 完整通用編譯 + Rust 測試 (126 單元 + 12 ABI + 5 Unicode) + C ABI 冒煙測試 + 私隱／授權來源稽核 + KeyKeyMacTests + .pkg/.dmg 打包
+# 1. 完整通用編譯 + Rust 測試 (126 單元 + 12 ABI + 5 Unicode) + C ABI 冒煙測試 + C ABI property harness + 新 M2 Swift 測試套件（KeyKeyM2*Tests）+ 私隱／授權來源稽核 + KeyKeyMacTests + .pkg/.dmg 打包
 #    預設未簽署模式：產出 ad-hoc 檔案，dist/SIGNING_MODE 記錄為 unsigned-unnotarized
 ./Tools/build-macos.sh --package
 
@@ -316,12 +327,12 @@ python3 Tools/audit-privacy-license.py --repo-root . --source-only
 # 8. 私隱／授權稽核：打包後產物稽核（.pkg／.dmg／stage 套件）
 python3 Tools/audit-privacy-license.py --repo-root . --artifacts-only
 
-# 9. Python／shell 夾具測試與 KeyKeyWin 同步守門驗證器（與 CI 相同）
-for t in test_config_version test_audit_privacy_license test_render_notes test_release_docs test_ci_workflows test_sync_guards; do
-  python3 "Tools/tests/$t.py"
-done
-bash Tools/tests/test_release_pipeline.sh
+# 9. Python／shell 夾具測試、KeyKeyWin 同步守門驗證器、FFI 契約與測試清單／表面覆蓋檢查（與 CI 相同）
+bash Tools/run-fixture-tests.sh
 python3 Tools/verify-sync-guards.py --repo-root .
+python3 Tools/check-ffi-contract.py --repo-root .
+python3 Tools/test-inventory.py --check-docs
+python3 Tools/test-surface-inventory.py --repo-root .
 ```
 
 ---

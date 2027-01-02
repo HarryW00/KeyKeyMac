@@ -136,6 +136,45 @@ public enum KeyKeyUpdateStrings {
                 zhCN: "请重试，检查文件权限，或打开已验证文件或发布页面手动处理。",
                 en: "Retry, check file permissions, or open the verified file or release page manually."
             )
+        case .unsignedBuild:
+            title = KeyKeyLocalization.t(
+                lang,
+                zhHK: "此版本未設定專案金鑰（unsigned-unkeyed）",
+                zhCN: "此版本未设置项目密钥（unsigned-unkeyed）",
+                en: "Update authenticity unavailable (unsigned/unkeyed build)"
+            )
+            guidance = KeyKeyLocalization.t(
+                lang,
+                zhHK: "此未簽署/無金鑰版本沒有內建專案公鑰，無法在程式內確認更新真實性，因此拒絕下載、暫存或開啟更新。請不要安裝；請開啟官方發佈頁面下載並手動核對 SHA-256，或從原始碼自行建置。",
+                zhCN: "此未签署/无密钥版本没有内置项目公钥，无法在程序内确认更新真实性，因此拒绝下载、暂存或打开更新。请不要安装；请打开官方发布页面下载并手动核对 SHA-256，或从源代码自行构建。",
+                en: "This unsigned/unkeyed build has no pinned project key, so update authenticity cannot be confirmed in the app and check/download/staging/opening are refused. Do not install an update from here; download from the official release page and check its SHA-256 manually, or build from source."
+            )
+        case .missingAuthenticity:
+            title = KeyKeyLocalization.t(
+                lang,
+                zhHK: "缺少更新真實性聲明",
+                zhCN: "缺少更新真实性声明",
+                en: "Missing update authenticity statement"
+            )
+            guidance = KeyKeyLocalization.t(
+                lang,
+                zhHK: "此版本沒有可用的真實性聲明，無法確認更新真偽，因此拒絕下載、暫存或開啟。請不要安裝此檔案；請開啟官方發佈頁面手動核對 SHA-256，或從原始碼自行建置。",
+                zhCN: "此版本没有可用的真实性声明，无法确认更新真伪，因此拒绝下载、暂存或打开。请不要安装此文件；请打开官方发布页面手动核对 SHA-256，或从源代码自行构建。",
+                en: "This release does not provide a usable authenticity statement, so the update cannot be authenticated and is refused before staging. Do not install this file; check its SHA-256 manually on the official release page, or build from source."
+            )
+        case .invalidAuthenticity:
+            title = KeyKeyLocalization.t(
+                lang,
+                zhHK: "更新真實性聲明無效或不符",
+                zhCN: "更新真实性声明无效或不符",
+                en: "Invalid or mismatched update authenticity statement"
+            )
+            guidance = KeyKeyLocalization.t(
+                lang,
+                zhHK: "真實性聲明未通過驗證，或與此版本的專案金鑰、通道、標籤、版本或檔案不符，因此拒絕下載、暫存或開啟。請不要安裝；請開啟官方發佈頁面手動核對 SHA-256、從原始碼自行建置，或若專案已替換金鑰請更新應用程式。",
+                zhCN: "真实性声明未通过验证，或与此版本的项目密钥、通道、标签、版本或文件不符，因此拒绝下载、暂存或打开。请不要安装；请打开官方发布页面手动核对 SHA-256、从源代码自行构建，或若项目已替换密钥请更新应用程序。",
+                en: "The authenticity statement failed validation or does not match this release's pinned project key, channel, tag, version, or asset, so the update is refused before staging. Do not install it; check SHA-256 manually on the official release page, build from source, or update the app if the project rotated its key."
+            )
         }
         return KeyKeyUpdateText(
             title: title,
@@ -147,6 +186,7 @@ public enum KeyKeyUpdateStrings {
     public static func verifiedText(
         assetName: String,
         sha256: String,
+        authenticity: KeyKeyVerifiedAuthenticity? = nil,
         lang: String
     ) -> KeyKeyUpdateText {
         let title = KeyKeyLocalization.t(
@@ -155,13 +195,30 @@ public enum KeyKeyUpdateStrings {
             zhCN: "SHA-256 校验通过",
             en: "SHA-256 verified"
         )
-        let guidance = KeyKeyLocalization.t(
-            lang,
-            zhHK: "已驗證安裝檔 \(assetName) 的 SHA-256：\(sha256)。請核對無誤後，再點擊「開啟安裝檔」。",
-            zhCN: "已验证安装文件 \(assetName) 的 SHA-256：\(sha256)。请核对无误后，再点击“打开安装文件”。",
-            en: "Verified SHA-256 for \(assetName): \(sha256). Review it before clicking Open Installer."
-        )
-        return KeyKeyUpdateText(title: title, guidance: guidance, detail: sha256)
+        let provenance: String
+        let guidance: String
+        let detail: String
+        if let authenticity = authenticity {
+            provenance = authenticity.keyProvenance
+            guidance = KeyKeyLocalization.t(
+                lang,
+                zhHK: "已驗證安裝檔 \(assetName) 的 SHA-256：\(sha256)。專案簽署：\(authenticity.algorithm) / \(provenance)（指紋 \(authenticity.keyFingerprint)）。請核對無誤後，再點擊「開啟安裝檔」。",
+                zhCN: "已验证安装文件 \(assetName) 的 SHA-256：\(sha256)。项目签名：\(authenticity.algorithm) / \(provenance)（指纹 \(authenticity.keyFingerprint)）。请核对无误后，再点击“打开安装文件”。",
+                en: "Verified SHA-256 for \(assetName): \(sha256). Project signature: \(authenticity.algorithm) / \(provenance) (fingerprint \(authenticity.keyFingerprint)). Review it before clicking Open Installer."
+            )
+            detail = "\(sha256)\n\(authenticity.algorithm) \(authenticity.statementAssetName) \(authenticity.keyFingerprint)"
+        } else {
+            provenance = ""
+            guidance = KeyKeyLocalization.t(
+                lang,
+                zhHK: "已驗證安裝檔 \(assetName) 的 SHA-256：\(sha256)。請核對無誤後，再點擊「開啟安裝檔」。",
+                zhCN: "已验证安装文件 \(assetName) 的 SHA-256：\(sha256)。请核对无误后，再点击“打开安装文件”。",
+                en: "Verified SHA-256 for \(assetName): \(sha256). Review it before clicking Open Installer."
+            )
+            detail = sha256
+        }
+        _ = provenance
+        return KeyKeyUpdateText(title: title, guidance: guidance, detail: detail)
     }
 
     public static func updateAvailableText(version: String, lang: String) -> KeyKeyUpdateText {
