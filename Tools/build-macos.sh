@@ -168,7 +168,7 @@ for ARCH in arm64 x86_64; do
     -import-objc-header "$ROOT_DIR/include/keykey_engine_ffi.h" \
     "${SHARED_SRCS[@]}" "${IME_SRCS[@]}" \
     "$UNIV_DIR/libkeykey_engine.a" \
-    -lsqlite3 -framework CoreFoundation -framework CoreText -framework Carbon -framework InputMethodKit -framework AppKit \
+    -lsqlite3 -framework CoreFoundation -framework CoreText -framework Carbon -framework InputMethodKit -framework AppKit -framework Security \
     -o "$BUILD_DIR/KeyKey-${ARCH}"
 
   python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label "swiftc-prefs-${ARCH}" --phase build \
@@ -178,7 +178,7 @@ for ARCH in arm64 x86_64; do
     -import-objc-header "$ROOT_DIR/include/keykey_engine_ffi.h" \
     "${SHARED_SRCS[@]}" "${PREFS_SRCS[@]}" "$BUILD_CONFIG_SWIFT" \
     "$UNIV_DIR/libkeykey_engine.a" \
-    -lsqlite3 -framework CoreFoundation -framework CoreText -framework AppKit -framework SwiftUI -framework CryptoKit \
+    -lsqlite3 -framework CoreFoundation -framework CoreText -framework AppKit -framework SwiftUI -framework CryptoKit -framework Security \
     -o "$BUILD_DIR/KeyKeyPreferences-${ARCH}"
 done
 
@@ -321,7 +321,7 @@ run_test_tiers() {
     "${IME_TEST_SRCS[@]}" \
     "${LEGACY_TEST_SRCS[@]}" \
     "$UNIV_DIR/libkeykey_engine.a" \
-    -lsqlite3 -framework CoreFoundation -framework CoreText -framework AppKit -framework Carbon -framework InputMethodKit -framework SwiftUI -framework CryptoKit \
+    -lsqlite3 -framework CoreFoundation -framework CoreText -framework AppKit -framework Carbon -framework InputMethodKit -framework SwiftUI -framework CryptoKit -framework Security \
     -o "$UNIV_DIR/KeyKeyMacTests"
 
   python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label run-golden-tests --phase test \
@@ -352,7 +352,7 @@ run_test_tiers() {
       -import-objc-header "$ROOT_DIR/include/keykey_engine_ffi.h" \
       "${M2_SUITE_SRCS[@]}" \
       "$UNIV_DIR/libkeykey_engine.a" \
-      -lsqlite3 -framework CoreFoundation -framework CoreText -framework AppKit -framework Carbon -framework InputMethodKit -framework SwiftUI -framework CryptoKit \
+      -lsqlite3 -framework CoreFoundation -framework CoreText -framework AppKit -framework Carbon -framework InputMethodKit -framework SwiftUI -framework CryptoKit -framework Security \
       -o "$UNIV_DIR/$M2_SUITE_NAME"
 
     python3 "$ROOT_DIR/Tools/run-with-timeout.py" --label "run-${M2_SUITE_NAME}" --phase test \
@@ -370,9 +370,38 @@ if [[ "$INSTALL_USER" -eq 1 ]]; then
   killall KeyKey 2>/dev/null || true
   mkdir -p "$HOME/Library/Input Methods" "$HOME/Library/Caches"
   INSTALL_STAGE="$(mktemp -d "$HOME/Library/Caches/com.keithli.KeyKey.stage.XXXXXX")"
+  INSTALL_STAGE_ACTIVE=1
+  cleanup_install_stage() {
+    local rc=$?
+    trap - EXIT INT TERM
+    if [[ "${INSTALL_STAGE_ACTIVE:-0}" == "1" && -n "${INSTALL_STAGE:-}" && -d "$INSTALL_STAGE" ]]; then
+      rm -rf -- "$INSTALL_STAGE" 2>/dev/null || true
+    fi
+    INSTALL_STAGE_ACTIVE=0
+    return "$rc"
+  }
+  trap cleanup_install_stage EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if ! chmod 700 "$INSTALL_STAGE" || [[ "$(stat -f '%Lp' "$INSTALL_STAGE" 2>/dev/null || true)" != "700" ]]; then
+    echo "[ERROR] Failed to create private 0700 install staging directory." >&2
+    exit 1
+  fi
   cp -R "$APP_BUNDLE" "$INSTALL_STAGE/KeyKey.app"
-  "$APP_BUNDLE/Contents/MacOS/KeyKey" --deploy-bundle "$INSTALL_STAGE/KeyKey.app" "$HOME/Library/Input Methods/KeyKey.app"
-  rm -rf "$INSTALL_STAGE"
+  EXPECTED_INSTALL_SIGNING_CLASS="adhoc"
+  if [[ "$SIGNED_MODE" -eq 1 ]]; then
+    EXPECTED_INSTALL_SIGNING_CLASS="developer-id"
+  fi
+  # The freshly built app's CLI deploys the staged copy via KeyKeyBundleDeployer
+  # (validates staged bundle and target before the atomic swap); the staged copy is never executed.
+  "$APP_BUNDLE/Contents/MacOS/KeyKey" \
+    --deploy-bundle "$INSTALL_STAGE/KeyKey.app" "$HOME/Library/Input Methods/KeyKey.app" \
+    --expect-signing "$EXPECTED_INSTALL_SIGNING_CLASS"
+  if [[ ! -x "$HOME/Library/Input Methods/KeyKey.app/Contents/MacOS/KeyKey" ]]; then
+    echo "[ERROR] Deployed KeyKey.app is missing its executable." >&2
+    exit 1
+  fi
+  cleanup_install_stage
   USER_CACHE_DIR="$(/usr/bin/getconf DARWIN_USER_CACHE_DIR 2>/dev/null || true)"
   case "$USER_CACHE_DIR" in
     /var/folders/*|/private/var/folders/*)
@@ -425,10 +454,29 @@ if [[ "$MAKE_PACKAGES" -eq 1 ]]; then
   rm -rf "$PKG_ROOT" "$PKG_SCRIPTS" "$PKG_COMP" "$PKG_UNSIGNED" "$PKG_OUT"
   mkdir -p "$PKG_ROOT" "$PKG_SCRIPTS"
   (cd "$STAGE_DIR" && COPYFILE_DISABLE=1 tar -czf "$PKG_ROOT/KeyKey.app.tgz" KeyKey.app)
+  EXPECTED_SIGNING_CLASS_MARKER="$PKG_ROOT/expected-signing-class.txt"
+  if [[ "$SIGNED_MODE" -eq 1 ]]; then
+    EXPECTED_MARKER_CLASS="developer-id"
+  else
+    EXPECTED_MARKER_CLASS="adhoc"
+  fi
+  printf '%s\n' "$EXPECTED_MARKER_CLASS" > "$EXPECTED_SIGNING_CLASS_MARKER"
+  chmod 0644 "$EXPECTED_SIGNING_CLASS_MARKER"
   cp -X "$ROOT_DIR/Packaging/macOS/scripts/preinstall" "$PKG_SCRIPTS/preinstall"
   cp -X "$ROOT_DIR/Packaging/macOS/scripts/postinstall" "$PKG_SCRIPTS/postinstall"
   chmod 755 "$PKG_SCRIPTS/preinstall" "$PKG_SCRIPTS/postinstall"
-  xattr -c "$PKG_ROOT/KeyKey.app.tgz" "$PKG_SCRIPTS/preinstall" "$PKG_SCRIPTS/postinstall" 2>/dev/null || true
+  xattr -c "$PKG_ROOT/KeyKey.app.tgz" "$EXPECTED_SIGNING_CLASS_MARKER" "$PKG_SCRIPTS/preinstall" "$PKG_SCRIPTS/postinstall" 2>/dev/null || true
+  MARKER_MODE="$(stat -f '%Lp' "$EXPECTED_SIGNING_CLASS_MARKER" 2>/dev/null || true)"
+  MARKER_CONTENT="$(tr -d ' \t\r\n' < "$EXPECTED_SIGNING_CLASS_MARKER" 2>/dev/null || true)"
+  if [[ "$MARKER_MODE" != "644" ]]; then
+    echo "[ERROR] expected-signing-class.txt must be mode 0644 (got '${MARKER_MODE}')." >&2
+    exit 1
+  fi
+  if [[ "$MARKER_CONTENT" != "$EXPECTED_MARKER_CLASS" ]]; then
+    echo "[ERROR] expected-signing-class.txt mismatch: SIGNED_MODE=${SIGNED_MODE} requires '${EXPECTED_MARKER_CLASS}' (got '${MARKER_CONTENT}')." >&2
+    exit 1
+  fi
+  echo "[INFO] Packaged expected-signing-class marker: ${MARKER_CONTENT} (mode ${MARKER_MODE})"
 
   COPYFILE_DISABLE=1 pkgbuild \
     --root "$PKG_ROOT" \
@@ -486,17 +534,20 @@ if [[ "$MAKE_PACKAGES" -eq 1 ]]; then
   fi
 
   (cd "$DIST_DIR" && shasum -a 256 "KeyKeyMac-${VERSION}.pkg" "KeyKeyMac-${VERSION}-Universal.dmg" > SHA256SUMS.txt)
-  rm -rf "$PKG_ROOT" "$PKG_SCRIPTS" "$PKG_RES" "$DMG_STAGE"
+  # Keep build/pkg-root (including expected-signing-class.txt) for post-build inspection.
+  rm -rf "$PKG_SCRIPTS" "$PKG_RES" "$DMG_STAGE"
   ls -lh "$PKG_OUT" "$DMG_OUT"
   cat "$DIST_DIR/SHA256SUMS.txt"
 
   if [[ "$SIGNED_MODE" -eq 1 ]]; then
     bash "$ROOT_DIR/Tools/release/verify-signed-artifacts.sh" --mode signed \
-      --pkg "$PKG_OUT" --dmg "$DMG_OUT" --app-bundle "$APP_BUNDLE" --prefs-bundle "$PREFS_BUNDLE"
+      --pkg "$PKG_OUT" --dmg "$DMG_OUT" --app-bundle "$APP_BUNDLE" --prefs-bundle "$PREFS_BUNDLE" \
+      --expected-signing-class-file "$EXPECTED_SIGNING_CLASS_MARKER"
     printf 'signed-notarized\n' > "$DIST_DIR/SIGNING_MODE"
     echo "[SIGNED] Signed/notarized artifacts verified (pkg + dmg)."
   else
-    bash "$ROOT_DIR/Tools/release/verify-signed-artifacts.sh" --mode unsigned --pkg "$PKG_OUT" --dmg "$DMG_OUT"
+    bash "$ROOT_DIR/Tools/release/verify-signed-artifacts.sh" --mode unsigned --pkg "$PKG_OUT" --dmg "$DMG_OUT" \
+      --expected-signing-class-file "$EXPECTED_SIGNING_CLASS_MARKER"
     printf 'unsigned-unnotarized\n' > "$DIST_DIR/SIGNING_MODE"
     echo "[UNSIGNED] Unsigned/unnotarized artifacts packaged (ad-hoc signed; checksums: $DIST_DIR/SHA256SUMS.txt)."
   fi

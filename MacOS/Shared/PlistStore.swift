@@ -991,6 +991,8 @@ public enum KeyKeyPlistStore {
 }
 
 public enum KeyKeyBundleDeployer {
+    public typealias DeployedBundleVerifier = (KeyKeyValidatedBundle, String) -> KeyKeyBundleValidationError?
+
     private static func clearOwnedImmutableFlag(atPath path: String) {
         var st = stat()
         guard Darwin.lstat(path, &st) == 0 else { return }
@@ -1026,70 +1028,185 @@ public enum KeyKeyBundleDeployer {
         }
     }
 
-    /// Atomically deploys a fully prepared `.app` bundle from a staging path to `targetPath`
-    /// using Darwin's single-transaction `renamex_np(..., RENAME_SWAP)` when `targetPath`
-    /// already exists. When staging resides on a different volume (`EXDEV`), the staged bundle
-    /// is first copied into a same-volume sibling beside `targetPath` so both fresh installs
-    /// and in-place upgrades complete atomically on APFS/HFS+ without any disappearance window
-    /// where running apps watching via `HIToolbox!InputSourceFSEventCallback` could observe
+    private static func posixDeploymentError(_ code: Int32, operation: String) -> NSError {
+        return NSError(
+            domain: NSPOSIXErrorDomain,
+            code: Int(code),
+            userInfo: [NSLocalizedDescriptionKey: "\(operation) failed (errno \(code))."]
+        )
+    }
+
+    private static func deployedVerificationError(
+        validated: KeyKeyValidatedBundle,
+        targetPath: String,
+        customVerifier: DeployedBundleVerifier?
+    ) -> KeyKeyBundleValidationError? {
+        if let customVerifier = customVerifier {
+            return customVerifier(validated, targetPath)
+        }
+        return KeyKeyBundleValidator.verifyDeployedBundle(at: targetPath, expected: validated)
+    }
+
+    /// Atomically deploys a fully prepared `.app` bundle from a staging path to `targetPath`.
+    ///
+    /// The staged bundle is validated up front by `KeyKeyBundleValidator` (real directory/no
+    /// symlinks, bounded walk, executable/Info.plist identity/version, expected signing class)
+    /// and the target path is validated before any parent directory creation or target mutation.
+    /// Only then does it use Darwin's single-transaction `renamex_np(..., RENAME_SWAP)` when
+    /// `targetPath` already exists. When staging resides on a different volume (`EXDEV`), the
+    /// staged bundle is first copied into a same-volume sibling beside `targetPath` so both fresh
+    /// installs and in-place upgrades complete atomically on APFS/HFS+ without any disappearance
+    /// window where running apps watching via `HIToolbox!InputSourceFSEventCallback` could observe
     /// `InputSourceCacheIndex == -1` and memoize `IsSelectCapable = kCFBooleanFalse`.
-    /// Clears user-owned `UF_IMMUTABLE` flags on `targetPath` before swapping. When the target
-    /// filesystem or policy rejects `RENAME_SWAP` (`ENOTSUP` / `EINVAL` / `EPERM` / `EACCES`),
-    /// stages a same-volume sibling first (failing without touching `targetPath` if `parentURL`
-    /// is unwritable) and falls back to a crash-safe same-directory backup-swap with rollback.
-    public static func deployBundleAtomically(stagedPath: String, targetPath: String) throws {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: stagedPath) else {
-            throw NSError(
-                domain: NSPOSIXErrorDomain,
-                code: Int(ENOENT),
-                userInfo: [NSLocalizedDescriptionKey: "Staged bundle does not exist."]
-            )
+    /// Clears user-owned `UF_IMMUTABLE` flags on `targetPath` only after validation succeeds.
+    /// When the target filesystem or policy rejects `RENAME_SWAP` (`ENOTSUP` / `EINVAL` /
+    /// `EPERM` / `EACCES`), stages a same-volume sibling first (failing without touching
+    /// `targetPath` if `parentURL` is unwritable) and falls back to a crash-safe same-directory
+    /// backup-swap with rollback. The deployed bundle is verified (executable + Info.plist
+    /// identity/version) and restored/cleaned on failure; the staged binary is never executed
+    /// and no privileges are escalated.
+    public static func deployBundleAtomically(
+        stagedPath: String,
+        targetPath: String,
+        expectedSigningClass: KeyKeyExpectedSigningClass = .adHocOrUnsigned,
+        signingClassifier: KeyKeyBundleValidator.SigningClassifier? = nil,
+        deployedBundleVerifier: DeployedBundleVerifier? = nil
+    ) throws {
+        let classifier = signingClassifier ?? { KeyKeyBundleSigningClass.classify(at: $0) }
+        let validated: KeyKeyValidatedBundle
+        switch KeyKeyBundleValidator.validateStagedBundle(
+            at: stagedPath,
+            expectedSigningClass: expectedSigningClass,
+            signingClassifier: classifier
+        ) {
+        case .success(let bundle):
+            validated = bundle
+        case .failure(let error):
+            throw error
         }
 
+        switch KeyKeyBundleValidator.validateDeploymentTarget(targetPath: targetPath, stagedPath: stagedPath) {
+        case .success:
+            break
+        case .failure(let error):
+            throw error
+        }
+
+        let fm = FileManager.default
         let stagedURL = URL(fileURLWithPath: stagedPath)
         let targetURL = URL(fileURLWithPath: targetPath)
         let parentURL = targetURL.deletingLastPathComponent()
+
+        // Parent creation happens only after staged bundle and target path validation pass.
         try fm.createDirectory(at: parentURL, withIntermediateDirectories: true)
+
+        // Re-check the target after parent creation (fail closed if a symlink/file appeared).
+        switch KeyKeyBundleValidator.validateDeploymentTarget(targetPath: targetPath, stagedPath: stagedPath) {
+        case .success:
+            break
+        case .failure(let error):
+            throw error
+        }
 
         var targetStat = stat()
         if Darwin.lstat(targetPath, &targetStat) == 0 {
+            let targetKind = targetStat.st_mode & S_IFMT
+            if targetKind == S_IFLNK {
+                throw KeyKeyBundleValidationError.targetInvalid(reason: "target is a symbolic link")
+            }
+            if targetKind != S_IFDIR {
+                throw KeyKeyBundleValidationError.targetInvalid(reason: "target exists and is not a directory bundle")
+            }
             clearOwnedImmutableFlagsRecursively(at: targetURL)
+
             if Darwin.renamex_np(stagedPath, targetPath, UInt32(RENAME_SWAP)) == 0 {
+                if let verifyError = deployedVerificationError(
+                    validated: validated,
+                    targetPath: targetPath,
+                    customVerifier: deployedBundleVerifier
+                ) {
+                    // Swap back so the previous bundle and staged bundle are restored untouched.
+                    if Darwin.renamex_np(stagedPath, targetPath, UInt32(RENAME_SWAP)) != 0 {
+                        throw posixDeploymentError(errno, operation: "rollback swap after deployment verification failure")
+                    }
+                    throw verifyError
+                }
+                try? fm.removeItem(at: stagedURL)
                 return
             }
             let swapErr = errno
             guard swapErr == EXDEV || swapErr == ENOTSUP || swapErr == EINVAL
                 || swapErr == EPERM || swapErr == EACCES else {
-                throw NSError(domain: NSPOSIXErrorDomain, code: Int(swapErr))
+                throw posixDeploymentError(swapErr, operation: "atomic bundle swap")
             }
+
             // Stage beside the target first: proves write access and disk space on target's volume
             // before touching targetPath, and enables same-volume RENAME_SWAP or rollback rename.
             let siblingURL = try copyToSameVolumeSibling(stagedURL, in: parentURL)
-            defer { try? fm.removeItem(at: siblingURL) }
-            if Darwin.renamex_np(siblingURL.path, targetPath, UInt32(RENAME_SWAP)) != 0 {
-                let siblingSwapErr = errno
-                if siblingSwapErr == ENOTSUP || siblingSwapErr == EINVAL
-                    || siblingSwapErr == EPERM || siblingSwapErr == EACCES {
-                    let backupURL = parentURL.appendingPathComponent(".KeyKey.backup.\(getpid()).\(UUID().uuidString)")
-                    guard Darwin.rename(targetPath, backupURL.path) == 0 else {
-                        throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            if Darwin.renamex_np(siblingURL.path, targetPath, UInt32(RENAME_SWAP)) == 0 {
+                if let verifyError = deployedVerificationError(
+                    validated: validated,
+                    targetPath: targetPath,
+                    customVerifier: deployedBundleVerifier
+                ) {
+                    if Darwin.renamex_np(siblingURL.path, targetPath, UInt32(RENAME_SWAP)) != 0 {
+                        throw posixDeploymentError(errno, operation: "rollback sibling swap after deployment verification failure")
                     }
-                    if Darwin.rename(siblingURL.path, targetPath) != 0 {
-                        let renameErr = errno
-                        _ = Darwin.rename(backupURL.path, targetPath)
-                        throw NSError(domain: NSPOSIXErrorDomain, code: Int(renameErr))
-                    }
-                    try? fm.removeItem(at: backupURL)
-                } else {
-                    throw NSError(domain: NSPOSIXErrorDomain, code: Int(siblingSwapErr))
+                    try? fm.removeItem(at: siblingURL)
+                    throw verifyError
                 }
+                try? fm.removeItem(at: siblingURL)
+                try? fm.removeItem(at: stagedURL)
+                return
             }
-            try? fm.removeItem(at: stagedURL)
-            return
+            let siblingSwapErr = errno
+            if siblingSwapErr == ENOTSUP || siblingSwapErr == EINVAL
+                || siblingSwapErr == EPERM || siblingSwapErr == EACCES {
+                let backupURL = parentURL.appendingPathComponent(".KeyKey.backup.\(getpid()).\(UUID().uuidString)")
+                guard Darwin.rename(targetPath, backupURL.path) == 0 else {
+                    let err = errno
+                    try? fm.removeItem(at: siblingURL)
+                    throw posixDeploymentError(err, operation: "backup existing bundle")
+                }
+                guard Darwin.rename(siblingURL.path, targetPath) == 0 else {
+                    let renameErr = errno
+                    _ = Darwin.rename(backupURL.path, targetPath)
+                    try? fm.removeItem(at: siblingURL)
+                    throw posixDeploymentError(renameErr, operation: "install sibling bundle")
+                }
+                if let verifyError = deployedVerificationError(
+                    validated: validated,
+                    targetPath: targetPath,
+                    customVerifier: deployedBundleVerifier
+                ) {
+                    let movedNew = Darwin.rename(targetPath, siblingURL.path) == 0
+                    let restoredOld = Darwin.rename(backupURL.path, targetPath) == 0
+                    if !movedNew || !restoredOld {
+                        throw posixDeploymentError(errno, operation: "rollback backup swap after deployment verification failure")
+                    }
+                    try? fm.removeItem(at: siblingURL)
+                    throw verifyError
+                }
+                try? fm.removeItem(at: backupURL)
+                try? fm.removeItem(at: stagedURL)
+                return
+            }
+            try? fm.removeItem(at: siblingURL)
+            throw posixDeploymentError(siblingSwapErr, operation: "atomic sibling swap")
         }
 
+        // Fresh install (target absent).
         if Darwin.rename(stagedPath, targetPath) == 0 {
+            if let verifyError = deployedVerificationError(
+                validated: validated,
+                targetPath: targetPath,
+                customVerifier: deployedBundleVerifier
+            ) {
+                if Darwin.rename(targetPath, stagedPath) != 0 {
+                    try? fm.removeItem(at: targetURL)
+                }
+                throw verifyError
+            }
             return
         }
 
@@ -1097,14 +1214,22 @@ public enum KeyKeyBundleDeployer {
         if errCode == EXDEV {
             let siblingURL = try copyToSameVolumeSibling(stagedURL, in: parentURL)
             if Darwin.rename(siblingURL.path, targetPath) == 0 {
+                if let verifyError = deployedVerificationError(
+                    validated: validated,
+                    targetPath: targetPath,
+                    customVerifier: deployedBundleVerifier
+                ) {
+                    try? fm.removeItem(at: targetURL)
+                    throw verifyError
+                }
                 try? fm.removeItem(at: stagedURL)
                 return
             }
             let renameErr = errno
             try? fm.removeItem(at: siblingURL)
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(renameErr))
+            throw posixDeploymentError(renameErr, operation: "fresh install from EXDEV sibling")
         }
 
-        throw NSError(domain: NSPOSIXErrorDomain, code: Int(errCode))
+        throw posixDeploymentError(errCode, operation: "fresh bundle install")
     }
 }

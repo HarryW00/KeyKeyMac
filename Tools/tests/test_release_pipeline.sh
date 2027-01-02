@@ -240,6 +240,98 @@ else
   pass "empty pkg fails validation"
 fi
 
+# Expected signing class marker consistency (P-SIGN-01 honest mode labels).
+MARKER_ADHOC="$TMP_DIR/expected-adhoc.txt"
+MARKER_DEV="$TMP_DIR/expected-developer-id.txt"
+printf 'adhoc\n' > "$MARKER_ADHOC"
+printf 'developer-id\n' > "$MARKER_DEV"
+
+LOG="$TMP_DIR/marker-unsigned.log"
+: > "$LOG"
+set +e
+STUB_LOG="$LOG" PATH="$STUB_BIN:$PATH" STUB_CODESIGN_RC=1 STUB_PKGUTIL_RC=1 STUB_STAPLER_RC=1 STUB_SPCTL_RC=1 \
+  "$VERIFY_HELPER" --mode unsigned --pkg "$PKG" --dmg "$DMG" \
+  --expected-signing-class-file "$MARKER_ADHOC" \
+  > "$TMP_DIR/marker-unsigned.out" 2>&1
+rc=$?
+set -e
+if [[ "$rc" -eq 0 ]] &&
+   grep -q "expected-signing-class marker matches mode (adhoc)" "$TMP_DIR/marker-unsigned.out" &&
+   grep -q "\[UNSIGNED\] Skipping signature/notarization/stapling/Gatekeeper checks" "$TMP_DIR/marker-unsigned.out" &&
+   [[ ! -s "$LOG" ]]; then
+  pass "unsigned mode + adhoc marker passes honestly without signing tools"
+else
+  cat "$TMP_DIR/marker-unsigned.out" >&2
+  cat "$LOG" >&2
+  fail "unsigned mode + adhoc marker check (rc=$rc)"
+fi
+
+LOG="$TMP_DIR/marker-signed.log"
+: > "$LOG"
+if env STUB_LOG="$LOG" PATH="$STUB_BIN:$PATH" "$VERIFY_HELPER" --mode signed \
+     --pkg "$PKG" --dmg "$DMG" \
+     --app-bundle "$ART_DIR/KeyKey.app" --prefs-bundle "$ART_DIR/KeyKeyPreferences.app" \
+     --expected-signing-class-file "$MARKER_DEV" \
+     > "$TMP_DIR/marker-signed.out" 2>&1 &&
+   grep -q "expected-signing-class marker matches mode (developer-id)" "$TMP_DIR/marker-signed.out" &&
+   grep -q "\[PASS\] Signed artifact verification passed (pkg + dmg)" "$TMP_DIR/marker-signed.out"; then
+  pass "signed mode + developer-id marker passes after full verification"
+else
+  cat "$TMP_DIR/marker-signed.out" >&2
+  cat "$LOG" >&2
+  fail "signed mode + developer-id marker check"
+fi
+
+assert_marker_failure() {
+  local label="$1"
+  local mode="$2"
+  local marker="$3"
+  local out="$TMP_DIR/marker-fail-${label}.out"
+  if env STUB_LOG="$TMP_DIR/marker-fail-${label}.log" PATH="$STUB_BIN:$PATH" "$VERIFY_HELPER" --mode "$mode" \
+       --pkg "$PKG" --dmg "$DMG" \
+       --app-bundle "$ART_DIR/KeyKey.app" --prefs-bundle "$ART_DIR/KeyKeyPreferences.app" \
+       --expected-signing-class-file "$marker" > "$out" 2>&1; then
+    fail "marker failure '$label' unexpectedly succeeded"
+    return
+  fi
+  if ! grep -q "\[FAIL\] Expected signing class marker" "$out"; then
+    cat "$out" >&2
+    fail "marker failure '$label' missing fail-closed diagnostic"
+    return
+  fi
+  if [[ "$mode" == "unsigned" ]] && grep -q "\[UNSIGNED\]" "$out"; then
+    cat "$out" >&2
+    fail "marker failure '$label' emitted unsigned notice despite mismatch"
+    return
+  fi
+  if [[ "$mode" == "signed" ]] && grep -q "\[PASS\] Signed artifact verification passed" "$out"; then
+    cat "$out" >&2
+    fail "marker failure '$label' claimed signed pass despite mismatch"
+    return
+  fi
+  pass "marker failure '$label' fails closed"
+}
+
+assert_marker_failure "signed-with-adhoc-marker" signed "$MARKER_ADHOC"
+assert_marker_failure "unsigned-with-developer-id-marker" unsigned "$MARKER_DEV"
+assert_marker_failure "signed-missing-marker" signed "$TMP_DIR/missing-marker.txt"
+assert_marker_failure "unsigned-missing-marker" unsigned "$TMP_DIR/missing-marker.txt"
+
+mkdir -p "$TMP_DIR/marker-dir"
+printf 'developer-id\n' > "$TMP_DIR/marker-dir/real.txt"
+ln -s "$TMP_DIR/marker-dir/real.txt" "$TMP_DIR/marker-symlink.txt"
+assert_marker_failure "signed-symlink-marker" signed "$TMP_DIR/marker-symlink.txt"
+
+# Static honesty check: build script derives pkg marker from SIGNED_MODE.
+if grep -q 'EXPECTED_MARKER_CLASS="developer-id"' "$BUILD_SCRIPT" &&
+   grep -q 'EXPECTED_MARKER_CLASS="adhoc"' "$BUILD_SCRIPT" &&
+   grep -q 'expected-signing-class.txt' "$BUILD_SCRIPT" &&
+   grep -q -- '--expected-signing-class-file' "$BUILD_SCRIPT"; then
+  pass "build-macos.sh derives and verifies expected-signing-class marker from SIGNED_MODE"
+else
+  fail "build-macos.sh missing expected-signing-class marker wiring"
+fi
+
 
 # ---------------------------------------------------------------------------
 # 3. sign-installer.sh and notarize-and-staple.sh fail-closed helper tests

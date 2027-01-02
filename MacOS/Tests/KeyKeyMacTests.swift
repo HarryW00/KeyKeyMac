@@ -2029,8 +2029,38 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
             let deployRoot = URL(fileURLWithPath: tempUser).appendingPathComponent("AtomicDeployTest", isDirectory: true)
             let staged1 = deployRoot.appendingPathComponent("stage1/KeyKey.app", isDirectory: true)
             let target = deployRoot.appendingPathComponent("InputMethods/KeyKey.app", isDirectory: true)
-            try? fm.createDirectory(at: staged1.appendingPathComponent("Contents"), withIntermediateDirectories: true)
-            try? "v1".write(to: staged1.appendingPathComponent("Contents/marker.txt"), atomically: true, encoding: .utf8)
+            func makeDeployableBundle(at bundleURL: URL, marker: String) {
+                let contents = bundleURL.appendingPathComponent("Contents")
+                let macos = contents.appendingPathComponent("MacOS")
+                let prefs = contents.appendingPathComponent("SharedSupport/KeyKeyPreferences.app")
+                let prefsMacos = prefs.appendingPathComponent("Contents/MacOS")
+                try? fm.createDirectory(at: macos, withIntermediateDirectories: true)
+                try? fm.createDirectory(at: prefsMacos, withIntermediateDirectories: true)
+                let exe = macos.appendingPathComponent("KeyKey")
+                try? "#!/bin/sh\nexit 99\n".write(to: exe, atomically: true, encoding: .utf8)
+                _ = Darwin.chmod(exe.path, 0o755)
+                let prefsExe = prefsMacos.appendingPathComponent("KeyKeyPreferences")
+                try? "#!/bin/sh\nexit 99\n".write(to: prefsExe, atomically: true, encoding: .utf8)
+                _ = Darwin.chmod(prefsExe.path, 0o755)
+                let mainPlist: [String: Any] = [
+                    "CFBundleIdentifier": "com.keithli.inputmethod.KeyKey",
+                    "CFBundleExecutable": "KeyKey",
+                    "CFBundleShortVersionString": "1.1.3"
+                ]
+                let prefsPlist: [String: Any] = [
+                    "CFBundleIdentifier": "com.keithli.inputmethod.KeyKey.Preferences",
+                    "CFBundleExecutable": "KeyKeyPreferences",
+                    "CFBundleShortVersionString": "1.1.3"
+                ]
+                if let data = try? PropertyListSerialization.data(fromPropertyList: mainPlist, format: .xml, options: 0) {
+                    try? data.write(to: contents.appendingPathComponent("Info.plist"))
+                }
+                if let data = try? PropertyListSerialization.data(fromPropertyList: prefsPlist, format: .xml, options: 0) {
+                    try? data.write(to: prefs.appendingPathComponent("Contents/Info.plist"))
+                }
+                try? marker.write(to: contents.appendingPathComponent("marker.txt"), atomically: true, encoding: .utf8)
+            }
+            makeDeployableBundle(at: staged1, marker: "v1")
 
             var freshOk = false
             do {
@@ -2043,8 +2073,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
             expect(freshOk, "S12: KeyKeyBundleDeployer deploys fresh bundle atomically to non-existent target")
 
             let staged2 = deployRoot.appendingPathComponent("stage2/KeyKey.app", isDirectory: true)
-            try? fm.createDirectory(at: staged2.appendingPathComponent("Contents"), withIntermediateDirectories: true)
-            try? "v2".write(to: staged2.appendingPathComponent("Contents/marker.txt"), atomically: true, encoding: .utf8)
+            makeDeployableBundle(at: staged2, marker: "v2")
 
             var swapOk = false
             do {
@@ -2059,8 +2088,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
 
             // Upgrading an existing bundle locked with user UF_IMMUTABLE (Finder "Locked")
             let staged3 = deployRoot.appendingPathComponent("stage3/KeyKey.app", isDirectory: true)
-            try? fm.createDirectory(at: staged3.appendingPathComponent("Contents"), withIntermediateDirectories: true)
-            try? "v3".write(to: staged3.appendingPathComponent("Contents/marker.txt"), atomically: true, encoding: .utf8)
+            makeDeployableBundle(at: staged3, marker: "v3")
             _ = Darwin.lchflags(target.path, UInt32(UF_IMMUTABLE))
             var lockedSwapOk = false
             do {
@@ -2076,8 +2104,7 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
 
             // Read-only parent directory must throw without disturbing existing target bundle
             let staged4 = deployRoot.appendingPathComponent("stage4/KeyKey.app", isDirectory: true)
-            try? fm.createDirectory(at: staged4.appendingPathComponent("Contents"), withIntermediateDirectories: true)
-            try? "v4".write(to: staged4.appendingPathComponent("Contents/marker.txt"), atomically: true, encoding: .utf8)
+            makeDeployableBundle(at: staged4, marker: "v4")
             let parentDir = target.deletingLastPathComponent()
             _ = Darwin.chmod(parentDir.path, 0o555)
             var roRejected = false
