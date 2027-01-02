@@ -1915,11 +1915,11 @@ func runUpdaterTests() {
                 manifestData: manifest,
                 installerData: pkgData
             )
+            var upperTagAccepted = false
             if case .success = upperTagResult {
-                expect(true, "U-AUTH-02: uppercase V tag statement is accepted consistently")
-            } else {
-                expect(false, "U-AUTH-02: uppercase V tag statement is accepted consistently")
+                upperTagAccepted = true
             }
+            expect(upperTagAccepted, "U-AUTH-02: uppercase V tag statement is accepted consistently")
 
             let wrongKey = Curve25519.Signing.PrivateKey()
             expectRejected(updaterSignedStatement(fields: fields, signingKey: wrongKey),
