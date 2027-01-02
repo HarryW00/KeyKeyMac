@@ -243,6 +243,9 @@ public final class KeyKeyFloatingBarController {
     private var panel: NSPanel?
     private var view: FloatingBarView?
     private var hasPositioned: Bool = false
+    private var hasCustomPosition: Bool = false
+    private var lastSavedPosX: Int = -1
+    private var lastSavedPosY: Int = -1
 
     public var onCycleIM: (() -> Void)?
     public var onToggleAlpha: (() -> Void)?
@@ -274,18 +277,19 @@ public final class KeyKeyFloatingBarController {
             backing: .buffered,
             defer: false
         )
-        KeyKeyPanelLevelSupport.apply(
+        let resolvedLevel = KeyKeyPanelLevelSupport.apply(
             to: p,
             preferred: .statusBar,
             diagnostics: platformDiagnostics
         )
-        p.becomesKeyOnlyIfNeeded = true
-        p.canHide = false
+        KeyKeyPanelSpacePolicy.configurePanel(
+            p,
+            level: resolvedLevel.windowLevel,
+            collectionBehavior: KeyKeyPanelSpacePolicy.persistentOverlayCollectionBehavior
+        )
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
-        p.hidesOnDeactivate = false
-        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
         let v = FloatingBarView(frame: p.contentView?.bounds ?? .zero)
         v.autoresizingMask = [.width, .height]
@@ -300,6 +304,9 @@ public final class KeyKeyFloatingBarController {
             menu.popUp(positioning: nil, at: pt, in: anchorView)
         }
         v.onDragFinished = { [weak self] origin in
+            self?.hasCustomPosition = true
+            self?.lastSavedPosX = Int(origin.x)
+            self?.lastSavedPosY = Int(origin.y)
             self?.onPersistPosition?(Int(origin.x), Int(origin.y))
         }
         p.contentView = v
@@ -307,7 +314,56 @@ public final class KeyKeyFloatingBarController {
         view = v
     }
 
-    public func update(state: KeyKeyFloatingBarState) {
+    /// Computes the Floating Bar origin across single- and multi-display Spaces:
+    /// - Default placement (no custom saved/dragged position) follows `preferredScreen` so the bar
+    ///   tracks active Displays/Desktops instead of staying latched on Display 1.
+    /// - Custom dragged positions are preserved while visible on any connected screen and clamped
+    ///   onto `preferredScreen` if the original display is disconnected.
+    public static func resolveOrigin(
+        size: NSSize,
+        currentOrigin: NSPoint,
+        hasPositioned: Bool,
+        hasCustomPosition: Bool,
+        savedPosX: Int,
+        savedPosY: Int,
+        preferredScreen: NSRect,
+        connectedVisibleFrames: [NSRect]
+    ) -> (origin: NSPoint, isCustom: Bool) {
+        let clampTo: (NSPoint, NSRect) -> NSPoint = { pt, screen in
+            let maxX = max(screen.minX + 8, screen.maxX - size.width - 8)
+            let maxY = max(screen.minY + 8, screen.maxY - size.height - 8)
+            return NSPoint(
+                x: max(screen.minX + 8, min(pt.x, maxX)),
+                y: max(screen.minY + 8, min(pt.y, maxY))
+            )
+        }
+        let defaultOrigin = clampTo(
+            NSPoint(x: preferredScreen.maxX - size.width - 24, y: preferredScreen.minY + 48),
+            preferredScreen
+        )
+        let frames = connectedVisibleFrames.isEmpty ? [preferredScreen] : connectedVisibleFrames
+
+        if !hasPositioned {
+            if savedPosX >= 0 && savedPosY >= 0 {
+                let pt = NSPoint(x: CGFloat(savedPosX), y: CGFloat(savedPosY))
+                let targetScreen = frames.first(where: { $0.contains(pt) }) ?? preferredScreen
+                return (clampTo(pt, targetScreen), true)
+            }
+            return (defaultOrigin, false)
+        }
+
+        if !hasCustomPosition {
+            return (defaultOrigin, false)
+        }
+
+        let currentRect = NSRect(origin: currentOrigin, size: size)
+        if let containing = frames.first(where: { $0.intersects(currentRect) }) {
+            return (clampTo(currentOrigin, containing), true)
+        }
+        return (clampTo(currentOrigin, preferredScreen), true)
+    }
+
+    public func update(state: KeyKeyFloatingBarState, preferredScreenFrame: NSRect? = nil) {
         guard state.appearance.showFloatingBar else {
             hide()
             return
@@ -318,24 +374,61 @@ public final class KeyKeyFloatingBarController {
         v.palette = KeyKeyThemePalette.resolve(appearance: state.appearance)
         let size = v.computeLayoutSize()
 
-        var origin = panel.frame.origin
         if !hasPositioned {
-            let screen = NSScreen.main?.visibleFrame
-                ?? NSScreen.screens.first?.visibleFrame
-                ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-            if state.appearance.floatingBarPosX >= 0 && state.appearance.floatingBarPosY >= 0 {
-                origin = NSPoint(
-                    x: max(screen.minX + 8, min(CGFloat(state.appearance.floatingBarPosX), screen.maxX - size.width - 8)),
-                    y: max(screen.minY + 8, min(CGFloat(state.appearance.floatingBarPosY), screen.maxY - size.height - 8))
-                )
-            } else {
-                origin = NSPoint(x: screen.maxX - size.width - 24, y: screen.minY + 48)
-            }
-            hasPositioned = true
+            lastSavedPosX = state.appearance.floatingBarPosX
+            lastSavedPosY = state.appearance.floatingBarPosY
         }
-        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+
+        let preferredScreen = preferredScreenFrame
+            ?? KeyKeyPanelPositioning.screenFrame(containing: NSEvent.mouseLocation)
+        let connectedFrames = NSScreen.screens.map { $0.visibleFrame }
+        let resolved = Self.resolveOrigin(
+            size: size,
+            currentOrigin: panel.frame.origin,
+            hasPositioned: hasPositioned,
+            hasCustomPosition: hasCustomPosition,
+            savedPosX: lastSavedPosX,
+            savedPosY: lastSavedPosY,
+            preferredScreen: preferredScreen,
+            connectedVisibleFrames: connectedFrames
+        )
+        hasPositioned = true
+        hasCustomPosition = resolved.isCustom
+
+        panel.setFrame(NSRect(origin: resolved.origin, size: size), display: true)
         v.needsDisplay = true
-        panel.orderFrontRegardless()
+        KeyKeyPanelSpacePolicy.orderFrontOnActiveSpace(
+            panel,
+            collectionBehavior: KeyKeyPanelSpacePolicy.persistentOverlayCollectionBehavior
+        )
+    }
+
+    public func reassertOnActiveSpace(preferredScreenFrame: NSRect? = nil, forceReattach: Bool = true) {
+        guard let panel = panel, panel.isVisible else { return }
+        let preferredScreen = preferredScreenFrame
+            ?? KeyKeyPanelPositioning.screenFrame(containing: NSEvent.mouseLocation)
+        let connectedFrames = NSScreen.screens.map { $0.visibleFrame }
+        let size = panel.frame.size
+        let resolved = Self.resolveOrigin(
+            size: size,
+            currentOrigin: panel.frame.origin,
+            hasPositioned: hasPositioned,
+            hasCustomPosition: hasCustomPosition,
+            savedPosX: lastSavedPosX,
+            savedPosY: lastSavedPosY,
+            preferredScreen: preferredScreen,
+            connectedVisibleFrames: connectedFrames
+        )
+        hasPositioned = true
+        hasCustomPosition = resolved.isCustom
+        if resolved.origin != panel.frame.origin {
+            panel.setFrameOrigin(resolved.origin)
+        }
+        KeyKeyPanelSpacePolicy.orderFrontOnActiveSpace(
+            panel,
+            collectionBehavior: KeyKeyPanelSpacePolicy.persistentOverlayCollectionBehavior,
+            forceReattach: forceReattach
+        )
     }
 
     public func hide() {

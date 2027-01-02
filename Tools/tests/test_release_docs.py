@@ -29,7 +29,7 @@ FORK_RELEASE_WORKFLOW = f".github/workflows/ci-release-" + "fork.yml"
 CHANNEL_CONFIG = TOOLS_DIR / "release-channel.conf"
 CARGO_TOML = REPO_ROOT / "EngineRust" / "Cargo.toml"
 
-CANONICAL_VERSION = "1.1.3"
+CANONICAL_VERSION = "1.1.4"
 
 FORBIDDEN_GLOBAL_DISABLE = (
     "spctl --master-disable",
@@ -248,7 +248,7 @@ class Checker:
                     "同一發佈通道",
                     "`.pkg` 與 `.dmg`",
                     "兩者",
-                    "Rust 測試 (126 單元 + 12 ABI + 5 Unicode)",
+                    "Rust 測試 (129 單元 + 12 ABI + 5 Unicode)",
                 ],
                 "Traditional Chinese trust",
             )
@@ -271,7 +271,7 @@ class Checker:
                     "never auto-opens",
                     "same GitHub release channel",
                     "`.pkg` and `.dmg` must pass",
-                    "Rust tests (126 unit + 12 ABI + 5 Unicode)",
+                    "Rust tests (129 unit + 12 ABI + 5 Unicode)",
                 ],
                 "English trust",
             )
@@ -350,7 +350,7 @@ class Checker:
             "keithligh/KeyKeyWin",
             "feature/keykeymac-m2-hardening",
             "draft PR",
-            "1.1.3",
+            "1.1.4",
         ]
         self.require_all(rel, text, common, "M2 parity")
         if zh:
@@ -439,8 +439,8 @@ class Checker:
                 "Apple Developer ID",
                 "dist/SIGNING_MODE",
                 "### 下載與校驗 / Downloads & Checksums",
-                "KeyKeyMac-1.1.3.pkg",
-                "KeyKeyMac-1.1.3-Universal.dmg",
+                "KeyKeyMac-1.1.4.pkg",
+                "KeyKeyMac-1.1.4-Universal.dmg",
                 "**Full Changelog**",
             ],
             "release notes",
@@ -545,7 +545,7 @@ class Checker:
                     "--update-auth-mode",
                     "unsigned",
                     "--previous-tag",
-                    "v1.1.2",
+                    "v1.1.3",
                     "--output",
                     str(unsigned_out),
                 ]
@@ -584,7 +584,7 @@ class Checker:
                     "### 下載與校驗 / Downloads & Checksums" in rendered,
                     "unsigned rendered notes: curated download/checksum section lost",
                 )
-                footer = f"compare/v1.1.2...{tag}"
+                footer = f"compare/v1.1.3...{tag}"
                 footer_count = rendered.count(footer)
                 self.check(
                     footer_count == 1,
@@ -895,7 +895,7 @@ class Checker:
                 "draft pull request",
                 "not merged",
                 "feature/keykeymac-m2-hardening",
-                "canonical version remains `1.1.3`",
+                "canonical version remains `1.1.4`",
                 "docs/RELEASE_PROCEDURE.md",
                 "docs/KEY_CUSTODY.md",
                 "Remaining external blockers",
@@ -1079,14 +1079,14 @@ def run_negative_fixtures() -> None:
     _expect_doc_failure(
         "stale 114 Rust count",
         overrides={"README.en.md": readme_en.replace(
-            "126 unit + 12 ABI + 5 Unicode", "114 Rust unit + 12 ABI + 5 Unicode"
+            "129 unit + 12 ABI + 5 Unicode", "114 Rust unit + 12 ABI + 5 Unicode"
         )},
         expect=["README.en.md", "114 Rust"],
     )
     _expect_doc_failure(
         "stale 114 Chinese count",
         overrides={"README.md": readme_zh.replace(
-            "126 單元 + 12 ABI + 5 Unicode", "114 項 + 12 ABI + 5 Unicode"
+            "129 單元 + 12 ABI + 5 Unicode", "114 項 + 12 ABI + 5 Unicode"
         )},
         expect=["README.md", "114 項"],
     )
@@ -1166,9 +1166,9 @@ def run_negative_fixtures() -> None:
     _expect_doc_failure(
         "canonical version bumped",
         overrides={"EngineRust/Cargo.toml": _base_text("EngineRust/Cargo.toml").replace(
-            'version = "1.1.3"', 'version = "1.2.0"'
+            'version = "1.1.4"', 'version = "1.2.0"'
         )},
-        expect=["EngineRust/Cargo.toml", "canonical version must remain 1.1.3"],
+        expect=["EngineRust/Cargo.toml", "canonical version must remain 1.1.4"],
     )
     _expect_doc_failure(
         "installer HTML recommends global disable",

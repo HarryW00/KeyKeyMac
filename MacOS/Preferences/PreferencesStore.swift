@@ -47,6 +47,7 @@ public final class PreferencesStore: ObservableObject {
     @Published public var toggleImCtrlBackslash: Bool = true
     @Published public var simplifiedOutput: Bool = false
     @Published public var associatedPhrase: Bool = false
+    @Published public var associatedPhraseSpacePages: Bool = false
     @Published public var associatedPhraseMode: String = "Cantonese"
     @Published public var customAssocText: String = ""
     @Published public var customAssocHeadCount: Int = 0
@@ -76,6 +77,7 @@ public final class PreferencesStore: ObservableObject {
     @Published public var cantoPunctStyle: String = ""
     @Published public var cantoDynamicFreq: Bool = true
     @Published public var cantoNumericTones: Bool = false
+    @Published public var cantoShowPronunciation: Bool = false
     @Published public var cantoEscClears: Bool = true
     @Published public var cantoShiftUppercase: Bool = true
     @Published public var cantoMoveCursor: Bool = true
@@ -436,6 +438,7 @@ public final class PreferencesStore: ObservableObject {
 
         let aroundFilters = generalDoc.getArray("ActivatedAroundFilters")
         associatedPhrase = aroundFilters.contains("AssociatedPhrase")
+        associatedPhraseSpacePages = generalDoc.getBool("AssociatedPhraseSpacePages", defaultValue: false)
         associatedPhraseMode = KeyKeyLocalization.normalizeAssociatedPhraseMode(
             generalDoc.getString("AssociatedPhraseMode", defaultValue: "Cantonese")
         )
@@ -476,6 +479,7 @@ public final class PreferencesStore: ObservableObject {
         cantoPunctStyle = cantoneseDoc.getString("UseOverrideTable", defaultValue: "")
         cantoDynamicFreq = cantoneseDoc.getBool("UseDynamicFrequency", defaultValue: true)
         cantoNumericTones = cantoneseDoc.getBool("AllowNumericToneInput", defaultValue: false)
+        cantoShowPronunciation = cantoneseDoc.getBool("ShowCantonesePronunciation", defaultValue: false)
         cantoEscClears = cantoneseDoc.getBool("ClearComposingTextWithEsc", defaultValue: true)
         cantoShiftUppercase = cantoneseDoc.getBool("ShiftKeyAlwaysCommitUppercaseCharacters", defaultValue: true)
         cantoMoveCursor = cantoneseDoc.getBool("MoveCursorAfterSelection", defaultValue: true)
@@ -796,6 +800,7 @@ public final class PreferencesStore: ObservableObject {
             reverseLookupOverride: reverseLookupId
         )
         generalDoc.setArray("ActivatedAroundFilters", cleanAround)
+        generalDoc.setBool("AssociatedPhraseSpacePages", associatedPhraseSpacePages)
         let normAssocMode = KeyKeyLocalization.normalizeAssociatedPhraseMode(associatedPhraseMode)
         generalDoc.setString("AssociatedPhraseMode", normAssocMode)
 
@@ -834,6 +839,7 @@ public final class PreferencesStore: ObservableObject {
         cantoneseDoc.setString("UseOverrideTable", cantoPunctStyle)
         cantoneseDoc.setBool("UseDynamicFrequency", cantoDynamicFreq)
         cantoneseDoc.setBool("AllowNumericToneInput", cantoNumericTones)
+        cantoneseDoc.setBool("ShowCantonesePronunciation", cantoShowPronunciation)
         cantoneseDoc.setBool("ClearComposingTextWithEsc", cantoEscClears)
         cantoneseDoc.setBool("ShiftKeyAlwaysCommitUppercaseCharacters", cantoShiftUppercase)
         cantoneseDoc.setBool("MoveCursorAfterSelection", cantoMoveCursor)

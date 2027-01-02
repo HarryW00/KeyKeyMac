@@ -202,6 +202,8 @@ public final class KeyKeyInputController: IMKInputController {
             }
         }
         wasComposing = false
+        hasValidCaretRect = false
+        lastCaretRect = .zero
         let wasActiveOwner = (appDelegate?.activeController === self)
         let ownsUI = ownsSharedTransientUI
         if ownsUI {
@@ -555,6 +557,13 @@ public final class KeyKeyInputController: IMKInputController {
         idle.setFullWidthMode(s.isFullWidthMode)
     }
 
+    public func activeScreenVisibleFrame() -> NSRect {
+        if hasValidCaretRect {
+            return KeyKeyPanelPositioning.screenFrame(for: lastCaretRect)
+        }
+        return KeyKeyPanelPositioning.screenFrame(containing: NSEvent.mouseLocation)
+    }
+
     public func refreshFloatingBar() {
         guard let s = session, let app = appDelegate else { return }
         syncStateToIdleSession()
@@ -566,7 +575,7 @@ public final class KeyKeyInputController: IMKInputController {
             isSimplified: s.runtime.isSimplifiedChineseEnabled(),
             appearance: s.runtime.appearanceSettings
         )
-        app.floatingBar.update(state: state)
+        app.floatingBar.update(state: state, preferredScreenFrame: activeScreenVisibleFrame())
     }
 
     // MARK: - Native macOS Input Method Menu Bar Menu

@@ -10,7 +10,7 @@ Repository-agnostic placeholders are used throughout:
 
 - `<owner>/<repo>` — the release repository that owns the release channel
   (configured at build time in `Tools/release-channel.conf`).
-- `<v>` — the release version, for example the current canonical `1.1.3`.
+- `<v>` — the release version, for example the current canonical `1.1.4`.
 - `<tag>` — the release tag, `v<v>`.
 - `<fork-release-workflow>` — the fork-only release workflow file present only
   in fork repositories (see `docs/SUPPLY_CHAIN.md`).
@@ -151,7 +151,7 @@ Notes:
   the inventory/surface/contract checks wired by the runner), completely offline
   without secrets.
 - `python3 Tools/test-inventory.py --check-docs` is the source-derived source of
-  truth for documented test counts (current baseline: 126 Rust unit tests, 12
+  truth for documented test counts (current baseline: 129 Rust unit tests, 12
   ABI smoke tests, 5 Unicode boundary tests). Do not copy stale counts into
   release notes.
 - Any failure is blocking: fix, re-run, and record the new output. Never report a

@@ -91,7 +91,7 @@ private func makeTestDir(_ prefix: String) -> String {
 
 private func makeBundle(
     at bundlePath: String,
-    version: String = "1.1.3",
+    version: String = "1.1.4",
     bundleIdentifier: String = "com.keithli.inputmethod.KeyKey",
     plistExecutable: String = "KeyKey",
     includeInfo: Bool = true,
@@ -307,7 +307,7 @@ private func runPlace01() {
     )
     if case .success(let bundle) = unsignedResult {
         expect(bundle.bundleIdentifier == "com.keithli.inputmethod.KeyKey"
-               && bundle.version == "1.1.3"
+               && bundle.version == "1.1.4"
                && bundle.executablePath == valid + "/Contents/MacOS/KeyKey"
                && signingLabel(bundle.signingClass) == "unsigned",
                "P-PLACE-01: valid unsigned bundle passes adHocOrUnsigned validation with identity/version/executable")
@@ -491,7 +491,7 @@ private func runPlace01() {
     expect(failureCategory(KeyKeyBundleValidator.validateStagedBundle(at: valid, expectedVersion: "9.9.9"))
            == "versionMismatch",
            "P-PLACE-01: expected version mismatch yields .versionMismatch")
-    expect(failureCategory(KeyKeyBundleValidator.validateStagedBundle(at: valid, expectedVersion: "1.1.3"))
+    expect(failureCategory(KeyKeyBundleValidator.validateStagedBundle(at: valid, expectedVersion: "1.1.4"))
            == "success",
            "P-PLACE-01: matching expected version passes validation")
 

@@ -6,7 +6,7 @@
 > version bump, and adds **no new version heading**. Milestone 2 is delivered as
 > one **draft pull request** against `main` from
 > `feature/keykeymac-m2-hardening` and is **not merged**. The canonical version
-> remains `1.1.3` until the maintainer performs a release-time version bump.
+> remains `1.1.4` until the maintainer performs a release-time version bump.
 
 ## 1. Draft status and use
 
@@ -131,7 +131,7 @@ user-initiated updater in `KeyKeyPreferences.app`.
   (`bash Tools/run-fixture-tests.sh`) that executes every `Tools/tests/test_*`
   suite plus sync/contract/inventory/surface checks.
 - Test counts are derived from source by `Tools/test-inventory.py --check-docs`
-  and must match documented claims (current baseline: 126 Rust unit tests, 12
+  and must match documented claims (current baseline: 129 Rust unit tests, 12
   ABI smoke tests, 5 Unicode boundary tests, plus the M2 Swift/property/fixture
   suites). Do not reintroduce stale or unverified counts.
 - Surface coverage and manual-only rationale are checked by

@@ -105,6 +105,56 @@ public enum KeyKeyPanelPositioning {
     }
 }
 
+/// Single Source of Truth for macOS Spaces/Desktop panel membership and active-Space re-attachment.
+/// - AppKit forbids setting both `.canJoinAllSpaces` and `.moveToActiveSpace` on the same window.
+/// - `.stationary` pins a window like a desktop widget and can strand IME overlays on Space 1 on
+///   macOS 26+; `.transient` is the canonical AppKit flag for floating IME HUDs and palettes.
+public enum KeyKeyPanelSpacePolicy {
+    /// Persistent Floating Status Bar: spans all Desktops and Full-Screen Spaces.
+    public static let persistentOverlayCollectionBehavior: NSWindow.CollectionBehavior = [
+        .canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient
+    ]
+
+    /// On-demand caret and auxiliary popups (Candidate, FloatingInputBuffer, ToolTip/Toast,
+    /// Symbol, Punctuation Keyboard): migrate directly onto the active Space when shown.
+    public static let transientPopupCollectionBehavior: NSWindow.CollectionBehavior = [
+        .moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle, .transient
+    ]
+
+    /// Applies shared non-activating floating panel settings.
+    /// Sets `isFloatingPanel = true` strictly BEFORE `level` so AppKit's setter never clobbers
+    /// `.statusBar` / `.popUpMenu` back down to `.floating` (3).
+    public static func configurePanel(
+        _ panel: NSPanel,
+        level: NSWindow.Level,
+        collectionBehavior: NSWindow.CollectionBehavior
+    ) {
+        panel.isFloatingPanel = true
+        panel.level = level
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.canHide = false
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = collectionBehavior
+    }
+
+    /// Orders `panel` onto the currently active Space. Re-attaches via `orderOut(nil)` first only
+    /// when `forceReattach` is requested (e.g. `activeSpaceDidChangeNotification`) or when a
+    /// visible panel has drifted off the active Space (`!panel.isOnActiveSpace`).
+    public static func orderFrontOnActiveSpace(
+        _ panel: NSPanel,
+        collectionBehavior: NSWindow.CollectionBehavior,
+        forceReattach: Bool = false
+    ) {
+        if panel.collectionBehavior != collectionBehavior {
+            panel.collectionBehavior = collectionBehavior
+        }
+        if forceReattach || (panel.isVisible && !panel.isOnActiveSpace) {
+            panel.orderOut(nil)
+        }
+        panel.orderFrontRegardless()
+    }
+}
+
 private final class ClickDismissBubbleView: NSView {
     var palette: KeyKeyThemePalette?
     var text: String = ""
@@ -152,6 +202,12 @@ public final class KeyKeyToolTipAndToastController {
     private var toastTimer: Timer?
     internal var hostToolTipPanel: NSPanel? { toolTipPanel }
     internal var hostToastPanel: NSPanel? { toastPanel }
+    public var toolTipCollectionBehavior: NSWindow.CollectionBehavior { toolTipPanel?.collectionBehavior ?? [] }
+    public var toolTipLevel: NSWindow.Level { toolTipPanel?.level ?? .normal }
+    public var toolTipHidesOnDeactivate: Bool { toolTipPanel?.hidesOnDeactivate ?? true }
+    public var toastCollectionBehavior: NSWindow.CollectionBehavior { toastPanel?.collectionBehavior ?? [] }
+    public var toastLevel: NSWindow.Level { toastPanel?.level ?? .normal }
+    public var toastHidesOnDeactivate: Bool { toastPanel?.hidesOnDeactivate ?? true }
 
     public private(set) var isToolTipVisible: Bool = false
     public private(set) var isToastVisible: Bool = false
@@ -168,15 +224,14 @@ public final class KeyKeyToolTipAndToastController {
             backing: .buffered,
             defer: false
         )
-        panel.isFloatingPanel = true
-        panel.level = .popUpMenu
-        panel.becomesKeyOnlyIfNeeded = true
-        panel.canHide = false
+        KeyKeyPanelSpacePolicy.configurePanel(
+            panel,
+            level: .popUpMenu,
+            collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior
+        )
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
         let view = ClickDismissBubbleView(frame: panel.contentView?.bounds ?? .zero)
         view.autoresizingMask = [.width, .height]
@@ -229,7 +284,12 @@ public final class KeyKeyToolTipAndToastController {
             toolTipView?.fontSize = fontSize
             toolTipPanel?.setFrame(NSRect(origin: origin, size: sz), display: true)
             toolTipView?.needsDisplay = true
-            toolTipPanel?.orderFrontRegardless()
+            if let p = toolTipPanel {
+                KeyKeyPanelSpacePolicy.orderFrontOnActiveSpace(
+                    p,
+                    collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior
+                )
+            }
         }
 
         toolTipTimer = Timer.scheduledTimer(withTimeInterval: Double(Self.kToolTipHoldMs) / 1000.0, repeats: false) { [weak self] _ in
@@ -276,7 +336,12 @@ public final class KeyKeyToolTipAndToastController {
             toastView?.fontSize = 14
             toastPanel?.setFrame(NSRect(origin: origin, size: sz), display: true)
             toastView?.needsDisplay = true
-            toastPanel?.orderFrontRegardless()
+            if let p = toastPanel {
+                KeyKeyPanelSpacePolicy.orderFrontOnActiveSpace(
+                    p,
+                    collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior
+                )
+            }
         }
 
         toastTimer = Timer.scheduledTimer(withTimeInterval: Double(Self.kStatusToastHoldMs) / 1000.0, repeats: false) { [weak self] _ in
@@ -289,6 +354,23 @@ public final class KeyKeyToolTipAndToastController {
         toastTimer = nil
         isToastVisible = false
         toastPanel?.orderOut(nil)
+    }
+
+    public func reassertOnActiveSpace(forceReattach: Bool = true) {
+        if let p = toolTipPanel, p.isVisible {
+            KeyKeyPanelSpacePolicy.orderFrontOnActiveSpace(
+                p,
+                collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior,
+                forceReattach: forceReattach
+            )
+        }
+        if let p = toastPanel, p.isVisible {
+            KeyKeyPanelSpacePolicy.orderFrontOnActiveSpace(
+                p,
+                collectionBehavior: KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior,
+                forceReattach: forceReattach
+            )
+        }
     }
 
     public func dismissAll() {

@@ -1898,10 +1898,10 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
             if let plistData = try? Data(contentsOf: plistURL),
                let plistObj = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] {
                 expect((plistObj["CFBundleDevelopmentRegion"] as? String) == "en", "S12: KeyKey.app Info.plist sets CFBundleDevelopmentRegion = en (OpenVanilla 1.8.7)")
-                expect((plistObj["CFBundleShortVersionString"] as? String) == "1.1.3", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.1.3")
+                expect((plistObj["CFBundleShortVersionString"] as? String) == "1.1.4", "S12: KeyKey.app Info.plist sets CFBundleShortVersionString = 1.1.4")
                 expect((plistObj["CFBundleSignature"] as? String) == "KEYK", "S12: KeyKey.app Info.plist sets CFBundleSignature = KEYK")
-                expect((plistObj["CFBundleVersion"] as? String) == "1.1.3", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.1.3")
-                expect(KeyKeyLocalization.appVersion == "1.1.3" && KeyKeyBuildConfig.appVersion == KeyKeyLocalization.appVersion && KeyKeyUpdateChecker.compareSemVer("1.1.2", "1.1.3") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == KeyKeyBuildConfig.appVersion == 1.1.3 and 3-part SemVer compares 1.1.2 < 1.1.3")
+                expect((plistObj["CFBundleVersion"] as? String) == "1.1.4", "S12: KeyKey.app Info.plist sets CFBundleVersion = 1.1.4")
+                expect(KeyKeyLocalization.appVersion == "1.1.4" && KeyKeyBuildConfig.appVersion == KeyKeyLocalization.appVersion && KeyKeyUpdateChecker.compareSemVer("1.1.3", "1.1.4") == .orderedAscending, "S12: KeyKeyLocalization.appVersion == KeyKeyBuildConfig.appVersion == 1.1.4 and 3-part SemVer compares 1.1.3 < 1.1.4")
                 expect((plistObj["InputMethodConnectionName"] as? String) == "KeyKey_1_Connection", "S12: KeyKey.app Info.plist keeps InputMethodConnectionName for macOS 13-15 legacy IMKServer compatibility")
                 expect((plistObj["LSApplicationCategoryType"] as? String) == "public.app-category.utilities", "S12: KeyKey.app Info.plist sets LSApplicationCategoryType")
                 expect((plistObj["LSHasLocalizedDisplayName"] as? Bool) == true, "S12: KeyKey.app Info.plist sets LSHasLocalizedDisplayName = true")
@@ -1991,8 +1991,11 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
         expect(fbCtrl.panelStyleMask.contains(.nonactivatingPanel)
             && fbCtrl.panelStyleMask.isDisjoint(with: [.titled, .closable, .miniaturizable, .resizable])
             && !fbCtrl.panelHidesOnDeactivate
-            && fbCtrl.panelCollectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]),
-               "S12: FloatingBarController NSPanel enforces .nonactivatingPanel with no title/close/miniaturize/resize decorations, hidesOnDeactivate=false, and all-Spaces/stationary/ignoresCycle flags")
+            && fbCtrl.panelCollectionBehavior == KeyKeyPanelSpacePolicy.persistentOverlayCollectionBehavior
+            && fbCtrl.panelCollectionBehavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient])
+            && !fbCtrl.panelCollectionBehavior.contains(.stationary)
+            && !fbCtrl.panelCollectionBehavior.contains(.moveToActiveSpace),
+               "S12: FloatingBarController NSPanel enforces .nonactivatingPanel with no title/close/miniaturize/resize decorations, hidesOnDeactivate=false, and persistent all-Spaces/fullScreenAuxiliary/ignoresCycle/transient flags without .stationary or conflicting .moveToActiveSpace")
         expect(fbCtrl.panelLevel == .statusBar,
                "S12: FloatingBarController NSPanel preserves .statusBar level (\(fbCtrl.panelLevel.rawValue) == \(NSWindow.Level.statusBar.rawValue)) after isFloatingPanel=true")
 
@@ -2051,12 +2054,12 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
                 let mainPlist: [String: Any] = [
                     "CFBundleIdentifier": "com.keithli.inputmethod.KeyKey",
                     "CFBundleExecutable": "KeyKey",
-                    "CFBundleShortVersionString": "1.1.3"
+                    "CFBundleShortVersionString": "1.1.4"
                 ]
                 let prefsPlist: [String: Any] = [
                     "CFBundleIdentifier": "com.keithli.inputmethod.KeyKey.Preferences",
                     "CFBundleExecutable": "KeyKeyPreferences",
-                    "CFBundleShortVersionString": "1.1.3"
+                    "CFBundleShortVersionString": "1.1.4"
                 ]
                 if let data = try? PropertyListSerialization.data(fromPropertyList: mainPlist, format: .xml, options: 0) {
                     try? data.write(to: contents.appendingPathComponent("Info.plist"))
@@ -5354,6 +5357,334 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
                        "S13u: v1.1.3 (#6) BlendedMixed Layer 3.5 cooked-KLM rrr (topTail=\(rrrTopAndTailOK), all9=\(rrrAllPresent), zoAnn=\(rrrZoAnnOK), ent='\(rrrEnter.committedText)', sp='\(rrrSpace.committedText)'), rsh=\(rshOK), tlw (order=\(tlwOrderOK), bgGuard=\(tlwBigramGuardOK)), but (ok=\(butOK), cjCount=\(butCjCount)), abc (cjCount=\(abcCjCount))")
             }
 
+            // S13v: Issue #12 macOS Spaces/Desktop panel-following invariants across all 6 IME NSPanels
+            do {
+                var appSpace = KeyKeyAppearanceSettings()
+                appSpace.showFloatingBar = true
+                appSpace.showNotifyWindow = true
+                appSpace.useFloatingInputBuffer = true
+                appSpace.candidateFontSize = 15
+
+                // 1. FloatingBarPanel (persistent overlay)
+                let fbSpace = KeyKeyFloatingBarController()
+                fbSpace.update(state: KeyKeyFloatingBarState(
+                    imId: "SmartCantonese",
+                    imName: "智慧粵語",
+                    isAlphanumeric: false,
+                    isFullWidth: false,
+                    isSimplified: false,
+                    appearance: appSpace
+                ))
+                let fbBeh = fbSpace.panelCollectionBehavior
+                let fbOK = fbSpace.isVisible
+                    && !fbSpace.panelHidesOnDeactivate
+                    && fbSpace.panelLevel == .statusBar
+                    && fbBeh == KeyKeyPanelSpacePolicy.persistentOverlayCollectionBehavior
+                    && fbBeh.contains(.canJoinAllSpaces)
+                    && fbBeh.contains(.fullScreenAuxiliary)
+                    && fbBeh.contains(.ignoresCycle)
+                    && fbBeh.contains(.transient)
+                    && !fbBeh.contains(.stationary)
+                    && !fbBeh.contains(.moveToActiveSpace)
+
+                // 2. CandidatePanel (transient caret popup)
+                let candSpace = KeyKeyCandidatePanelController()
+                var candSnap = KeyKeyStepSnapshot()
+                candSnap.candidateVisible = true
+                candSnap.candidates = ["香", "港"]
+                candSnap.selectionKeys = ["1", "2"]
+                candSpace.update(snapshot: candSnap, appearance: appSpace, caretRect: NSRect(x: 240, y: 360, width: 2, height: 18))
+
+                // 3. FloatingInputBufferPanel (transient caret popup)
+                let bufSpace = KeyKeyFloatingInputBufferController()
+                var bufSnap = KeyKeyStepSnapshot()
+                bufSnap.composingText = "heung"
+                bufSnap.cursorIndexUtf16 = 5
+                _ = bufSpace.update(snapshot: bufSnap, appearance: appSpace, caretRect: NSRect(x: 240, y: 360, width: 2, height: 18))
+
+                // 4. ToolTipAndToastPanel (both reverse-lookup tooltip & status toast)
+                let tipSpace = KeyKeyToolTipAndToastController()
+                tipSpace.showToolTip(text: "粵拼反查 香: hoeng1", caretRect: NSRect(x: 240, y: 360, width: 2, height: 18), appearance: appSpace)
+                tipSpace.showStatusToast(text: "中文", caretRect: NSRect(x: 240, y: 360, width: 2, height: 18), appearance: appSpace)
+
+                // 5. SymbolPanel (auxiliary transient popup)
+                let symSpace = KeyKeySymbolPanelController()
+                symSpace.show(
+                    categories: [KeyKeySymbolCategory(name: "Test", isButtonList: true, items: ["「", "」"], labels: ["「", "」"])],
+                    appearance: appSpace,
+                    caretRect: NSRect(x: 240, y: 360, width: 2, height: 18)
+                )
+
+                // 6. PunctuationKeyboardPanel (auxiliary transient popup)
+                let kbdSpace = KeyKeyPunctuationKeyboardController()
+                kbdSpace.toggle(appearance: appSpace, caretRect: NSRect(x: 240, y: 360, width: 2, height: 18))
+
+                func isValidTransientPopup(_ beh: NSWindow.CollectionBehavior, level: NSWindow.Level, hides: Bool) -> Bool {
+                    return !hides
+                        && level == .popUpMenu
+                        && beh == KeyKeyPanelSpacePolicy.transientPopupCollectionBehavior
+                        && beh.contains(.moveToActiveSpace)
+                        && beh.contains(.fullScreenAuxiliary)
+                        && beh.contains(.ignoresCycle)
+                        && beh.contains(.transient)
+                        && !beh.contains(.stationary)
+                        && !beh.contains(.canJoinAllSpaces)
+                }
+
+                let candOK = candSpace.isVisible && isValidTransientPopup(candSpace.panelCollectionBehavior, level: candSpace.panelLevel, hides: candSpace.panelHidesOnDeactivate)
+                let bufOK = bufSpace.isVisible && isValidTransientPopup(bufSpace.panelCollectionBehavior, level: bufSpace.panelLevel, hides: bufSpace.panelHidesOnDeactivate)
+                let tipOK = tipSpace.isToolTipVisible && isValidTransientPopup(tipSpace.toolTipCollectionBehavior, level: tipSpace.toolTipLevel, hides: tipSpace.toolTipHidesOnDeactivate)
+                let toastOK = tipSpace.isToastVisible && isValidTransientPopup(tipSpace.toastCollectionBehavior, level: tipSpace.toastLevel, hides: tipSpace.toastHidesOnDeactivate)
+                let symOK = symSpace.isVisible && isValidTransientPopup(symSpace.panelCollectionBehavior, level: symSpace.panelLevel, hides: symSpace.panelHidesOnDeactivate)
+                let kbdOK = kbdSpace.isVisible && isValidTransientPopup(kbdSpace.panelCollectionBehavior, level: kbdSpace.panelLevel, hides: kbdSpace.panelHidesOnDeactivate)
+
+                // Re-assertion on Space switch keeps every visible panel alive and preserves behavior
+                fbSpace.reassertOnActiveSpace(forceReattach: true)
+                candSpace.reassertOnActiveSpace(forceReattach: true)
+                bufSpace.reassertOnActiveSpace(forceReattach: true)
+                tipSpace.reassertOnActiveSpace(forceReattach: true)
+                symSpace.reassertOnActiveSpace(forceReattach: true)
+                kbdSpace.reassertOnActiveSpace(forceReattach: true)
+                let reassertAllVisibleOK = fbSpace.isVisible && candSpace.isVisible && bufSpace.isVisible
+                    && tipSpace.isToolTipVisible && tipSpace.isToastVisible && symSpace.isVisible && kbdSpace.isVisible
+
+                fbSpace.hide()
+                candSpace.hide()
+                bufSpace.hide()
+                tipSpace.dismissAll()
+                symSpace.hide()
+                kbdSpace.hide()
+
+                // Multi-display Spaces positioning: default follows Display 2; valid custom stays on Display 1; disconnected custom clamps to Display 1
+                let disp1 = NSRect(x: 0, y: 0, width: 1440, height: 900)
+                let disp2 = NSRect(x: 1440, y: 0, width: 1920, height: 1080)
+                let barSz = NSSize(width: 280, height: 32)
+                let initDefault = KeyKeyFloatingBarController.resolveOrigin(
+                    size: barSz, currentOrigin: .zero, hasPositioned: false, hasCustomPosition: false,
+                    savedPosX: -1, savedPosY: -1, preferredScreen: disp1, connectedVisibleFrames: [disp1, disp2]
+                )
+                let movedToDisp2 = KeyKeyFloatingBarController.resolveOrigin(
+                    size: barSz, currentOrigin: initDefault.origin, hasPositioned: true, hasCustomPosition: initDefault.isCustom,
+                    savedPosX: -1, savedPosY: -1, preferredScreen: disp2, connectedVisibleFrames: [disp1, disp2]
+                )
+                let keptCustomOnDisp1 = KeyKeyFloatingBarController.resolveOrigin(
+                    size: barSz, currentOrigin: NSPoint(x: 200, y: 200), hasPositioned: true, hasCustomPosition: true,
+                    savedPosX: 200, savedPosY: 200, preferredScreen: disp2, connectedVisibleFrames: [disp1, disp2]
+                )
+                let clampedDisconnected = KeyKeyFloatingBarController.resolveOrigin(
+                    size: barSz, currentOrigin: NSPoint(x: 2600, y: 400), hasPositioned: true, hasCustomPosition: true,
+                    savedPosX: 2600, savedPosY: 400, preferredScreen: disp1, connectedVisibleFrames: [disp1]
+                )
+                let multiDispOK = !initDefault.isCustom && !movedToDisp2.isCustom
+                    && disp2.contains(NSRect(origin: movedToDisp2.origin, size: barSz))
+                    && keptCustomOnDisp1.isCustom && keptCustomOnDisp1.origin == NSPoint(x: 200, y: 200)
+                    && clampedDisconnected.isCustom && disp1.contains(NSRect(origin: clampedDisconnected.origin, size: barSz))
+
+                // Source-level contract checks: AppDelegate observes activeSpaceDidChangeNotification & screen changes, and removes them on terminate; deactivateServer resets stale caret rect
+                let repoRoot12 = URL(fileURLWithPath: #filePath)
+                    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                let appDelSrc12 = (try? String(contentsOf: repoRoot12.appendingPathComponent("MacOS/IME/AppDelegate.swift"), encoding: .utf8)) ?? ""
+                let ctrlSrc12 = (try? String(contentsOf: repoRoot12.appendingPathComponent("MacOS/IME/KeyKeyInputController.swift"), encoding: .utf8)) ?? ""
+                let observersOK = appDelSrc12.contains("NSWorkspace.activeSpaceDidChangeNotification")
+                    && appDelSrc12.contains("NSApplication.didChangeScreenParametersNotification")
+                    && appDelSrc12.contains("NSWorkspace.shared.notificationCenter.removeObserver(self)")
+                    && appDelSrc12.contains("reassertVisiblePanelsForActiveSpace")
+                    && ctrlSrc12.contains("hasValidCaretRect = false")
+                    && ctrlSrc12.contains("lastCaretRect = .zero")
+
+                expect(fbOK && candOK && bufOK && tipOK && toastOK && symOK && kbdOK
+                       && reassertAllVisibleOK && multiDispOK && observersOK,
+                       "S13v: Issue #12 6-panel Spaces policy (fb=\(fbOK), cand=\(candOK), buf=\(bufOK), tip=\(tipOK), toast=\(toastOK), sym=\(symOK), kbd=\(kbdOK), reassert=\(reassertAllVisibleOK), multiDisp=\(multiDispOK), observers=\(observersOK))")
+            }
+
+            // 13w. v1.1.4 upstream sync:
+            //      (1) AssociatedPhraseSpacePages (#7): false dismisses + passes Space through;
+            //          true cycles & wraps multi-page associated phrases via IMK handle(_:client:);
+            //          true with single-page (pageCount <= 1) dismisses + passes Space through.
+            //      (2) ShowCantonesePronunciation (KeyKeyLinux #1): false emits empty annotations;
+            //          true emits LSHK Jyutping + tone (香港 -> hoeng1 gong2, 阿爸阿媽 -> aa3 baa4 aa3 maa1,
+            //          homograph 行 haang4 vs hong4), and CandidatePanel renders them intact in both
+            //          horizontal and vertical layouts without breaking · 英譯 or +rad·倉 formatting.
+            do {
+                // Part 1A & 1B: IMKInputController multi-page AssociatedPhrase Space behavior (false vs true)
+                gDocS13.setArray("ActivatedAroundFilters", ["AssociatedPhrase"])
+                gDocS13.setBool("AssociatedPhraseSpacePages", false)
+                try? KeyKeyPlistStore.saveAtomic(path: genPlistS13, doc: gDocS13)
+                runtime.checkConfigStampsNow(signaled: true)
+
+                let clientOff = TestIMKTextInputClient()
+                var offPassthroughOK = false
+                if let ctrlOff = KeyKeyInputController(server: nil, delegate: nil, client: nil) {
+                    ctrlOff.activateServer(clientOff)
+                    commitMForAssociated(ctrl: ctrlOff, client: clientOff)
+                    let shownBefore = testApp.candidatePanel.isVisible && !testApp.candidatePanel.currentCandidates.isEmpty
+                    let spHandled = ctrlOff.handle(
+                        makeKeyDownEvent(keyCode: MacKeyTranslator.vkSpace, characters: " "),
+                        client: clientOff
+                    )
+                    offPassthroughOK = shownBefore && !spHandled && !testApp.candidatePanel.isVisible
+                    ctrlOff.deactivateServer(clientOff)
+                    testApp.hideAllPanels()
+                }
+
+                gDocS13.setBool("AssociatedPhraseSpacePages", true)
+                try? KeyKeyPlistStore.saveAtomic(path: genPlistS13, doc: gDocS13)
+                runtime.checkConfigStampsNow(signaled: true)
+
+                let clientOn = TestIMKTextInputClient()
+                var multiPageCycleOK = false
+                var wrappedBackOK = false
+                if let ctrlOn = KeyKeyInputController(server: nil, delegate: nil, client: nil) {
+                    ctrlOn.activateServer(clientOn)
+                    commitMForAssociated(ctrl: ctrlOn, client: clientOn)
+                    let page0 = testApp.candidatePanel.currentCandidates
+                    let sp1Handled = ctrlOn.handle(
+                        makeKeyDownEvent(keyCode: MacKeyTranslator.vkSpace, characters: " "),
+                        client: clientOn
+                    )
+                    let page1 = testApp.candidatePanel.currentCandidates
+                    multiPageCycleOK = sp1Handled && testApp.candidatePanel.isVisible && !page0.isEmpty && !page1.isEmpty && page1 != page0
+                    var safety = 0
+                    while testApp.candidatePanel.isVisible && testApp.candidatePanel.currentCandidates != page0 && safety < 24 {
+                        let nextHandled = ctrlOn.handle(
+                            makeKeyDownEvent(keyCode: MacKeyTranslator.vkSpace, characters: " "),
+                            client: clientOn
+                        )
+                        if !nextHandled { break }
+                        safety += 1
+                    }
+                    wrappedBackOK = testApp.candidatePanel.isVisible && testApp.candidatePanel.currentCandidates == page0 && safety > 0 && safety < 24
+                    ctrlOn.deactivateServer(clientOn)
+                    testApp.hideAllPanels()
+                }
+
+                gDocS13.setBool("AssociatedPhraseSpacePages", false)
+                try? KeyKeyPlistStore.saveAtomic(path: genPlistS13, doc: gDocS13)
+                runtime.checkConfigStampsNow(signaled: true)
+
+                // Part 1C: Single-page associated phrase (pageCount <= 1) passes Space through even when enabled
+                let v114SingleDir = URL(fileURLWithPath: tempUser).appendingPathComponent("V114SinglePageAssoc", isDirectory: true).path
+                let v114SingleCinDir = URL(fileURLWithPath: v114SingleDir).appendingPathComponent("DataTables/Generic", isDirectory: true).path
+                try? FileManager.default.createDirectory(atPath: v114SingleCinDir, withIntermediateDirectories: true)
+                let singleCinBody = "%gen_inp\n%ename SinglePageTest\n%cname 單頁測試\n%selkey 123456789\n%keyname begin\na 日\n%keyname end\n%chardef begin\na 龘\n%chardef end\n"
+                try? KeyKeyPlistStore.writeTextAtomic(
+                    path: (v114SingleCinDir as NSString).appendingPathComponent("singlepage.cin"),
+                    utf8Content: singleCinBody,
+                    requireNonEmpty: true
+                )
+                let g114Single = KeyKeyPlistDocument()
+                g114Single.setString("PrimaryInputMethod", "Generic-singlepage-cin")
+                g114Single.setArray("ActivatedAroundFilters", ["AssociatedPhrase"])
+                g114Single.setBool("AssociatedPhraseSpacePages", true)
+                try? KeyKeyPlistStore.saveAtomic(path: KeyKeyPlistStore.pathForModule(userDir: v114SingleDir), doc: g114Single)
+                try? KeyKeyPlistStore.saveCustomAssociatedPhrasesAtomic(userDir: v114SingleDir, normalizedUtf8: "龘\t單頁詞\n")
+                let rt114Single = KeyKeyRuntime(dataDir: dataDir, userDir: v114SingleDir, localeOverride: "zh_HK")
+                let s114Single = rt114Single.createSession()
+                s114Single.activate()
+                _ = s114Single.handleOVKey(keyCode: UInt32(UnicodeScalar("a").value), modifiers: 0)
+                let trigSingle = s114Single.handleOVKey(keyCode: UInt32(KK_KEY_SPACE), modifiers: 0)
+                let spSingle = s114Single.handleMacKey(MacKeyInput(keyCode: MacKeyTranslator.vkSpace, characters: " ", modifierFlags: []))
+                let singlePagePassthroughOK = trigSingle.committedText == "龘"
+                    && trigSingle.candidateVisible
+                    && trigSingle.pageCount == 1
+                    && trigSingle.candidates == ["單頁詞"]
+                    && !spSingle.handled
+                    && !spSingle.candidateVisible
+                s114Single.deactivate()
+
+                expect(offPassthroughOK && multiPageCycleOK && wrappedBackOK && singlePagePassthroughOK,
+                       "S13w(1): v1.1.4 AssociatedPhraseSpacePages (defaultOff=\(offPassthroughOK), multiPageCycle=\(multiPageCycleOK), wrap=\(wrappedBackOK), singlePagePassthrough=\(singlePagePassthroughOK))")
+
+                // Part 2: ShowCantonesePronunciation + horizontal & vertical CandidatePanel rendering
+                let v114JyutDir = URL(fileURLWithPath: tempUser).appendingPathComponent("V114CantoPronunciation", isDirectory: true).path
+                try? FileManager.default.createDirectory(atPath: v114JyutDir, withIntermediateDirectories: true)
+                let g114Jyut = KeyKeyPlistDocument()
+                g114Jyut.setString("PrimaryInputMethod", "SmartCantonese")
+                try? KeyKeyPlistStore.saveAtomic(path: KeyKeyPlistStore.pathForModule(userDir: v114JyutDir), doc: g114Jyut)
+                let c114Jyut = KeyKeyPlistDocument()
+                c114Jyut.setString("RomanizationScheme", "NewYale")
+                c114Jyut.setBool("ShowCantonesePronunciation", false)
+                try? KeyKeyPlistStore.saveAtomic(path: KeyKeyPlistStore.pathForModule(userDir: v114JyutDir, moduleSuffix: "SmartCantonese"), doc: c114Jyut)
+
+                let rt114Jyut = KeyKeyRuntime(dataDir: dataDir, userDir: v114JyutDir, localeOverride: "zh_HK")
+                let s114Jyut = rt114Jyut.createSession()
+                s114Jyut.activate()
+
+                func typeCanto114(_ str: String) -> KeyKeyStepSnapshot {
+                    s114Jyut.clearComposition()
+                    var last = KeyKeyStepSnapshot()
+                    for b in str.utf8 {
+                        last = s114Jyut.handleOVKey(keyCode: UInt32(b), modifiers: 0)
+                    }
+                    return last
+                }
+
+                let hkOffSnap = typeCanto114("heunggong")
+                let offAnnsEmpty = hkOffSnap.candidates.contains("香港")
+                    && hkOffSnap.candidateAnnotations.allSatisfy { $0.isEmpty }
+
+                // Enable ShowCantonesePronunciation = true and reload
+                c114Jyut.setBool("ShowCantonesePronunciation", true)
+                try? KeyKeyPlistStore.saveAtomic(path: KeyKeyPlistStore.pathForModule(userDir: v114JyutDir, moduleSuffix: "SmartCantonese"), doc: c114Jyut)
+                rt114Jyut.checkConfigStampsNow(signaled: true)
+
+                let hkOnSnap = typeCanto114("heunggong")
+                let hkIdx = hkOnSnap.candidates.firstIndex(of: "香港")
+                let hkAnn = hkIdx.flatMap { $0 < hkOnSnap.candidateAnnotations.count ? hkOnSnap.candidateAnnotations[$0] : nil } ?? ""
+
+                let familySnap = typeCanto114("aabaaaamaa")
+                let familyIdx = familySnap.candidates.firstIndex(of: "阿爸阿媽")
+                let familyAnn = familyIdx.flatMap { $0 < familySnap.candidateAnnotations.count ? familySnap.candidateAnnotations[$0] : nil } ?? ""
+
+                let haangSnap = typeCanto114("haang")
+                let haangIdx = haangSnap.candidates.firstIndex(of: "行")
+                let haangAnn = haangIdx.flatMap { $0 < haangSnap.candidateAnnotations.count ? haangSnap.candidateAnnotations[$0] : nil } ?? ""
+
+                let hongSnap = typeCanto114("hong")
+                let hongIdx = hongSnap.candidates.firstIndex(of: "行")
+                let hongAnn = hongIdx.flatMap { $0 < hongSnap.candidateAnnotations.count ? hongSnap.candidateAnnotations[$0] : nil } ?? ""
+
+                s114Jyut.clearComposition()
+                s114Jyut.deactivate()
+
+                // Verify CandidatePanel formatting & layout in both vertical and horizontal layouts
+                let formatIntactOK = KeyKeyCandidatePanelController.formatCandidateAnnotation("hoeng1 gong2", horizontal: false) == "hoeng1 gong2"
+                    && KeyKeyCandidatePanelController.formatCandidateAnnotation("hoeng1 gong2", horizontal: true) == "hoeng1 gong2"
+                    && KeyKeyCandidatePanelController.formatCandidateAnnotation("aa3 baa4 aa3 maa1", horizontal: true) == "aa3 baa4 aa3 maa1"
+                    && KeyKeyCandidatePanelController.formatCandidateAnnotation("but · 英譯", horizontal: true) == "譯"
+                    && KeyKeyCandidatePanelController.formatCandidateAnnotation("grmbc (+金) · 倉", horizontal: true) == "+金·倉"
+
+                let candPanel114 = KeyKeyCandidatePanelController()
+                var vertApp = KeyKeyAppearanceSettings()
+                vertApp.horizontalCandidatePanel = false
+                var horizApp = KeyKeyAppearanceSettings()
+                horizApp.horizontalCandidatePanel = true
+                let anchor114 = NSRect(x: 320, y: 320, width: 2, height: 18)
+
+                candPanel114.update(snapshot: hkOffSnap, appearance: vertApp, caretRect: anchor114)
+                let vertOffW = candPanel114.currentFrame.width
+                candPanel114.update(snapshot: hkOnSnap, appearance: vertApp, caretRect: anchor114)
+                let vertOnW = candPanel114.currentFrame.width
+                let vertDisplayedOK = candPanel114.currentDisplayedAnnotations.contains("hoeng1 gong2")
+
+                candPanel114.update(snapshot: hkOffSnap, appearance: horizApp, caretRect: anchor114)
+                let horizOffW = candPanel114.currentFrame.width
+                candPanel114.update(snapshot: hkOnSnap, appearance: horizApp, caretRect: anchor114)
+                let horizOnW = candPanel114.currentFrame.width
+                let horizDisplayedOK = candPanel114.currentDisplayedAnnotations.contains("hoeng1 gong2")
+                candPanel114.hide()
+
+                expect(offAnnsEmpty
+                       && hkAnn == "hoeng1 gong2"
+                       && familyAnn == "aa3 baa4 aa3 maa1"
+                       && haangAnn == "haang4"
+                       && hongAnn == "hong4"
+                       && formatIntactOK
+                       && vertDisplayedOK && vertOnW > vertOffW
+                       && horizDisplayedOK && horizOnW > horizOffW,
+                       "S13w(2): v1.1.4 ShowCantonesePronunciation (offEmpty=\(offAnnsEmpty), hk='\(hkAnn)', family='\(familyAnn)', haang='\(haangAnn)', hong='\(hongAnn)', fmtOK=\(formatIntactOK), vert=\(vertDisplayedOK)[\(vertOffW)->\(vertOnW)], horiz=\(horizDisplayedOK)[\(horizOffW)->\(horizOnW)])")
+            }
+
             // Restore test config
             gDocS13.setArray("ActivatedAroundFilters", [])
             try? KeyKeyPlistStore.saveAtomic(path: genPlistS13, doc: gDocS13)
@@ -6323,6 +6654,56 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
                        && !reloaded36.canResetCustomEnglishTranslation
                        && diskBm36Reset.getString("CangjieGeneration", defaultValue: "") == "3",
                        "S14: v1.0.35/v1.0.36 12-IM moduleRows, EnableEnglishTranslation, BlendedMixed CangjieGeneration (3<->5), and CustomEnglishTranslation.txt parser/stage/Cancel/save/Reset lifecycle pass")
+            }
+
+            // v1.1.4: AssociatedPhraseSpacePages (General + Cangjie/Quick shared section, non-destructive disable)
+            //         and ShowCantonesePronunciation (SmartCantonese tab) PreferencesStore round-trip & UI wiring.
+            do {
+                let v114PrefsDir = URL(fileURLWithPath: tempUser).appendingPathComponent("PrefsV114Test", isDirectory: true).path
+                try? fm.createDirectory(atPath: v114PrefsDir, withIntermediateDirectories: true)
+                let st114 = PreferencesStore(userDir: v114PrefsDir, dataDir: dataDir)
+                offscreenWin.contentView = NSHostingView(rootView: PreferencesRootView(store: st114, onClose: {}))
+                offscreenWin.contentView?.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+
+                let defaults114OK = !st114.associatedPhraseSpacePages && !st114.cantoShowPronunciation
+
+                // Enable both, save, and verify disk plists + reload
+                st114.selectTab(.general)
+                st114.deferredBinding(\.associatedPhrase).wrappedValue = true
+                st114.deferredBinding(\.associatedPhraseSpacePages).wrappedValue = true
+                st114.selectTab(.cantonese)
+                st114.deferredBinding(\.cantoShowPronunciation).wrappedValue = true
+                st114.flushPendingViewActions()
+                let saved114 = st114.saveAll()
+
+                let diskGen114 = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: v114PrefsDir))
+                let diskCanto114 = KeyKeyPlistStore.load(path: KeyKeyPlistStore.pathForModule(userDir: v114PrefsDir, moduleSuffix: "SmartCantonese"))
+                let reloaded114 = PreferencesStore(userDir: v114PrefsDir, dataDir: dataDir)
+                let roundTrip114OK = saved114
+                    && diskGen114.getBool("AssociatedPhraseSpacePages", defaultValue: false)
+                    && diskCanto114.getBool("ShowCantonesePronunciation", defaultValue: false)
+                    && reloaded114.associatedPhraseSpacePages
+                    && reloaded114.cantoShowPronunciation
+
+                // Non-destructive master disable: turning off associatedPhrase keeps associatedPhraseSpacePages persisted
+                reloaded114.deferredBinding(\.associatedPhrase).wrappedValue = false
+                reloaded114.flushPendingViewActions()
+                let savedMasterOff = reloaded114.saveAll()
+                let reloadedAfterMasterOff = PreferencesStore(userDir: v114PrefsDir, dataDir: dataDir)
+                let nonDestructiveOK = savedMasterOff
+                    && !reloadedAfterMasterOff.associatedPhrase
+                    && reloadedAfterMasterOff.associatedPhraseSpacePages
+
+                let uiLabelsOK = prefsCoreSrc.contains("store.deferredBinding(\\.associatedPhraseSpacePages)")
+                    && prefsCoreSrc.contains("按空白鍵翻頁聯想詞（多頁時翻至下一頁）")
+                    && prefsCoreSrc.contains("Space cycles associated phrase pages (multi-page)")
+                    && prefsCoreSrc.contains("store.deferredBinding(\\.cantoShowPronunciation)")
+                    && prefsCoreSrc.contains("候選字詞旁顯示粵拼與聲調（如 hoeng1 gong2）")
+                    && prefsCoreSrc.contains("Show Cantonese Jyutping + tone next to candidates (e.g. hoeng1 gong2)")
+
+                expect(defaults114OK && roundTrip114OK && nonDestructiveOK && uiLabelsOK,
+                       "S14: v1.1.4 AssociatedPhraseSpacePages & ShowCantonesePronunciation defaults, plist round-trip, non-destructive master toggle, and trilingual SwiftUI bindings pass (def=\(defaults114OK), rt=\(roundTrip114OK), nonDestruct=\(nonDestructiveOK), ui=\(uiLabelsOK))")
             }
 
             offscreenWin.contentView = nil
