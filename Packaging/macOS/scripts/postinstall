@@ -137,10 +137,13 @@ use strict;
 use warnings;
 use Errno qw(EXDEV ENOTSUP EINVAL EPERM EACCES);
 
-my ($staged, $target) = @ARGV;
-die "usage: staged target\n" unless defined($staged) && defined($target);
+my ($staged, $target, $backup) = @ARGV;
+die "usage: staged target backup\n" unless defined($staged) && defined($target) && defined($backup);
 $staged =~ s|/+$||;
 $target =~ s|/+$||;
+$backup =~ s|/+$||;
+die "invalid backup path: $backup\n" if $backup eq "" || $backup eq $target || $backup eq $staged;
+die "backup path already exists: $backup\n" if -e $backup || -l $backup;
 
 my @sst = lstat($staged);
 die "staged bundle missing or symlink: $staged\n" unless @sst && -d _ && !-l _;
@@ -153,6 +156,12 @@ if (@tst) {
     my $s_path = "$staged";
     my $t_path = "$target";
     if (syscall(488, -2, $s_path, -2, $t_path, 2) == 0) {
+        # Previous bundle now sits at $staged; retain it for post-deploy verification/rollback.
+        if (!CORE::rename($staged, $backup)) {
+            my $re = $!;
+            syscall(488, -2, $s_path, -2, $t_path, 2);
+            die "retaining previous bundle failed: $re\n";
+        }
         exit 0;
     }
     my $swap_err = 0 + $!;
@@ -170,7 +179,13 @@ if (@tst) {
     my $sb_path = "$sib";
     my $tb_path = "$target";
     if (syscall(488, -2, $sb_path, -2, $tb_path, 2) == 0) {
-        system("/bin/rm", "-rf", $sib);
+        # Previous bundle now sits at $sib; retain it at the backup path.
+        if (!CORE::rename($sib, $backup)) {
+            my $re = $!;
+            syscall(488, -2, $sb_path, -2, $tb_path, 2);
+            system("/bin/rm", "-rf", $sib);
+            die "retaining previous bundle failed: $re\n";
+        }
         exit 0;
     }
     my $sib_err = 0 + $!;
@@ -187,7 +202,15 @@ if (@tst) {
             system("/bin/rm", "-rf", $sib);
             die "install rename failed (restored previous bundle): $re\n";
         }
-        system("/bin/rm", "-rf", $bak);
+        # Previous bundle now sits at $bak; move it to the retained backup path.
+        if (!CORE::rename($bak, $backup)) {
+            my $re = $!;
+            my $trash = "$parent/.KeyKey.failednew.$$." . int(rand(1000000));
+            CORE::rename($target, $trash);
+            CORE::rename($bak, $target);
+            system("/bin/rm", "-rf", $trash);
+            die "retaining previous bundle failed: $re\n";
+        }
         exit 0;
     }
 
@@ -213,6 +236,51 @@ if ($rename_err == EXDEV) {
     exit 0;
 }
 die "fresh rename failed (errno=$rename_err): $!\n";
+'
+
+# Restores the pre-deployment state after post-deploy verification failure. When a backup
+# exists it is swapped back into place (previous bundle restored); when absent (fresh install)
+# the unverified new bundle is removed to restore absence. Never deletes the retained backup
+# until the previous bundle is safely restored.
+PERL_RESTORE_BUNDLE='
+use strict;
+use warnings;
+
+my ($target, $backup) = @ARGV;
+die "usage: target backup\n" unless defined($target) && defined($backup);
+$target =~ s|/+$||;
+$backup =~ s|/+$||;
+
+my @bst = lstat($backup);
+if (!@bst) {
+    my $rc = system("/bin/rm", "-rf", $target);
+    die "failed to remove unverified fresh bundle: rc=$rc\n" if $rc != 0;
+    exit 0;
+}
+die "backup must be a real directory: $backup\n" unless -d _ && !-l _;
+my ($parent) = ($target =~ m|\A(.*)/[^/]+\z|);
+die "invalid target path: $target\n" unless defined($parent) && $parent ne "";
+
+my $b_path = "$backup";
+my $t_path = "$target";
+my @tst = lstat($target);
+if (@tst && syscall(488, -2, $b_path, -2, $t_path, 2) == 0) {
+    system("/bin/rm", "-rf", $backup);
+    exit 0;
+}
+my $trash = "$parent/.KeyKey.failed.$$." . int(rand(1000000));
+if (@tst) {
+    if (!CORE::rename($target, $trash)) {
+        die "failed to move unverified bundle aside: $!\n";
+    }
+}
+if (!CORE::rename($backup, $target)) {
+    my $re = $!;
+    CORE::rename($trash, $target) if @tst;
+    die "failed to restore previous bundle: $re\n";
+}
+system("/bin/rm", "-rf", $trash) if @tst;
+exit 0;
 '
 
 # Archive entry whitelist validator. Reads `tar -tvzf` output from stdin and accepts only
@@ -716,7 +784,7 @@ deploy_user_bundle() {
     local im_dir="$home/Library/Input Methods"
     local caches_dir="$home/Library/Caches"
     local target_app="$im_dir/KeyKey.app"
-    local stage="" rc=1 require_strict=0
+    local stage="" retain_dir="" restore_failed=0 rc=1 require_strict=0
     if [ "$validation_mode" = "strict" ]; then
         require_strict=1
     fi
@@ -776,12 +844,24 @@ deploy_user_bundle() {
                 if run_as_user "$user" "$home" /bin/test -e "$target_app"; then
                     run_as_user "$user" "$home" /usr/bin/chflags -R nouchg "$target_app" >/dev/null 2>&1 || true
                 fi
-                if run_as_user "$user" "$home" /usr/bin/perl -MErrno=EXDEV,ENOTSUP,EINVAL,EPERM,EACCES -e "$PERL_DEPLOY_BUNDLE" "$stage/KeyKey.app" "$target_app"; then
-                    if verify_deployed_bundle "$user" "$home" "$target_app" "$require_strict"; then
-                        rc=0
-                    fi
+                retain_dir="$(run_as_user "$user" "$home" /usr/bin/mktemp -d "$im_dir/.KeyKey.retain.XXXXXX" 2>/dev/null)" || retain_dir=""
+                if [ -z "$retain_dir" ]; then
+                    log_error "Failed to create user-owned rollback retain directory in '$im_dir'."
                 else
-                    log_error "Atomic bundle swap failed for '$target_app' as '$user'."
+                    local backup_app="$retain_dir/previous"
+                    if run_as_user "$user" "$home" /usr/bin/perl -MErrno=EXDEV,ENOTSUP,EINVAL,EPERM,EACCES -e "$PERL_DEPLOY_BUNDLE" "$stage/KeyKey.app" "$target_app" "$backup_app"; then
+                        if verify_deployed_bundle "$user" "$home" "$target_app" "$require_strict"; then
+                            rc=0
+                        else
+                            log_error "Post-deployment verification failed for '$target_app' as '$user'; restoring previous installation state."
+                            if ! run_as_user "$user" "$home" /usr/bin/perl -e "$PERL_RESTORE_BUNDLE" "$target_app" "$backup_app"; then
+                                restore_failed=1
+                                log_error "Failed to restore previous bundle state for '$target_app' as '$user' (retained backup kept at '$backup_app')."
+                            fi
+                        fi
+                    else
+                        log_error "Atomic bundle swap failed for '$target_app' as '$user'."
+                    fi
                 fi
             fi
         fi
@@ -789,6 +869,9 @@ deploy_user_bundle() {
         log_error "Archive extraction failed into '$stage' as '$user'."
     fi
 
+    if [ -n "$retain_dir" ] && [ "$restore_failed" -eq 0 ]; then
+        run_as_user "$user" "$home" /bin/rm -rf "$retain_dir" >/dev/null 2>&1 || true
+    fi
     if [ -n "$stage" ]; then
         run_as_user "$user" "$home" /bin/rm -rf "$stage" >/dev/null 2>&1 || true
     fi

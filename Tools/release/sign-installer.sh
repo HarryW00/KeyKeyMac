@@ -54,6 +54,10 @@ if [[ "$INPUT" == "$OUTPUT" ]]; then
   echo "[ERROR] sign-installer: output must differ from input: ${OUTPUT}" >&2
   exit 1
 fi
+if [[ -e "$OUTPUT" && "$INPUT" -ef "$OUTPUT" ]]; then
+  echo "[ERROR] sign-installer: output must not refer to the same file as input: ${OUTPUT}" >&2
+  exit 1
+fi
 
 echo "Signing installer package with Developer ID Installer"
 rm -f "$OUTPUT"

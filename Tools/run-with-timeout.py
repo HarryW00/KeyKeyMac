@@ -54,6 +54,18 @@ class UsageError(Exception):
     """Raised for invalid command-line usage or timeout configuration."""
 
 
+class WrapperInterrupted(Exception):
+    """Raised from a signal handler when the wrapper itself is interrupted."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(f"wrapper interrupted by signal {signum}")
+        self.signum = signum
+
+
+def _raise_wrapper_interrupted(signum: int, _frame: object) -> None:
+    raise WrapperInterrupted(signum)
+
+
 class ParsedArgs:
     def __init__(
         self,
@@ -255,19 +267,47 @@ def run_command(args: ParsedArgs) -> int:
         )
         return 126
 
-    try:
-        returncode = proc.wait(timeout=timeout_seconds)
-    except subprocess.TimeoutExpired:
-        _terminate_process_group(proc)
-        print(
-            f"[TIMEOUT] {label} exceeded {_format_seconds(timeout_seconds)}s "
-            f"(phase={args.phase}); terminated process group {proc.pid}",
-            file=sys.stderr,
-            flush=True,
-        )
-        return TIMEOUT_EXIT_CODE
+    handled_signals = (signal.SIGINT, signal.SIGTERM)
+    previous_handlers: dict[int, object] = {}
 
-    return normalize_returncode(returncode)
+    def ignore_signals_during_cleanup() -> None:
+        for sig in handled_signals:
+            try:
+                signal.signal(sig, signal.SIG_IGN)
+            except (OSError, ValueError):
+                pass
+
+    try:
+        for sig in handled_signals:
+            previous_handlers[sig] = signal.getsignal(sig)
+            signal.signal(sig, _raise_wrapper_interrupted)
+        try:
+            returncode = proc.wait(timeout=timeout_seconds)
+        except subprocess.TimeoutExpired:
+            ignore_signals_during_cleanup()
+            _terminate_process_group(proc)
+            print(
+                f"[TIMEOUT] {label} exceeded {_format_seconds(timeout_seconds)}s "
+                f"(phase={args.phase}); terminated process group {proc.pid}",
+                file=sys.stderr,
+                flush=True,
+            )
+            return TIMEOUT_EXIT_CODE
+        except WrapperInterrupted as exc:
+            ignore_signals_during_cleanup()
+            _terminate_process_group(proc)
+            return 128 + exc.signum
+        except KeyboardInterrupt:
+            ignore_signals_during_cleanup()
+            _terminate_process_group(proc)
+            return 128 + signal.SIGINT
+        return normalize_returncode(returncode)
+    finally:
+        for sig, handler in previous_handlers.items():
+            try:
+                signal.signal(sig, handler)
+            except (OSError, ValueError):
+                pass
 
 
 def main(argv: Sequence[str] | None = None) -> int:
