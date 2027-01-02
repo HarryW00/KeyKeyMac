@@ -821,6 +821,13 @@ public enum KeyKeyUpdateChecker {
             return .failure(.diskWrite("Refusing to overwrite an existing or symlinked installer staging path."))
         }
         do {
+            // Record the owning process so another Preferences instance's stale cleanup
+            // does not delete an unopened verified-ready installer owned by a live instance.
+            try KeyKeyPlistStore.writeTextAtomic(
+                path: stageDir.appendingPathComponent(stagingOwnerMarkerFileName).path,
+                utf8Content: String(Darwin.getpid()),
+                requireNonEmpty: true
+            )
             try KeyKeyPlistStore.writeDataAtomic(
                 path: outURL.path,
                 data: installerData,
@@ -847,6 +854,8 @@ public enum KeyKeyUpdateChecker {
     /// available for Installer.app to read (independent of the UI ready state).
     public static let handedOffInstallerGracePeriod: TimeInterval = 300
     private static let handoffMarkerFileName = ".KeyKey.installer-handoff"
+    /// Marker file holding the PID of the Preferences instance that owns this staging dir.
+    static let stagingOwnerMarkerFileName = ".KeyKey.installer-owner"
 
     /// Base directory for updater staging. Resolves the test-only
     /// `KEYKEY_UPDATE_STAGING_ROOT` override when it is an absolute path;
@@ -963,6 +972,51 @@ public enum KeyKeyUpdateChecker {
         return now.timeIntervalSince(handedOffAt) < gracePeriod
     }
 
+    private static func stagingOwnerPID(containingDirectory dir: URL) -> Int32? {
+        let markerURL = dir.appendingPathComponent(stagingOwnerMarkerFileName)
+        var st = stat()
+        guard Darwin.lstat(markerURL.path, &st) == 0,
+              (st.st_mode & S_IFMT) == S_IFREG,
+              st.st_uid == Darwin.geteuid(),
+              st.st_nlink == 1,
+              st.st_size <= 32 else {
+            return nil
+        }
+        let raw = (try? String(contentsOf: markerURL, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard let pid = Int32(raw), pid > 0 else { return nil }
+        return pid
+    }
+
+    private static func processIsAlive(_ pid: Int32) -> Bool {
+        if pid <= 0 { return false }
+        if pid == Darwin.getpid() { return true }
+        if Darwin.kill(pid, 0) == 0 { return true }
+        return errno == EPERM
+    }
+
+    private static func isOwnedByAnotherActiveProcess(_ dir: URL) -> Bool {
+        guard let pid = stagingOwnerPID(containingDirectory: dir), pid != Darwin.getpid() else {
+            return false
+        }
+        return processIsAlive(pid)
+    }
+
+    private static func shouldPreserveStagingDirectory(
+        _ dir: URL,
+        gracePeriod: TimeInterval,
+        now: Date,
+        ignoringHandoffGrace: Bool
+    ) -> Bool {
+        let handedOff = handedOffTimestamp(containingDirectory: dir) != nil
+        if !handedOff, isOwnedByAnotherActiveProcess(dir) { return true }
+        if !ignoringHandoffGrace,
+           isWithinHandoffGrace(directory: dir, gracePeriod: gracePeriod, now: now) {
+            return true
+        }
+        return false
+    }
+
     /// Removes the app-owned staging directory containing `url` if and only if the
     /// directory itself is a direct, non-symlink `KeyKeyMac-Update-*` child of the
     /// resolved staging base. Never deletes other temporary files or another run's dirs.
@@ -984,7 +1038,12 @@ public enum KeyKeyUpdateChecker {
         guard fm.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else {
             return
         }
-        if !ignoringHandoffGrace, isWithinHandoffGrace(directory: dir, gracePeriod: gracePeriod, now: now) {
+        if shouldPreserveStagingDirectory(
+            dir,
+            gracePeriod: gracePeriod,
+            now: now,
+            ignoringHandoffGrace: ignoringHandoffGrace
+        ) {
             return
         }
         try? fm.removeItem(at: dir)
@@ -1000,7 +1059,12 @@ public enum KeyKeyUpdateChecker {
     ) {
         let fm = FileManager.default
         for item in stagingDirectories(baseDir: baseDir) {
-            if isWithinHandoffGrace(directory: item, gracePeriod: gracePeriod, now: now) {
+            if shouldPreserveStagingDirectory(
+                item,
+                gracePeriod: gracePeriod,
+                now: now,
+                ignoringHandoffGrace: false
+            ) {
                 continue
             }
             try? fm.removeItem(at: item)

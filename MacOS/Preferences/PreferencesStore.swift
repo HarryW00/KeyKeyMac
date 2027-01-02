@@ -3,26 +3,45 @@ import AppKit
 import Combine
 import SwiftUI
 
-// MARK: - Central State & Plist/Phrase Model for 9-Tab KeyKeyPreferences.app
+// MARK: - Central State & Plist/Phrase Model for 8-Tab Don Norman KeyKeyPreferences.app
 
 public enum PreferencesTab: String, CaseIterable, Identifiable {
     case general
     case cantonese
+    case mixedTables
     case phonetic
-    case cangjie
-    case generic
-    case appearance
     case phrases
     case snippets
+    case appearance
     case about
 
     public var id: String { rawValue }
+
+    /// Compatibility aliases for legacy tab identifiers (`cangjie` / `generic` merged into `mixedTables`).
+    public static var cangjie: PreferencesTab { .mixedTables }
+    public static var generic: PreferencesTab { .mixedTables }
+}
+
+public enum TableModuleKind: Equatable {
+    case blendedMixed
+    case cantoneseCin
+    case cangjie
+    case quick
+    case stroke5
+    case customCin
 }
 
 public struct PreferencesModuleRow: Identifiable, Equatable {
     public let id: String
     public var displayName: String
     public var enabled: Bool
+}
+
+public struct PreferencesTableModuleRow: Identifiable, Equatable {
+    public let id: String
+    public var displayName: String
+    public let kind: TableModuleKind
+    public let isBuiltIn: Bool
 }
 
 @MainActor
@@ -38,7 +57,7 @@ public final class PreferencesStore: ObservableObject {
 
     // Tab 1: General
     @Published public var moduleRows: [PreferencesModuleRow] = []
-    @Published public var primaryInputMethod: String = "SmartCantonese"
+    @Published public var primaryInputMethod: String = KeyKeyPlistStore.defaultPrimaryInputMethod
     @Published public var initialInputMode: String = "Chinese"
     @Published public var ignoreShiftToggle: Bool = true
     @Published public var commitRawAsciiOnShiftToggle: Bool = false
@@ -60,19 +79,18 @@ public final class PreferencesStore: ObservableObject {
     @Published public var customEnglishCandidateCount: Int = 0
     @Published public var customEnglishHasFileOnDisk: Bool = false
     @Published public var customEnglishErrorMessage: String = ""
-    @Published public var blendedCangjieGeneration: String = "3" // "3" or "5"
     @Published public var reverseLookupId: String = ""
     @Published public var oneKeyTriggerKey: String = ""
     @Published public var chineseConverterToggleKey: String = ""
     @Published public var repeatLastCommitTextKey: String = ""
 
-    // Tab 2: Cantonese (SmartCantonese)
+    // Tab 2: Smart Cantonese (`SmartCantonese`)
     @Published public var cantoScheme: String = "NewYale"
-    @Published public var cantoFuzzyLazy: Bool = false
-    @Published public var cantoInitialAbbrev: Bool = false
-    @Published public var cantoMixedAbbrev: Bool = false
+    @Published public var cantoFuzzyLazy: Bool = KeyKeyPlistStore.defaultSmartCantoneseFuzzyLazySounds
+    @Published public var cantoInitialAbbrev: Bool = KeyKeyPlistStore.defaultSmartCantonesePhonologicalAbbrev
+    @Published public var cantoMixedAbbrev: Bool = KeyKeyPlistStore.defaultSmartCantoneseMixedAbbrev
     @Published public var cantoSelKeys: String = "1234567890"
-    @Published public var cantoSpaceCommitsFirst: Bool = true
+    @Published public var cantoSpaceCommitsFirst: Bool = KeyKeyPlistStore.defaultUseSpaceAsFirstCandidate
     @Published public var cantoBufferSize: Int = 15
     @Published public var cantoPunctStyle: String = ""
     @Published public var cantoDynamicFreq: Bool = true
@@ -82,8 +100,32 @@ public final class PreferencesStore: ObservableObject {
     @Published public var cantoShiftUppercase: Bool = true
     @Published public var cantoMoveCursor: Bool = true
 
-    // Tab 3: Pinyin / Phonetic (HanyuPinyin, SmartMandarin & TraditionalMandarin)
+    // Tab 3: Mixed & Tables (`BlendedMixed` + built-in `.cin` + custom `.cin`)
+    @Published public var blendedCangjieGeneration: String = "3" // "3" or "5"
+    @Published public var blendedSpaceCommitsFirst: Bool = KeyKeyPlistStore.defaultUseSpaceAsFirstCandidate
+    @Published public var genericModules: [KeyKeyCinTableInfo] = []
+    @Published public var tableModuleRows: [PreferencesTableModuleRow] = []
+    @Published public var selectedTableModuleId: String = "BlendedMixed"
+    @Published public var selectedGenericId: String = "Generic-NewYale-cin"
+    @Published public var genMaxLen: Int = 20
+    @Published public var genPunctStyle: String = ""
+    @Published public var genCharSet: String = ""
+    @Published public var genCommitAtMax: Bool = false
+    @Published public var genDynamicFreq: Bool = true
+    @Published public var genClearOnError: Bool = false
+    @Published public var genAutoCompose: Bool = true
+    @Published public var genSpaceFirst: Bool = false
+    @Published public var genShiftUppercase: Bool = false
+    @Published public var genWildcardEnabled: Bool = true
+    @Published public var genMatchOne: String = "?"
+    @Published public var genMatchMore: String = "*"
+    @Published public var genStroke5Uiojkl: Bool = false
+    @Published public var genStroke5Numpad: Bool = false
+
+    // Tab 4: Pinyin / Phonetic (`HanyuPinyin`, `SmartMandarin`, `TraditionalMandarin`)
+    @Published public var phoneticSubView: String = "HanyuPinyin"
     @Published public var pinyinSelKeys: String = "123456789"
+    @Published public var pinyinSpaceCommitsFirst: Bool = KeyKeyPlistStore.defaultUseSpaceAsFirstCandidate
     @Published public var pinyinNumericTones: Bool = false
     @Published public var pinyinDynamicFreq: Bool = true
     @Published public var pinyinPunctStyle: String = ""
@@ -94,6 +136,7 @@ public final class PreferencesStore: ObservableObject {
     @Published public var smartBpmfLayout: String = "Standard"
     @Published public var tradBpmfLayout: String = "Standard"
     @Published public var smartSelKeys: String = "123456789"
+    @Published public var tradSelKeys: String = "123456789"
     @Published public var smartBufferSize: Int = 15
     @Published public var smartSpaceShowsCand: Bool = true
     @Published public var smartEscClears: Bool = true
@@ -102,42 +145,22 @@ public final class PreferencesStore: ObservableObject {
     @Published public var bopomofoCorrection: Bool = false
     @Published public var tradAllowNonBig5: Bool = true
 
-    // Tab 4: Cangjie & Quick (Gen 3 Classic vs Gen 5 HK — decoupled docs!)
-    @Published public var cjGeneration: Int = 3 // 3 or 5
-    @Published public var cjCommitAtMax: Bool = false
-    @Published public var cjDynamicFreq: Bool = false
-    @Published public var cjAutoCompose: Bool = false
-    @Published public var cjClearOnError: Bool = true
-    @Published public var cjWildcard: Bool = true
-    @Published public var cjShiftUppercase: Bool = false
-    @Published public var cjPunctStyle: String = ""
-    @Published public var cjCharSet: String = "BIG5-HKSCS"
+    // Tab 5: User Phrases
+    @Published public var phrases: [KeyKeyPhraseRow] = []
+    @Published public var exclusions: [KeyKeyPhraseRow] = []
+    @Published public var phraseFilter: String = ""
+    @Published public var phraseReadingMode: String = "Cantonese" // "Cantonese" | "Pinyin" | "Phonetic"
+    @Published public var newPhraseText: String = ""
+    @Published public var newPhraseReading: String = ""
+    @Published public var phraseStatusMessage: String = ""
 
-    @Published public var simplexDynamicFreq: Bool = false
-    @Published public var simplexSpaceFirst: Bool = false
-    @Published public var simplexAutoCompose: Bool = false
-    @Published public var simplexClearOnError: Bool = true
-    @Published public var simplexShiftUppercase: Bool = false
-    @Published public var simplexPunctStyle: String = ""
-    @Published public var simplexCharSet: String = "BIG5-HKSCS"
+    // Tab 6: Symbols & Snippets
+    @Published public var userCannedCategories: [KeyKeyCannedCategory] = []
+    @Published public var builtInCannedCategories: [KeyKeyCannedCategory] = []
+    @Published public var selectedSnippetIndex: Int = 0
+    @Published public var lexiconUnavailable: Bool = false
 
-    // Tab 5: Generic (.cin modules)
-    @Published public var genericModules: [KeyKeyCinTableInfo] = []
-    @Published public var selectedGenericId: String = "Generic-Relaxhk-cin"
-    @Published public var genMaxLen: Int = 20
-    @Published public var genPunctStyle: String = ""
-    @Published public var genCommitAtMax: Bool = false
-    @Published public var genDynamicFreq: Bool = true
-    @Published public var genClearOnError: Bool = false
-    @Published public var genAutoCompose: Bool = true
-    @Published public var genSpaceFirst: Bool = false
-    @Published public var genShiftUppercase: Bool = false
-    @Published public var genMatchOne: String = "?"
-    @Published public var genMatchMore: String = "*"
-    @Published public var genStroke5Uiojkl: Bool = false
-    @Published public var genStroke5Numpad: Bool = false
-
-    // Tab 6: Appearance
+    // Tab 7: Appearance & Feedback
     public static let candidateFontSizeRange: ClosedRange<Int> = 11...32
     @Published public var horizontalCandidatePanel: Bool = false
     @Published public var themeMode: String = "Auto"
@@ -152,27 +175,15 @@ public final class PreferencesStore: ObservableObject {
     @Published public var showNotifyWindow: Bool = false
     @Published public var playSoundOnError: Bool = true
 
-    // Tab 7: User Phrases
-    @Published public var phrases: [KeyKeyPhraseRow] = []
-    @Published public var exclusions: [KeyKeyPhraseRow] = []
-    @Published public var phraseFilter: String = ""
-    @Published public var phraseReadingMode: String = "Cantonese" // "Cantonese" | "Pinyin" | "Phonetic"
-    @Published public var newPhraseText: String = ""
-    @Published public var newPhraseReading: String = ""
-    @Published public var phraseStatusMessage: String = ""
-
-    // Tab 8: Symbols & Snippets
-    @Published public var userCannedCategories: [KeyKeyCannedCategory] = []
-    @Published public var builtInCannedCategories: [KeyKeyCannedCategory] = []
-    @Published public var selectedSnippetIndex: Int = 0
-
-    // Tab 9: About & Updates
+    // Tab 8: About & Updates
     @Published public var updateStatus: KeyKeyUpdateStatus = .idle
     @Published public var diagnosticsSummary: String = ""
     @Published public var thirdPartyNoticesText: String = ""
     @Published public var licenseText: String = ""
 
-    // View-local UI draft state (hosted on PreferencesStore so CLT builds need zero SwiftUIMacros plugin)
+    // Footer & view-local UI draft state (hosted on PreferencesStore so CLT builds need zero SwiftUIMacros plugin)
+    @Published public var sandboxDrawerExpanded: Bool = false
+    @Published public var showAppliedFeedback: Bool = false
     @Published public var saveErrorMessage: String = ""
     /// Localized non-modal warning when startup/load permission migration could not fully
     /// enforce owner-only (0700/0600) access. `nil` when the user data tree is clean.
@@ -203,6 +214,7 @@ public final class PreferencesStore: ObservableObject {
     private var pendingViewActions: [@MainActor (PreferencesStore) -> Void] = []
     private var isViewActionFlushScheduled = false
     private let updateCoordinator = KeyKeyUpdateCoordinator()
+    private var appliedPulseWorkItem: DispatchWorkItem?
 
     public init(userDir: String? = nil, dataDir: String? = nil) {
         self.userDir = KeyKeyPlistStore.resolveUserConfigDir(overrideDir: userDir)
@@ -221,6 +233,16 @@ public final class PreferencesStore: ObservableObject {
         if !suppressDirty && !isDirty {
             isDirty = true
         }
+    }
+
+    public func triggerAppliedPulse() {
+        appliedPulseWorkItem?.cancel()
+        showAppliedFeedback = true
+        let work = DispatchWorkItem { [weak self] in
+            self?.showAppliedFeedback = false
+        }
+        appliedPulseWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: work)
     }
 
     /// Enqueues an ObservableObject mutation out of SwiftUI's active view-update transaction so
@@ -296,8 +318,31 @@ public final class PreferencesStore: ObservableObject {
         )
     }
 
+    public func tableModuleKind(for moduleId: String) -> TableModuleKind {
+        let lower = moduleId.lowercased()
+        if lower == "blendedmixed" { return .blendedMixed }
+        if lower == "generic-newyale-cin" || lower == "generic-relaxhk-cin" { return .cantoneseCin }
+        if lower == "generic-cj-cin" || lower == "generic-cj5-hk-cin" { return .cangjie }
+        if lower == "generic-simplex-cin" || lower == "generic-simplex5-hk-cin" { return .quick }
+        if lower == "generic-stroke5-cin" { return .stroke5 }
+        return .customCin
+    }
+
+    public var activeTableModuleKind: TableModuleKind {
+        return tableModuleKind(for: selectedTableModuleId)
+    }
+
     public var isSelectedGenericStroke5: Bool {
         return selectedGenericId.caseInsensitiveCompare("Generic-stroke5-cin") == .orderedSame
+    }
+
+    public var hasCtrlOptShortcutCollision: Bool {
+        return !chineseConverterToggleKey.isEmpty && chineseConverterToggleKey == repeatLastCommitTextKey
+    }
+
+    public var cantoNumericToneOverlapsSelKeys: Bool {
+        guard cantoNumericTones else { return false }
+        return cantoSelKeys.contains(where: { "123456".contains($0) })
     }
 
     public var canResetCustomAssociatedPhrases: Bool {
@@ -323,7 +368,7 @@ public final class PreferencesStore: ObservableObject {
                 "Invalid custom file on disk (can reset)"
             )
         }
-        return t("未設定（使用內建英譯詞庫）", "未设置（使用内置英译词库）", "None (built-in English lexicon)")
+        return t("未設定（使用內建 18,281 詞英譯詞庫）", "未设置（使用内置 18,281 词英译词库）", "None (built-in 18,281-word lexicon)")
     }
 
     public var customAssociatedPhrasesStatusText: String {
@@ -351,6 +396,49 @@ public final class PreferencesStore: ObservableObject {
         )
     }
 
+    public func rebuildLocalizedModuleNames() {
+        let enabledById = Dictionary(uniqueKeysWithValues: moduleRows.map { ($0.id.lowercased(), $0.enabled) })
+        let customById = Dictionary(uniqueKeysWithValues: genericModules.filter { !$0.isBuiltIn }.map { ($0.moduleId.lowercased(), $0) })
+
+        var rows: [PreferencesModuleRow] = []
+        for id in KeyKeyCinHelper.builtInOrderedModuleIds {
+            rows.append(PreferencesModuleRow(
+                id: id,
+                displayName: KeyKeyLocalization.builtInModuleDisplayName(moduleId: id, lang: uiLang),
+                enabled: enabledById[id.lowercased()] ?? true
+            ))
+        }
+        for m in genericModules where !m.isBuiltIn {
+            rows.append(PreferencesModuleRow(
+                id: m.moduleId,
+                displayName: m.localizedName(uiLang: uiLang),
+                enabled: enabledById[m.moduleId.lowercased()] ?? true
+            ))
+        }
+        moduleRows = rows
+
+        var tRows: [PreferencesTableModuleRow] = [
+            PreferencesTableModuleRow(
+                id: "BlendedMixed",
+                displayName: KeyKeyLocalization.builtInModuleDisplayName(moduleId: "BlendedMixed", lang: uiLang),
+                kind: .blendedMixed,
+                isBuiltIn: true
+            )
+        ]
+        for m in genericModules {
+            let name = m.isBuiltIn
+                ? KeyKeyLocalization.builtInModuleDisplayName(moduleId: m.moduleId, lang: uiLang)
+                : (customById[m.moduleId.lowercased()]?.localizedName(uiLang: uiLang) ?? m.localizedName(uiLang: uiLang))
+            tRows.append(PreferencesTableModuleRow(
+                id: m.moduleId,
+                displayName: name,
+                kind: tableModuleKind(for: m.moduleId),
+                isBuiltIn: m.isBuiltIn
+            ))
+        }
+        tableModuleRows = tRows
+    }
+
     public func loadAll() {
         pendingViewActions.removeAll()
         isViewActionFlushScheduled = false
@@ -375,8 +463,10 @@ public final class PreferencesStore: ObservableObject {
 
         uiLang = KeyKeyLocalization.normalizeUiLanguage(generalDoc.getString("UiLanguage", defaultValue: "zh-HK"))
         userDataPermissionWarning = KeyKeyUserDataPermissions.localizedWarning(for: permissionReport, lang: uiLang)
+        primaryInputMethod = generalDoc.getString("PrimaryInputMethod", defaultValue: KeyKeyPlistStore.defaultPrimaryInputMethod)
+        phraseReadingMode = KeyKeyLocalization.defaultPhraseReadingMode(forPrimaryInputMethod: primaryInputMethod)
 
-        // Generic modules inventory
+        // Generic modules inventory (built-in in canonical v1.2.1 order + user custom .cin)
         var allGen = KeyKeyCinHelper.builtInGenericModules()
         let userCins = KeyKeyCinHelper.discoverInstalledGenericCins(userDir: userDir)
         allGen.append(contentsOf: userCins)
@@ -390,28 +480,26 @@ public final class PreferencesStore: ObservableObject {
             )
         }
 
-        // General settings (HK-first order matching EngineRust::available_input_methods & KeyKeyWin v1.0.27)
-        let suppressed = Set(generalDoc.getArray("ModulesSuppressedFromUI").map { $0.lowercased() })
-        var rows: [PreferencesModuleRow] = [
-            PreferencesModuleRow(id: "SmartCantonese", displayName: t("智慧粵語", "智慧粤语", "Smart Cantonese"), enabled: !suppressed.contains("smartcantonese"))
-        ]
-        for m in allGen where m.isBuiltIn {
-            rows.append(PreferencesModuleRow(
-                id: m.moduleId,
-                displayName: m.localizedName(uiLang: uiLang),
-                enabled: !suppressed.contains(m.moduleId.lowercased())
-            ))
-            if m.moduleId == "Generic-cj5-hk-cin" {
-                rows.append(PreferencesModuleRow(
-                    id: "BlendedMixed",
-                    displayName: t("混合輸入（倉頡＋粵語＋英譯）", "混合输入（仓颉＋粤语＋英译）", "Mixed (Cangjie + Cantonese + EN)"),
-                    enabled: !suppressed.contains("blendedmixed")
-                ))
+        // Canonical 12-item built-in order; default-suppress Generic-NewYale-cin when key is absent
+        // AND PrimaryInputMethod != Generic-NewYale-cin (strictly upgrade-safe!).
+        var suppressed: Set<String>
+        if generalDoc.hasKey("ModulesSuppressedFromUI") {
+            suppressed = Set(generalDoc.getArray("ModulesSuppressedFromUI").map { $0.lowercased() })
+        } else {
+            suppressed = []
+            if primaryInputMethod.caseInsensitiveCompare("Generic-NewYale-cin") != .orderedSame {
+                suppressed.insert("generic-newyale-cin")
             }
         }
-        rows.append(PreferencesModuleRow(id: "HanyuPinyin", displayName: t("漢語拼音", "汉语拼音", "Hanyu Pinyin"), enabled: !suppressed.contains("hanyupinyin")))
-        rows.append(PreferencesModuleRow(id: "SmartMandarin", displayName: t("好打注音", "好打注音", "Smart Phonetic"), enabled: !suppressed.contains("smartmandarin")))
-        rows.append(PreferencesModuleRow(id: "TraditionalMandarin", displayName: t("傳統注音", "传统注音", "Traditional Phonetic"), enabled: !suppressed.contains("traditionalmandarin")))
+
+        var rows: [PreferencesModuleRow] = []
+        for id in KeyKeyCinHelper.builtInOrderedModuleIds {
+            rows.append(PreferencesModuleRow(
+                id: id,
+                displayName: KeyKeyLocalization.builtInModuleDisplayName(moduleId: id, lang: uiLang),
+                enabled: !suppressed.contains(id.lowercased())
+            ))
+        }
         for m in allGen where !m.isBuiltIn {
             rows.append(PreferencesModuleRow(
                 id: m.moduleId,
@@ -420,9 +508,8 @@ public final class PreferencesStore: ObservableObject {
             ))
         }
         moduleRows = rows
+        rebuildLocalizedModuleNames()
 
-        primaryInputMethod = generalDoc.getString("PrimaryInputMethod", defaultValue: KeyKeyPlistStore.defaultPrimaryInputMethod)
-        phraseReadingMode = KeyKeyLocalization.defaultPhraseReadingMode(forPrimaryInputMethod: primaryInputMethod)
         initialInputMode = generalDoc.getString("InitialInputMode", defaultValue: "Chinese")
         ignoreShiftToggle = generalDoc.getBool("IgnoreShiftAsAlphanumericModeToggleKey", defaultValue: true)
         capsLockAlphanumeric = generalDoc.getBool("EnablesCapsLockAsAlphanumericModeToggle", defaultValue: false)
@@ -458,8 +545,6 @@ public final class PreferencesStore: ObservableObject {
         customEnglishHasFileOnDisk = customEnState.fileExistsOnDisk
         customEnglishErrorMessage = ""
         customEnglishDirty = false
-        let rawBlendedGen = blendedMixedDoc.getString("CangjieGeneration", defaultValue: "3").trimmingCharacters(in: .whitespacesAndNewlines)
-        blendedCangjieGeneration = (rawBlendedGen == "5") ? "5" : "3"
 
         bopomofoCorrection = aroundFilters.contains("BopomofoCorrection")
         reverseLookupId = aroundFilters.first(where: { $0.hasPrefix("ReverseLookup-") }) ?? ""
@@ -468,13 +553,13 @@ public final class PreferencesStore: ObservableObject {
         chineseConverterToggleKey = generalDoc.getString("ChineseConverterToggleKey", defaultValue: "")
         repeatLastCommitTextKey = generalDoc.getString("RepeatLastCommitTextKey", defaultValue: "")
 
-        // Cantonese (SmartCantonese)
+        // SmartCantonese (seed-missing-only defaults: 3 helpers ON, Space = Next Page)
         cantoScheme = cantoneseDoc.getString("RomanizationScheme", defaultValue: "NewYale")
-        cantoFuzzyLazy = cantoneseDoc.getBool("FuzzyLazySounds", defaultValue: false)
-        cantoInitialAbbrev = cantoneseDoc.getBool("EnablePhonologicalAbbreviations", defaultValue: false)
-        cantoMixedAbbrev = cantoneseDoc.getBool("EnableMixedPhonologicalAbbreviations", defaultValue: false)
+        cantoFuzzyLazy = cantoneseDoc.getBool("FuzzyLazySounds", defaultValue: KeyKeyPlistStore.defaultSmartCantoneseFuzzyLazySounds)
+        cantoInitialAbbrev = cantoneseDoc.getBool("EnablePhonologicalAbbreviations", defaultValue: KeyKeyPlistStore.defaultSmartCantonesePhonologicalAbbrev)
+        cantoMixedAbbrev = cantoneseDoc.getBool("EnableMixedPhonologicalAbbreviations", defaultValue: KeyKeyPlistStore.defaultSmartCantoneseMixedAbbrev)
         cantoSelKeys = cantoneseDoc.getString("CandidateSelectionKeys", defaultValue: "1234567890")
-        cantoSpaceCommitsFirst = cantoneseDoc.getBool("UseSpaceAsFirstCandidateSelectionKey", defaultValue: true)
+        cantoSpaceCommitsFirst = cantoneseDoc.getBool("UseSpaceAsFirstCandidateSelectionKey", defaultValue: KeyKeyPlistStore.defaultUseSpaceAsFirstCandidate)
         cantoBufferSize = max(5, min(30, cantoneseDoc.getInt("ComposingTextBufferSize", defaultValue: 15)))
         cantoPunctStyle = cantoneseDoc.getString("UseOverrideTable", defaultValue: "")
         cantoDynamicFreq = cantoneseDoc.getBool("UseDynamicFrequency", defaultValue: true)
@@ -484,8 +569,30 @@ public final class PreferencesStore: ObservableObject {
         cantoShiftUppercase = cantoneseDoc.getBool("ShiftKeyAlwaysCommitUppercaseCharacters", defaultValue: true)
         cantoMoveCursor = cantoneseDoc.getBool("MoveCursorAfterSelection", defaultValue: true)
 
-        // Pinyin / Phonetic
+        // Mixed & Tables (`BlendedMixed` + `.cin`)
+        let rawBlendedGen = blendedMixedDoc.getString("CangjieGeneration", defaultValue: "3").trimmingCharacters(in: .whitespacesAndNewlines)
+        blendedCangjieGeneration = (rawBlendedGen == "5") ? "5" : "3"
+        blendedSpaceCommitsFirst = blendedMixedDoc.getBool("UseSpaceAsFirstCandidateSelectionKey", defaultValue: KeyKeyPlistStore.defaultUseSpaceAsFirstCandidate)
+
+        if !genericModules.contains(where: { $0.moduleId == selectedGenericId }) {
+            selectedGenericId = genericModules.first?.moduleId ?? "Generic-NewYale-cin"
+        }
+        if selectedTableModuleId != "BlendedMixed" && !genericModules.contains(where: { $0.moduleId == selectedTableModuleId }) {
+            selectedTableModuleId = "BlendedMixed"
+        }
+        if selectedTableModuleId != "BlendedMixed" {
+            selectedGenericId = selectedTableModuleId
+        }
+        loadSelectedGenericPane()
+
+        // Pinyin / Phonetic (`HanyuPinyin`, `SmartMandarin`, `TraditionalMandarin`)
+        if primaryInputMethod == "SmartMandarin" || primaryInputMethod == "TraditionalMandarin" {
+            phoneticSubView = primaryInputMethod
+        } else {
+            phoneticSubView = "HanyuPinyin"
+        }
         pinyinSelKeys = pinyinDoc.getString("CandidateSelectionKeys", defaultValue: "123456789")
+        pinyinSpaceCommitsFirst = pinyinDoc.getBool("UseSpaceAsFirstCandidateSelectionKey", defaultValue: KeyKeyPlistStore.defaultUseSpaceAsFirstCandidate)
         pinyinNumericTones = pinyinDoc.getBool("AllowNumericToneInput", defaultValue: false)
         pinyinDynamicFreq = pinyinDoc.getBool("UseDynamicFrequency", defaultValue: true)
         pinyinPunctStyle = pinyinDoc.getString("UseOverrideTable", defaultValue: "")
@@ -498,25 +605,13 @@ public final class PreferencesStore: ObservableObject {
         smartBpmfLayout = smartDoc.getString("KeyboardLayout", defaultValue: "Standard")
         tradBpmfLayout = tradDoc.getString("KeyboardLayout", defaultValue: "Standard")
         smartSelKeys = smartDoc.getString("CandidateSelectionKeys", defaultValue: "123456789")
+        tradSelKeys = tradDoc.getString("CandidateSelectionKeys", defaultValue: "123456789")
         smartBufferSize = max(5, min(30, smartDoc.getInt("ComposingTextBufferSize", defaultValue: 15)))
         smartSpaceShowsCand = smartDoc.getBool("ShowCandidateListWithSpace", defaultValue: true)
         smartEscClears = smartDoc.getBool("ClearComposingTextWithEsc", defaultValue: true)
         smartShiftUppercase = smartDoc.getBool("ShiftKeyAlwaysCommitUppercaseCharacters", defaultValue: true)
         smartMoveCursor = smartDoc.getBool("MoveCursorAfterSelection", defaultValue: true)
         tradAllowNonBig5 = tradDoc.getString("UseCharactersSupportedByEncoding", defaultValue: "") != "BIG-5"
-
-        // Cangjie & Quick (default Classic Gen 3 unless PrimaryInputMethod is CJ5 / Quick 5 HK)
-        cjGeneration = (primaryInputMethod.caseInsensitiveCompare("Generic-cj5-hk-cin") == .orderedSame ||
-                        primaryInputMethod.caseInsensitiveCompare("Generic-simplex5-hk-cin") == .orderedSame)
-            ? 5
-            : 3
-        loadCangjieSimplexForCurrentGen()
-
-        // Generic pane
-        if !genericModules.contains(where: { $0.moduleId == selectedGenericId }) {
-            selectedGenericId = genericModules.first?.moduleId ?? "Generic-Relaxhk-cin"
-        }
-        loadSelectedGenericPane()
 
         // Appearance
         horizontalCandidatePanel = generalDoc.getString("OneDimensionalCandidatePanelStyle", defaultValue: "vertical").lowercased() == "horizontal"
@@ -551,97 +646,41 @@ public final class PreferencesStore: ObservableObject {
         isDirty = false
     }
 
-    private var activeCjModuleId: String { cjGeneration == 5 ? "Generic-cj5-hk-cin" : "Generic-cj-cin" }
-    private var activeSimplexModuleId: String { cjGeneration == 5 ? "Generic-simplex5-hk-cin" : "Generic-simplex-cin" }
-
-    /// Synchronizes Tab 4 (Cangjie/Quick) and Tab 5 (Generic) through `genericDocs` as SSOT
-    /// whenever the user switches tabs so edits in one tab never clobber edits in the other.
     public func selectTab(_ next: PreferencesTab) {
         flushPendingViewActions()
-        if activeTab == .cangjie {
-            commitCangjieSimplexToDocs()
-        } else if activeTab == .generic {
+        if activeTab == .mixedTables && selectedTableModuleId != "BlendedMixed" {
             commitActiveGenericToDoc()
         }
         activeTab = next
         suppressDirty = true
         defer { suppressDirty = false }
-        if next == .cangjie {
-            loadCangjieSimplexForCurrentGen()
-        } else if next == .generic {
+        if next == .mixedTables && selectedTableModuleId != "BlendedMixed" {
             loadSelectedGenericPane()
         }
     }
 
-    public func switchCangjieGeneration(to gen: Int) {
-        guard gen != cjGeneration else { return }
-        commitCangjieSimplexToDocs()
+    public func selectTableModule(_ moduleId: String) {
+        guard moduleId != selectedTableModuleId else { return }
+        if selectedTableModuleId != "BlendedMixed" {
+            commitActiveGenericToDoc()
+        }
         suppressDirty = true
-        cjGeneration = gen
-        loadCangjieSimplexForCurrentGen()
-        loadSelectedGenericPane()
+        selectedTableModuleId = moduleId
+        if moduleId != "BlendedMixed" {
+            selectedGenericId = moduleId
+            loadSelectedGenericPane()
+        }
         suppressDirty = false
     }
 
-    private func loadCangjieSimplexForCurrentGen() {
-        let cjDoc = genericDocs[activeCjModuleId] ?? KeyKeyCinHelper.loadOrCreateDefaultGenericPlist(userDir: userDir, moduleId: activeCjModuleId)
-        genericDocs[activeCjModuleId] = cjDoc
-        cjCommitAtMax = cjDoc.getBool("ShouldCommitAtMaximumRadicalLength", defaultValue: false)
-        cjDynamicFreq = cjDoc.getBool("UseDynamicFrequency", defaultValue: false)
-        cjAutoCompose = cjDoc.getBool("ComposeWhileTyping", defaultValue: false)
-        cjClearOnError = cjDoc.getBool("ClearReadingBufferAtCompositionError", defaultValue: true)
-        cjWildcard = !cjDoc.getString("MatchZeroOrMoreChar", defaultValue: "*").isEmpty
-        cjShiftUppercase = cjDoc.getBool("ShiftKeyAlwaysCommitUppercaseCharacters", defaultValue: false)
-        cjPunctStyle = cjDoc.getString("UseOverrideTable", defaultValue: "")
-        let cjDefEnc = KeyKeyCinHelper.isBuiltInCangjieOrQuickModule(activeCjModuleId) ? "BIG5-HKSCS" : ""
-        cjCharSet = KeyKeyLocalization.normalizeCharacterSetEncoding(
-            cjDoc.getString("UseCharactersSupportedByEncoding", defaultValue: cjDefEnc)
-        )
-
-        let simDoc = genericDocs[activeSimplexModuleId] ?? KeyKeyCinHelper.loadOrCreateDefaultGenericPlist(userDir: userDir, moduleId: activeSimplexModuleId)
-        genericDocs[activeSimplexModuleId] = simDoc
-        simplexDynamicFreq = simDoc.getBool("UseDynamicFrequency", defaultValue: cjGeneration == 5)
-        simplexSpaceFirst = simDoc.getBool("UseSpaceAsFirstCandidateSelectionKey", defaultValue: false)
-        simplexAutoCompose = simDoc.getBool("ComposeWhileTyping", defaultValue: false)
-        simplexClearOnError = simDoc.getBool("ClearReadingBufferAtCompositionError", defaultValue: true)
-        simplexShiftUppercase = simDoc.getBool("ShiftKeyAlwaysCommitUppercaseCharacters", defaultValue: false)
-        simplexPunctStyle = simDoc.getString("UseOverrideTable", defaultValue: "")
-        let simDefEnc = KeyKeyCinHelper.isBuiltInCangjieOrQuickModule(activeSimplexModuleId) ? "BIG5-HKSCS" : ""
-        simplexCharSet = KeyKeyLocalization.normalizeCharacterSetEncoding(
-            simDoc.getString("UseCharactersSupportedByEncoding", defaultValue: simDefEnc)
-        )
-    }
-
-    public func commitCangjieSimplexToDocs() {
-        if let cjDoc = genericDocs[activeCjModuleId] {
-            cjDoc.setBool("ShouldCommitAtMaximumRadicalLength", cjCommitAtMax)
-            cjDoc.setBool("UseDynamicFrequency", cjDynamicFreq)
-            cjDoc.setBool("ComposeWhileTyping", cjAutoCompose)
-            cjDoc.setBool("ClearReadingBufferAtCompositionError", cjClearOnError)
-            cjDoc.setString("MatchOneChar", cjWildcard ? "?" : "")
-            cjDoc.setString("MatchZeroOrMoreChar", cjWildcard ? "*" : "")
-            cjDoc.setBool("ShiftKeyAlwaysCommitUppercaseCharacters", cjShiftUppercase)
-            cjDoc.setString("UseOverrideTable", cjPunctStyle)
-            cjDoc.setString("UseCharactersSupportedByEncoding", cjCharSet)
-        }
-        if let simDoc = genericDocs[activeSimplexModuleId] {
-            simDoc.setBool("UseDynamicFrequency", simplexDynamicFreq)
-            simDoc.setBool("UseSpaceAsFirstCandidateSelectionKey", simplexSpaceFirst)
-            simDoc.setBool("ComposeWhileTyping", simplexAutoCompose)
-            simDoc.setBool("ClearReadingBufferAtCompositionError", simplexClearOnError)
-            simDoc.setBool("ShiftKeyAlwaysCommitUppercaseCharacters", simplexShiftUppercase)
-            simDoc.setString("UseOverrideTable", simplexPunctStyle)
-            simDoc.setString("UseCharactersSupportedByEncoding", simplexCharSet)
-        }
-    }
-
     public func selectGenericModule(_ moduleId: String) {
-        guard moduleId != selectedGenericId else { return }
-        commitActiveGenericToDoc()
+        if selectedTableModuleId != "BlendedMixed" && selectedGenericId != moduleId {
+            commitActiveGenericToDoc()
+        }
         suppressDirty = true
         selectedGenericId = moduleId
+        selectedTableModuleId = moduleId
         loadSelectedGenericPane()
-        loadCangjieSimplexForCurrentGen()
         suppressDirty = false
     }
 
@@ -650,6 +689,10 @@ public final class PreferencesStore: ObservableObject {
         genericDocs[selectedGenericId] = doc
         genMaxLen = max(1, min(64, doc.getInt("MaximumRadicalLength", defaultValue: 20)))
         genPunctStyle = doc.getString("UseOverrideTable", defaultValue: "")
+        let defEnc = KeyKeyCinHelper.isBuiltInCangjieOrQuickModule(selectedGenericId) ? "BIG5-HKSCS" : ""
+        genCharSet = KeyKeyLocalization.normalizeCharacterSetEncoding(
+            doc.getString("UseCharactersSupportedByEncoding", defaultValue: defEnc)
+        )
         genCommitAtMax = doc.getBool("ShouldCommitAtMaximumRadicalLength", defaultValue: false)
         genDynamicFreq = doc.getBool("UseDynamicFrequency", defaultValue: true)
         genClearOnError = doc.getBool("ClearReadingBufferAtCompositionError", defaultValue: false)
@@ -658,27 +701,72 @@ public final class PreferencesStore: ObservableObject {
         genShiftUppercase = doc.getBool("ShiftKeyAlwaysCommitUppercaseCharacters", defaultValue: false)
         genMatchOne = doc.getString("MatchOneChar", defaultValue: "?")
         genMatchMore = doc.getString("MatchZeroOrMoreChar", defaultValue: "*")
+        genWildcardEnabled = !genMatchMore.isEmpty || !genMatchOne.isEmpty
         genStroke5Uiojkl = isSelectedGenericStroke5 ? doc.getBool("UseUiojklStrokeKeys", defaultValue: false) : false
         genStroke5Numpad = isSelectedGenericStroke5 ? doc.getBool("UseNumpadStrokeKeys", defaultValue: false) : false
     }
 
+    /// Contextually & losslessly writes only the keys belonging to the selected table kind so
+    /// switching between built-in tables never clobbers hidden keys such as
+    /// `SendFirstCandidateWithSpaceWithOnePageList` on Cangjie 3/5 or `MaximumRadicalLength` on built-ins.
     public func commitActiveGenericToDoc() {
         guard let doc = genericDocs[selectedGenericId] else { return }
-        doc.setString("MaximumRadicalLength", "\(genMaxLen)")
-        doc.setString("UseOverrideTable", genPunctStyle)
-        doc.setBool("ShouldCommitAtMaximumRadicalLength", genCommitAtMax)
-        doc.setBool("UseDynamicFrequency", genDynamicFreq)
-        doc.setBool("ClearReadingBufferAtCompositionError", genClearOnError)
-        doc.setBool("ComposeWhileTyping", genAutoCompose)
-        doc.setBool("UseSpaceAsFirstCandidateSelectionKey", genSpaceFirst)
-        doc.setBool("ShiftKeyAlwaysCommitUppercaseCharacters", genShiftUppercase)
-        doc.setString("MatchOneChar", genMatchOne)
-        doc.setString("MatchZeroOrMoreChar", genMatchMore)
-        // Strictly scoped to Generic-stroke5-cin ONLY
-        if isSelectedGenericStroke5 {
+        let kind = tableModuleKind(for: selectedGenericId)
+        switch kind {
+        case .blendedMixed:
+            return
+        case .cantoneseCin:
+            doc.setString("UseOverrideTable", genPunctStyle)
+            doc.setBool("UseDynamicFrequency", genDynamicFreq)
+            doc.setBool("ClearReadingBufferAtCompositionError", genClearOnError)
+            doc.setBool("ComposeWhileTyping", genAutoCompose)
+            doc.setBool("UseSpaceAsFirstCandidateSelectionKey", genSpaceFirst)
+            doc.setBool("ShiftKeyAlwaysCommitUppercaseCharacters", genShiftUppercase)
+            doc.removeKey("UseUiojklStrokeKeys")
+            doc.removeKey("UseNumpadStrokeKeys")
+        case .cangjie:
+            doc.setBool("ShouldCommitAtMaximumRadicalLength", genCommitAtMax)
+            doc.setBool("UseDynamicFrequency", genDynamicFreq)
+            doc.setBool("ClearReadingBufferAtCompositionError", genClearOnError)
+            doc.setBool("ComposeWhileTyping", genAutoCompose)
+            doc.setBool("ShiftKeyAlwaysCommitUppercaseCharacters", genShiftUppercase)
+            doc.setString("UseOverrideTable", genPunctStyle)
+            doc.setString("UseCharactersSupportedByEncoding", KeyKeyLocalization.normalizeCharacterSetEncoding(genCharSet))
+            doc.setString("MatchOneChar", genWildcardEnabled ? "?" : "")
+            doc.setString("MatchZeroOrMoreChar", genWildcardEnabled ? "*" : "")
+            doc.removeKey("UseUiojklStrokeKeys")
+            doc.removeKey("UseNumpadStrokeKeys")
+        case .quick:
+            doc.setBool("UseDynamicFrequency", genDynamicFreq)
+            doc.setBool("ClearReadingBufferAtCompositionError", genClearOnError)
+            doc.setBool("ComposeWhileTyping", genAutoCompose)
+            doc.setBool("UseSpaceAsFirstCandidateSelectionKey", genSpaceFirst)
+            doc.setBool("ShiftKeyAlwaysCommitUppercaseCharacters", genShiftUppercase)
+            doc.setString("UseOverrideTable", genPunctStyle)
+            doc.setString("UseCharactersSupportedByEncoding", KeyKeyLocalization.normalizeCharacterSetEncoding(genCharSet))
+            doc.removeKey("UseUiojklStrokeKeys")
+            doc.removeKey("UseNumpadStrokeKeys")
+        case .stroke5:
+            doc.setString("UseOverrideTable", genPunctStyle)
+            doc.setBool("UseDynamicFrequency", genDynamicFreq)
+            doc.setBool("ClearReadingBufferAtCompositionError", genClearOnError)
+            doc.setBool("ComposeWhileTyping", genAutoCompose)
+            doc.setBool("UseSpaceAsFirstCandidateSelectionKey", genSpaceFirst)
+            doc.setBool("ShiftKeyAlwaysCommitUppercaseCharacters", genShiftUppercase)
             doc.setBool("UseUiojklStrokeKeys", genStroke5Uiojkl)
             doc.setBool("UseNumpadStrokeKeys", genStroke5Numpad)
-        } else {
+        case .customCin:
+            doc.setString("MaximumRadicalLength", "\(genMaxLen)")
+            doc.setString("UseOverrideTable", genPunctStyle)
+            doc.setString("UseCharactersSupportedByEncoding", KeyKeyLocalization.normalizeCharacterSetEncoding(genCharSet))
+            doc.setBool("ShouldCommitAtMaximumRadicalLength", genCommitAtMax)
+            doc.setBool("UseDynamicFrequency", genDynamicFreq)
+            doc.setBool("ClearReadingBufferAtCompositionError", genClearOnError)
+            doc.setBool("ComposeWhileTyping", genAutoCompose)
+            doc.setBool("UseSpaceAsFirstCandidateSelectionKey", genSpaceFirst)
+            doc.setBool("ShiftKeyAlwaysCommitUppercaseCharacters", genShiftUppercase)
+            doc.setString("MatchOneChar", genMatchOne)
+            doc.setString("MatchZeroOrMoreChar", genMatchMore)
             doc.removeKey("UseUiojklStrokeKeys")
             doc.removeKey("UseNumpadStrokeKeys")
         }
@@ -699,6 +787,32 @@ public final class PreferencesStore: ObservableObject {
             primaryInputMethod = firstEnabled.id
         }
         markDirty()
+    }
+
+    public var alphaToggleMode: String {
+        if capsLockAlphanumeric { return "CapsLock" }
+        if !ignoreShiftToggle { return "Shift" }
+        return ""
+    }
+
+    public func setAlphaToggleMode(_ mode: String) {
+        switch mode {
+        case "Shift":
+            setShiftToggleEnabled(true)
+        case "CapsLock":
+            setCapsLockAlphanumeric(true)
+        default:
+            if syncingShiftToggle { return }
+            syncingShiftToggle = true
+            defer { syncingShiftToggle = false }
+            let changed = !ignoreShiftToggle || capsLockAlphanumeric || commitRawAsciiOnShiftToggle
+            capsLockAlphanumeric = false
+            ignoreShiftToggle = true
+            commitRawAsciiOnShiftToggle = false
+            if changed {
+                markDirty()
+            }
+        }
     }
 
     public var shiftToggleEnabled: Bool {
@@ -751,20 +865,109 @@ public final class PreferencesStore: ObservableObject {
         markDirty()
     }
 
+    /// Reversibly resets settings in memory to factory v1.2.1 defaults without writing to disk
+    /// until the user clicks Apply or OK (so Cancel restores everything cleanly).
+    /// Preserves interface language, user phrases/exclusions, snippets, custom tables, and `.cin` files.
+    public func resetSettingsToDefaultsInMemory() {
+        flushPendingViewActions()
+        suppressDirty = true
+
+        // General defaults (preserving uiLang & custom tables)
+        primaryInputMethod = KeyKeyPlistStore.defaultPrimaryInputMethod
+        initialInputMode = "Chinese"
+        ignoreShiftToggle = true
+        commitRawAsciiOnShiftToggle = false
+        capsLockAlphanumeric = false
+        toggleImCtrlBackslash = true
+        simplifiedOutput = false
+        associatedPhrase = false
+        associatedPhraseSpacePages = false
+        associatedPhraseMode = "Cantonese"
+        enableEnglishTranslation = false
+        reverseLookupId = ""
+        oneKeyTriggerKey = ""
+        chineseConverterToggleKey = ""
+        repeatLastCommitTextKey = ""
+
+        for idx in moduleRows.indices {
+            let isNewYale = moduleRows[idx].id.caseInsensitiveCompare("Generic-NewYale-cin") == .orderedSame
+            moduleRows[idx].enabled = !isNewYale
+        }
+
+        // SmartCantonese defaults (v1.2.1: 3 helpers ON, Space = Next Page)
+        cantoScheme = "NewYale"
+        cantoFuzzyLazy = KeyKeyPlistStore.defaultSmartCantoneseFuzzyLazySounds
+        cantoInitialAbbrev = KeyKeyPlistStore.defaultSmartCantonesePhonologicalAbbrev
+        cantoMixedAbbrev = KeyKeyPlistStore.defaultSmartCantoneseMixedAbbrev
+        cantoSelKeys = "1234567890"
+        cantoSpaceCommitsFirst = KeyKeyPlistStore.defaultUseSpaceAsFirstCandidate
+        cantoBufferSize = 15
+        cantoPunctStyle = ""
+        cantoDynamicFreq = true
+        cantoNumericTones = false
+        cantoShowPronunciation = false
+        cantoEscClears = true
+        cantoShiftUppercase = true
+        cantoMoveCursor = true
+
+        // BlendedMixed & .cin generic defaults (reusing CinHelper SSOT)
+        blendedCangjieGeneration = "3"
+        blendedSpaceCommitsFirst = KeyKeyPlistStore.defaultUseSpaceAsFirstCandidate
+        for m in genericModules {
+            genericDocs[m.moduleId] = KeyKeyCinHelper.createDefaultGenericPlist(
+                userDir: userDir,
+                moduleId: m.moduleId,
+                parsedInfo: m.isBuiltIn ? nil : m
+            )
+        }
+        loadSelectedGenericPane()
+
+        // Pinyin / Phonetic defaults
+        pinyinSelKeys = "123456789"
+        pinyinSpaceCommitsFirst = KeyKeyPlistStore.defaultUseSpaceAsFirstCandidate
+        pinyinNumericTones = false
+        pinyinDynamicFreq = true
+        pinyinPunctStyle = ""
+        pinyinCharSet = ""
+        pinyinEscClears = true
+        pinyinShiftUppercase = true
+
+        smartBpmfLayout = "Standard"
+        tradBpmfLayout = "Standard"
+        smartSelKeys = "123456789"
+        tradSelKeys = "123456789"
+        smartBufferSize = 15
+        smartSpaceShowsCand = true
+        smartEscClears = true
+        smartShiftUppercase = true
+        smartMoveCursor = true
+        bopomofoCorrection = false
+        tradAllowNonBig5 = true
+
+        // Appearance defaults
+        horizontalCandidatePanel = false
+        themeMode = "Auto"
+        candidateFontSize = 14
+        highlightColor = ""
+        backgroundColor = ""
+        textColor = ""
+        showFloatingBar = true
+        transparentStatusBar = false
+        useFloatingInputBuffer = false
+        keyboardFollowCursor = true
+        showNotifyWindow = false
+        playSoundOnError = true
+
+        suppressDirty = false
+        markDirty()
+    }
+
     @discardableResult
     public func saveAll() -> Bool {
         flushPendingViewActions()
         saveErrorMessage = ""
-        if activeTab == .cangjie {
-            commitCangjieSimplexToDocs()
-            suppressDirty = true
-            loadSelectedGenericPane()
-            suppressDirty = false
-        } else if activeTab == .generic {
+        if selectedTableModuleId != "BlendedMixed" {
             commitActiveGenericToDoc()
-            suppressDirty = true
-            loadCangjieSimplexForCurrentGen()
-            suppressDirty = false
         }
 
         generalDoc.setString("UiLanguage", uiLang)
@@ -779,9 +982,11 @@ public final class PreferencesStore: ObservableObject {
         generalDoc.setString("ChineseConverterToggleKey", chineseConverterToggleKey)
         generalDoc.setString("RepeatLastCommitTextKey", repeatLastCommitTextKey)
         generalDoc.setBool("EnableEnglishTranslation", enableEnglishTranslation)
+
         let normBlendedGen = (blendedCangjieGeneration.trimmingCharacters(in: .whitespacesAndNewlines) == "5") ? "5" : "3"
         blendedCangjieGeneration = normBlendedGen
         blendedMixedDoc.setString("CangjieGeneration", normBlendedGen)
+        blendedMixedDoc.setBool("UseSpaceAsFirstCandidateSelectionKey", blendedSpaceCommitsFirst)
 
         let suppressed = moduleRows.filter { !$0.enabled }.map { $0.id }
         generalDoc.setArray("ModulesSuppressedFromUI", suppressed)
@@ -849,6 +1054,7 @@ public final class PreferencesStore: ObservableObject {
         let cleanPinyinSel = trimmedPinyinSel.count >= 4 ? trimmedPinyinSel : "123456789"
         pinyinSelKeys = cleanPinyinSel
         pinyinDoc.setString("CandidateSelectionKeys", cleanPinyinSel)
+        pinyinDoc.setBool("UseSpaceAsFirstCandidateSelectionKey", pinyinSpaceCommitsFirst)
         pinyinDoc.setBool("AllowNumericToneInput", pinyinNumericTones)
         pinyinDoc.setBool("UseDynamicFrequency", pinyinDynamicFreq)
         pinyinDoc.setString("UseOverrideTable", pinyinPunctStyle)
@@ -864,7 +1070,11 @@ public final class PreferencesStore: ObservableObject {
         smartDoc.setBool("ShiftKeyAlwaysCommitUppercaseCharacters", smartShiftUppercase)
         smartDoc.setBool("MoveCursorAfterSelection", smartMoveCursor)
 
+        let trimmedTradSel = tradSelKeys.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTradSel = trimmedTradSel.count >= 4 ? trimmedTradSel : "123456789"
+        tradSelKeys = cleanTradSel
         tradDoc.setString("KeyboardLayout", tradBpmfLayout)
+        tradDoc.setString("CandidateSelectionKeys", cleanTradSel)
         tradDoc.setString("UseCharactersSupportedByEncoding", tradAllowNonBig5 ? "" : "BIG-5")
 
         do {
@@ -1046,7 +1256,9 @@ public final class PreferencesStore: ObservableObject {
             } else if let idx = moduleRows.firstIndex(where: { $0.id.caseInsensitiveCompare(info.moduleId) == .orderedSame }) {
                 moduleRows[idx].enabled = true
             }
+            rebuildLocalizedModuleNames()
             selectedGenericId = info.moduleId
+            selectedTableModuleId = info.moduleId
             loadSelectedGenericPane()
             suppressDirty = false
             isDirty = wasDirty
@@ -1055,7 +1267,8 @@ public final class PreferencesStore: ObservableObject {
     }
 
     public func removeSelectedCustomCin() {
-        guard !KeyKeyCinHelper.isBuiltInGenericModule(selectedGenericId) else { return }
+        guard selectedTableModuleId != "BlendedMixed",
+              !KeyKeyCinHelper.isBuiltInGenericModule(selectedGenericId) else { return }
         let wasDirty = isDirty
         let targetId = selectedGenericId
         if KeyKeyCinHelper.removeInstalledCin(userDir: userDir, moduleId: targetId) {
@@ -1063,7 +1276,9 @@ public final class PreferencesStore: ObservableObject {
             genericDocs.removeValue(forKey: targetId)
             genericModules.removeAll { $0.moduleId.caseInsensitiveCompare(targetId) == .orderedSame }
             moduleRows.removeAll { $0.id.caseInsensitiveCompare(targetId) == .orderedSame }
-            selectedGenericId = genericModules.first?.moduleId ?? "Generic-Relaxhk-cin"
+            rebuildLocalizedModuleNames()
+            selectedGenericId = genericModules.first?.moduleId ?? "Generic-NewYale-cin"
+            selectedTableModuleId = "BlendedMixed"
             loadSelectedGenericPane()
             suppressDirty = false
             isDirty = wasDirty
@@ -1210,7 +1425,6 @@ public final class PreferencesStore: ObservableObject {
                 .filter { $0.phrase == oldRow.phrase }
                 .map { $0.reading }
         )
-        // Only delete the old reading key if a distinct canonical reading row was added/targeted.
         let addedDistinctRow = afterReadings.count > beforeReadings.count
         if oldRow.reading != candidateReading && (addedDistinctRow || (afterReadings.contains(oldRow.reading) && afterReadings.contains(candidateReading))) {
             _ = KeyKeyPhraseBridge.deletePhrase(dbPath: userPhraseDbPath, phrase: oldRow.phrase, reading: oldRow.reading)
@@ -1233,13 +1447,16 @@ public final class PreferencesStore: ObservableObject {
     private func loadDiagnosticsAndDocs() {
         let rt = KeyKeyRuntime(dataDir: dataDir, userDir: userDir)
         if rt.isInitialized {
+            lexiconUnavailable = false
             let mmapStr = rt.isMemoryMappedLexiconActive ? "Zero-Copy mmap Active" : "Fallback Mode"
             diagnosticsSummary = "Lexicon: \(rt.databaseVersion) (\(mmapStr)) | Unigrams: \(rt.unigramCount) | Bigrams: \(rt.bigramCount) | SQLite: \(KeyKeyRuntime.sqliteRuntimeVersion())"
             builtInCannedCategories = rt.symbolCategories().map {
                 KeyKeyCannedCategory(name: $0.name, isButtonList: $0.isButtonList, items: $0.items, isBuiltIn: true)
             }
         } else {
+            lexiconUnavailable = true
             diagnosticsSummary = "Lexicon unavailable (\(rt.lastError))"
+            builtInCannedCategories = []
         }
 
         let noticesCandidates = [

@@ -1330,11 +1330,14 @@ private func runISO01() {
     // Blank/whitespace env values are normalized as absent and overwritten before tests resolve data.
     let savedRootPtr = getenv("KEYKEY_TEST_ROOT")
     let savedUserPtr = getenv("KEYKEY_USER_DIR")
+    let savedStagingPtr = getenv("KEYKEY_UPDATE_STAGING_ROOT")
     let savedRoot: String? = savedRootPtr != nil ? String(cString: savedRootPtr!) : nil
     let savedUser: String? = savedUserPtr != nil ? String(cString: savedUserPtr!) : nil
+    let savedStaging: String? = savedStagingPtr != nil ? String(cString: savedStagingPtr!) : nil
     defer {
         if let value = savedRoot { setenv("KEYKEY_TEST_ROOT", value, 1) } else { unsetenv("KEYKEY_TEST_ROOT") }
         if let value = savedUser { setenv("KEYKEY_USER_DIR", value, 1) } else { unsetenv("KEYKEY_USER_DIR") }
+        if let value = savedStaging { setenv("KEYKEY_UPDATE_STAGING_ROOT", value, 1) } else { unsetenv("KEYKEY_UPDATE_STAGING_ROOT") }
     }
     setenv("KEYKEY_TEST_ROOT", "   ", 1)
     setenv("KEYKEY_USER_DIR", "", 1)
@@ -1347,6 +1350,32 @@ private func runISO01() {
            && !replacedUser.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
            && replacedUser.hasPrefix(replacedRoot + "/"),
            "D-ISO-01: blank/whitespace env overrides are replaced before user-data resolution")
+
+    // Existing inherited directories are never chmodded by test isolation helpers.
+    let existingBase = KeyKeyTestIsolation.makeDirectory(prefix: "ExistingUserDirParent")
+    defer { KeyKeyTestIsolation.remove(existingBase) }
+    let existingUserDir = (existingBase as NSString).appendingPathComponent("inherited-user-dir")
+    mkdirMode(existingUserDir, 0o755)
+    setenv("KEYKEY_USER_DIR", existingUserDir, 1)
+    let resolvedExisting = KeyKeyTestIsolation.userDir()
+    expect(resolvedExisting == URL(fileURLWithPath: existingUserDir).standardizedFileURL.path
+           && modeOf(existingUserDir) == 0o755,
+           "D-ISO-01: test isolation never chmods an existing inherited user directory")
+
+    // Inherited absolute staging override is ignored in favor of this run's owned staging base.
+    let externalStaging = (existingBase as NSString).appendingPathComponent("external-staging")
+    mkdirMode(externalStaging, 0o700)
+    setenv("KEYKEY_UPDATE_STAGING_ROOT", externalStaging, 1)
+    let ownedStaging = KeyKeyTestIsolation.updateStagingRoot()
+    let currentRunRoot = URL(fileURLWithPath: KeyKeyTestIsolation.runRoot()).standardizedFileURL.path
+    expect(ownedStaging == (currentRunRoot as NSString).appendingPathComponent("staging")
+           && ownedStaging.hasPrefix(currentRunRoot + "/") && ownedStaging != externalStaging,
+           "D-ISO-01: test staging root stays run-owned despite inherited external override")
+    KeyKeyTestIsolation.setEnvironmentOverridesIfNeeded()
+    let stagingEnvPtr = getenv("KEYKEY_UPDATE_STAGING_ROOT")
+    let stagingEnv: String = stagingEnvPtr != nil ? String(cString: stagingEnvPtr!) : ""
+    expect(stagingEnv == ownedStaging,
+           "D-ISO-01: test environment staging override points at run-owned staging base")
 }
 
 // MARK: - Main

@@ -857,6 +857,45 @@ private func runWireMalformedMatrix() {
     let largePhraseRows = decodePhraseList(largePhrasePayload)
     expect(largePhraseRows.count == largePhraseRowCount,
            "F-PROP-02: valid large phrase DB with 262,145 rows decodes instead of returning empty")
+
+    // A single unusually long phrase (>4 MiB) must not hide the whole phrase list.
+    let oversizedPhrase = String(repeating: "a", count: 4 * 1024 * 1024 + 16)
+    var oversizedPhraseList: [UInt8] = []
+    pushU32(&oversizedPhraseList, 1)
+    pushString(&oversizedPhraseList, oversizedPhrase)
+    pushString(&oversizedPhraseList, "reading")
+    let oversizedRows = decodePhraseList(oversizedPhraseList)
+    expect(oversizedRows.count == 1
+           && oversizedRows.first?.phrase.utf8.count == oversizedPhrase.utf8.count
+           && oversizedRows.first?.reading == "reading",
+           "F-PROP-02: oversized phrase row decodes instead of hiding the whole phrase list")
+    var oversizedPhraseSingle: [UInt8] = []
+    pushString(&oversizedPhraseSingle, oversizedPhrase)
+    pushString(&oversizedPhraseSingle, "reading")
+    expect(decodePhraseRow(oversizedPhraseSingle)?.reading == "reading",
+           "F-PROP-02: oversized single phrase row decodes")
+    var oversizedTrailing = oversizedPhraseList
+    oversizedTrailing.append(0xCC)
+    expect(decodePhraseList(oversizedTrailing).isEmpty,
+           "F-PROP-02: trailing garbage after oversized phrase list still rejects")
+
+    // A valid custom symbol category above the old 65,536-item cap must remain accessible.
+    let largeSymbolItemCount = 65_537
+    var largeSymbolPayload: [UInt8] = []
+    pushU32(&largeSymbolPayload, 1)
+    pushString(&largeSymbolPayload, "CustomSymbols")
+    pushBool(&largeSymbolPayload, false)
+    pushU32(&largeSymbolPayload, UInt32(largeSymbolItemCount))
+    for _ in 0..<largeSymbolItemCount {
+        pushString(&largeSymbolPayload, "")
+        pushString(&largeSymbolPayload, "")
+    }
+    let largeSymbolCategories = decodeSymbolCategories(largeSymbolPayload)
+    expect(largeSymbolCategories.count == 1
+           && largeSymbolCategories.first?.name == "CustomSymbols"
+           && largeSymbolCategories.first?.items.count == largeSymbolItemCount
+           && largeSymbolCategories.first?.labels.count == largeSymbolItemCount,
+           "F-PROP-02: symbol category with 65,537 items decodes instead of hiding all categories")
 }
 
 // MARK: - F-PROP-02: App-Side Parser Tests

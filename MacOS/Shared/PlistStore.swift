@@ -146,6 +146,11 @@ public enum KeyKeyPlistStore {
     /// Matches `EngineRust/src/engine.rs` `LOADER_IDENTIFIER` so macOS and Windows plists are 100% compatible.
     public static let vendorId = "com.keykeywin.KeyKey"
     public static let defaultPrimaryInputMethod = "SmartCantonese"
+    /// v1.2.0/v1.2.1 canonical absent-key defaults (strictly seed-missing-only on upgrade).
+    public static let defaultUseSpaceAsFirstCandidate = false
+    public static let defaultSmartCantoneseFuzzyLazySounds = true
+    public static let defaultSmartCantonesePhonologicalAbbrev = true
+    public static let defaultSmartCantoneseMixedAbbrev = true
     public static let reloadGenMarkerFileName = ".keykey_reload_gen"
     public static let customAssociatedPhrasesFileName = "CustomAssociatedPhrases.txt"
     public static let associatedPhraseMaxTailsPerHead = 72

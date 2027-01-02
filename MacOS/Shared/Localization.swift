@@ -3,7 +3,12 @@ import Foundation
 // MARK: - Trilingual Localization (zh-HK / zh-CN / en) & Product Constants
 
 public enum KeyKeyLocalization {
-    public static let appVersion = "1.1.4"
+    public static let appVersion = "1.2.1"
+    public static let authorLinkedInURL = "https://www.linkedin.com/in/keithlihk/"
+    public static let authorWebsiteURL = "https://keithli.com/"
+    public static let githubRepoURL = "https://github.com/keithligh/KeyKeyMac"
+    public static let githubReleasesPageURL = "https://github.com/keithligh/KeyKeyMac/releases"
+    public static let githubReleasesApiURL = "https://api.github.com/repos/keithligh/KeyKeyMac/releases/latest"
 
     public static func normalizeUiLanguage(_ tag: String) -> String {
         let lower = tag.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -207,6 +212,37 @@ public enum KeyKeyLocalization {
             zhCN: "适用于“智慧粤语”、“汉语拼音”及“好打注音”整句词库（单字码表如新耶鲁、松驰耶鲁、仓颉、速成及五笔画于开启常用度排序时会自动记忆字序）。",
             en: "Applies to Smart Cantonese, Hanyu Pinyin & Smart Phonetic phrase decoding (.cin tables such as NewYale, RelaxHK, Cangjie, Quick & 5-Stroke learn character order when dynamic frequency is enabled)."
         )
+    }
+
+    public static func builtInModuleDisplayName(moduleId: String, lang: String) -> String {
+        switch moduleId {
+        case "SmartCantonese":
+            return t(lang, zhHK: "智慧粵語", zhCN: "智慧粤语", en: "Smart Cantonese")
+        case "BlendedMixed":
+            return t(lang, zhHK: "混合輸入（倉頡＋粵語＋英譯）", zhCN: "混合输入（仓颉＋粤语＋英译）", en: "Mixed (Cangjie + Cantonese + EN)")
+        case "Generic-NewYale-cin":
+            return t(lang, zhHK: "新耶魯（單字碼表）", zhCN: "新耶鲁（单字码表）", en: "NewYale (Single-Char Table)")
+        case "Generic-Relaxhk-cin":
+            return t(lang, zhHK: "鬆馳耶魯", zhCN: "松驰耶鲁", en: "RelaxHK Cantonese (鬆馳耶魯)")
+        case "Generic-simplex-cin":
+            return t(lang, zhHK: "速成三代", zhCN: "速成三代", en: "Quick 3")
+        case "Generic-cj-cin":
+            return t(lang, zhHK: "倉頡三代", zhCN: "仓颉三代", en: "Cangjie 3")
+        case "Generic-simplex5-hk-cin":
+            return t(lang, zhHK: "速成五代（香港）", zhCN: "速成五代（香港）", en: "Quick 5 (HK)")
+        case "Generic-cj5-hk-cin":
+            return t(lang, zhHK: "倉頡五代（香港）", zhCN: "仓颉五代（香港）", en: "Cangjie 5 (HK)")
+        case "Generic-stroke5-cin":
+            return t(lang, zhHK: "五筆畫", zhCN: "五笔画", en: "5-Stroke")
+        case "HanyuPinyin":
+            return t(lang, zhHK: "漢語拼音", zhCN: "汉语拼音", en: "Hanyu Pinyin")
+        case "SmartMandarin":
+            return t(lang, zhHK: "好打注音", zhCN: "好打注音", en: "Smart Phonetic")
+        case "TraditionalMandarin":
+            return t(lang, zhHK: "傳統注音", zhCN: "传统注音", en: "Traditional Phonetic")
+        default:
+            return moduleId
+        }
     }
 
     public static func genericBuiltInSubtitle(moduleId: String, lang: String) -> String {

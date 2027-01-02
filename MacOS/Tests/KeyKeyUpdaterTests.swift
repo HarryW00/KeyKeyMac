@@ -135,9 +135,9 @@ private func updaterChannelSlug() -> String {
 private func updaterStatementFields(
     manifestData: Data,
     installerSHA256: String,
-    installerAsset: String = "KeyKeyMac-1.2.0.pkg",
-    tag: String = "v1.2.0",
-    version: String = "1.2.0",
+    installerAsset: String = "KeyKeyMac-1.3.0.pkg",
+    tag: String = "v1.3.0",
+    version: String = "1.3.0",
     channel: String? = nil,
     manifestAsset: String = "SHA256SUMS.txt",
     algorithm: String = "ed25519",
@@ -182,9 +182,9 @@ private func validStatementTextSignature(_ text: String) -> Data {
 private func updaterValidStatement(
     manifestData: Data,
     installerSHA256: String? = nil,
-    installerAsset: String = "KeyKeyMac-1.2.0.pkg",
-    tag: String = "v1.2.0",
-    version: String = "1.2.0",
+    installerAsset: String = "KeyKeyMac-1.3.0.pkg",
+    tag: String = "v1.3.0",
+    version: String = "1.3.0",
     signingKey: Curve25519.Signing.PrivateKey? = nil
 ) -> Data {
     let digest: String
@@ -233,8 +233,8 @@ private func updaterManifestLine(_ digest: String, _ name: String) -> String {
 }
 
 private func updaterReleaseJSON(
-    tag: String = "v1.2.0",
-    version: String = "1.2.0",
+    tag: String = "v1.3.0",
+    version: String = "1.3.0",
     htmlURL: String? = nil,
     includeHTMLURL: Bool = true,
     owner: String? = nil,
@@ -314,7 +314,7 @@ private func updaterReleaseJSON(
 }
 
 private func updaterCandidate(
-    version: String = "1.2.0",
+    version: String = "1.3.0",
     rawTag: String? = nil,
     installerName: String? = nil,
     apiDigest: String? = nil
@@ -370,9 +370,9 @@ private func updaterDownloadTransport(
     manifestData: Data,
     installerData: Data,
     statementData: Data? = nil,
-    installerAsset: String = "KeyKeyMac-1.2.0.pkg",
-    tag: String = "v1.2.0",
-    version: String = "1.2.0",
+    installerAsset: String = "KeyKeyMac-1.3.0.pkg",
+    tag: String = "v1.3.0",
+    version: String = "1.3.0",
     statementStatus: Int = 200,
     manifestStatus: Int = 200,
     installerStatus: Int = 200,
@@ -411,7 +411,7 @@ func runUpdaterTests() {
     let validHex = String(repeating: "a", count: 64)
     let upperHex = String(repeating: "A", count: 64)
     let zeroHex = String(repeating: "0", count: 64)
-    let installerAssetName = "KeyKeyMac-1.2.0.pkg"
+    let installerAssetName = "KeyKeyMac-1.3.0.pkg"
     let signedPolicy = updaterTestSigning.policy
 
     // MARK: U-MAN — Strict SHA256SUMS.txt grammar
@@ -435,7 +435,7 @@ func runUpdaterTests() {
         )
         expect(uppercase == .success(validHex), "U-MAN-01: uppercase hex is normalized to lowercase")
 
-        let multi = "\(upperHex)  Other-1.2.0.dmg\n\(validHex)  \(installerAssetName)\n"
+        let multi = "\(upperHex)  Other-1.3.0.dmg\n\(validHex)  \(installerAssetName)\n"
         let multiResult = KeyKeyChecksumManifest.digest(for: installerAssetName, from: Data(multi.utf8))
         expect(multiResult == .success(validHex), "U-MAN-01: selects exact entry among multiple entries")
 
@@ -456,7 +456,7 @@ func runUpdaterTests() {
         // Missing entry
         let missing = KeyKeyChecksumManifest.digest(
             for: installerAssetName,
-            from: Data(updaterManifestLine(validHex, "Other-1.2.0.dmg").utf8)
+            from: Data(updaterManifestLine(validHex, "Other-1.3.0.dmg").utf8)
         )
         if case .failure(let failure) = missing {
             expect(failure.category == .missingChecksum, "U-MAN-02: missing entry reports missingChecksum")
@@ -666,7 +666,7 @@ func runUpdaterTests() {
 
         let missingTag = updaterStatusFor {
             await KeyKeyUpdateChecker.checkLatestRelease(transport: UpdaterMockTransport { _, _ in
-                let obj: [String: Any] = ["html_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/tag/v1.2.0", "assets": []]
+                let obj: [String: Any] = ["html_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/tag/v1.3.0", "assets": []]
                 let data = try! JSONSerialization.data(withJSONObject: obj)
                 return (data, updaterHTTPResponse(data, status: 200))
             }, policy: signedPolicy)
@@ -726,14 +726,14 @@ func runUpdaterTests() {
         expect(olderStatus == .upToDate(current: KeyKeyBuildConfig.appVersion), "U-META-02: older version reports upToDate")
 
         // Uppercase `V` tag prefixes remain supported consistently by discovery.
-        let upperTagMetaData = updaterReleaseJSON(tag: "V1.2.0", version: "1.2.0")
+        let upperTagMetaData = updaterReleaseJSON(tag: "V1.3.0", version: "1.3.0")
         let upperTagStatus = updaterStatusFor {
             await KeyKeyUpdateChecker.checkLatestRelease(transport: UpdaterMockTransport { _, _ in
                 (upperTagMetaData, updaterHTTPResponse(upperTagMetaData, status: 200))
             }, policy: signedPolicy)
         }
         if let upperCandidate = updaterCandidateFrom(upperTagStatus) {
-            expect(upperCandidate.rawTag == "V1.2.0" && upperCandidate.version == "1.2.0",
+            expect(upperCandidate.rawTag == "V1.3.0" && upperCandidate.version == "1.3.0",
                    "U-META-03: uppercase V tag prefix is accepted by release discovery")
         } else {
             expect(false, "U-META-03: uppercase V tag release returns candidate")
@@ -747,8 +747,8 @@ func runUpdaterTests() {
             }, policy: signedPolicy)
         }
         if let candidate = updaterCandidateFrom(validMetaStatus) {
-            expect(candidate.version == "1.2.0" && candidate.rawTag == "v1.2.0", "U-META-03: candidate parses tag/version")
-            expect(candidate.installer.name == "KeyKeyMac-1.2.0.pkg", "U-META-03: .pkg is preferred over .dmg")
+            expect(candidate.version == "1.3.0" && candidate.rawTag == "v1.3.0", "U-META-03: candidate parses tag/version")
+            expect(candidate.installer.name == "KeyKeyMac-1.3.0.pkg", "U-META-03: .pkg is preferred over .dmg")
             expect(candidate.checksum.name == "SHA256SUMS.txt", "U-META-03: exact SHA256SUMS.txt companion selected")
             expect(candidate.installer.apiDigest == nil, "U-META-03: absent API digest accepted")
             expect(ch.matchesReleasePage(candidate.releasePageURL, rawTag: candidate.rawTag), "U-META-03: candidate release URL matches channel")
@@ -805,7 +805,7 @@ func runUpdaterTests() {
                 (dmgData, updaterHTTPResponse(dmgData, status: 200))
             }, policy: signedPolicy)
         }
-        expect(updaterCandidateFrom(dmgStatus)?.installer.name == "KeyKeyMac-1.2.0-Universal.dmg",
+        expect(updaterCandidateFrom(dmgStatus)?.installer.name == "KeyKeyMac-1.3.0-Universal.dmg",
                "U-META-03: .dmg fallback selected when no .pkg exists")
 
         // Missing html_url / wrong owner/repo/tag / unsafe URLs -> untrustedSource
@@ -818,15 +818,15 @@ func runUpdaterTests() {
         expect(updaterFailureCategory(missingHTMLStatus) == .untrustedSource, "U-META-04: missing html_url maps to untrustedSource")
 
         let badHTMLURLs = [
-            "https://github.com/other-owner/\(ch.repo)/releases/tag/v1.2.0",
-            "https://github.com/\(ch.owner)/other-repo/releases/tag/v1.2.0",
+            "https://github.com/other-owner/\(ch.repo)/releases/tag/v1.3.0",
+            "https://github.com/\(ch.owner)/other-repo/releases/tag/v1.3.0",
             "https://github.com/\(ch.owner)/\(ch.repo)/releases/tag/v9.9.9",
-            "http://github.com/\(ch.owner)/\(ch.repo)/releases/tag/v1.2.0",
-            "https://evil.example/\(ch.owner)/\(ch.repo)/releases/tag/v1.2.0",
-            "https://user:pass@github.com/\(ch.owner)/\(ch.repo)/releases/tag/v1.2.0",
-            "https://github.com:8443/\(ch.owner)/\(ch.repo)/releases/tag/v1.2.0",
-            "https://github.com/\(ch.owner)/\(ch.repo)/releases/tag/v1.2.0?x=1",
-            "https://github.com/\(ch.owner)/\(ch.repo)/releases/tag/v1.2.0#frag"
+            "http://github.com/\(ch.owner)/\(ch.repo)/releases/tag/v1.3.0",
+            "https://evil.example/\(ch.owner)/\(ch.repo)/releases/tag/v1.3.0",
+            "https://user:pass@github.com/\(ch.owner)/\(ch.repo)/releases/tag/v1.3.0",
+            "https://github.com:8443/\(ch.owner)/\(ch.repo)/releases/tag/v1.3.0",
+            "https://github.com/\(ch.owner)/\(ch.repo)/releases/tag/v1.3.0?x=1",
+            "https://github.com/\(ch.owner)/\(ch.repo)/releases/tag/v1.3.0#frag"
         ]
         for (idx, url) in badHTMLURLs.enumerated() {
             let data = updaterReleaseJSON(htmlURL: url)
@@ -866,10 +866,10 @@ func runUpdaterTests() {
         expect(updaterFailureCategory(nonArrayStatus) == .invalidMetadata, "U-META-04: non-array assets rejected")
 
         let duplicateAssets: [[String: Any]] = [
-            ["name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/SHA256SUMS.txt"],
-            ["name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/SHA256SUMS.txt"],
-            ["name": "KeyKeyMac-UpdateAuth.json", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-UpdateAuth.json"],
-            ["name": "KeyKeyMac-1.2.0.pkg", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg"]
+            ["name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/SHA256SUMS.txt"],
+            ["name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/SHA256SUMS.txt"],
+            ["name": "KeyKeyMac-UpdateAuth.json", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-UpdateAuth.json"],
+            ["name": "KeyKeyMac-1.3.0.pkg", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-1.3.0.pkg"]
         ]
         let duplicateData = updaterReleaseJSON(assetsOverride: duplicateAssets)
         let duplicateStatus = updaterStatusFor {
@@ -881,14 +881,14 @@ func runUpdaterTests() {
 
         // Wrong asset download URLs -> untrustedSource
         let badPkgURLs = [
-            "https://github.com/other-owner/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg",
-            "https://github.com/\(ch.owner)/other-repo/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg",
-            "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v9.9.9/KeyKeyMac-1.2.0.pkg",
-            "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-9.9.9.pkg",
-            "http://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg",
-            "https://evil.example/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg",
-            "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg?token=1",
-            "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-1%2E2.0.pkg"
+            "https://github.com/other-owner/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-1.3.0.pkg",
+            "https://github.com/\(ch.owner)/other-repo/releases/download/v1.3.0/KeyKeyMac-1.3.0.pkg",
+            "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v9.9.9/KeyKeyMac-1.3.0.pkg",
+            "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-9.9.9.pkg",
+            "http://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-1.3.0.pkg",
+            "https://evil.example/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-1.3.0.pkg",
+            "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-1.3.0.pkg?token=1",
+            "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-1%2E2.0.pkg"
         ]
         for (idx, url) in badPkgURLs.enumerated() {
             let data = updaterReleaseJSON(pkgURL: url)
@@ -900,7 +900,7 @@ func runUpdaterTests() {
             expect(updaterFailureCategory(status) == .untrustedSource, "U-META-04: untrusted asset URL variant \(idx) rejected")
         }
 
-        let badSumsURL = "https://github.com/other-owner/\(ch.repo)/releases/download/v1.2.0/SHA256SUMS.txt"
+        let badSumsURL = "https://github.com/other-owner/\(ch.repo)/releases/download/v1.3.0/SHA256SUMS.txt"
         let badSumsData = updaterReleaseJSON(sumsURL: badSumsURL)
         let badSumsStatus = updaterStatusFor {
             await KeyKeyUpdateChecker.checkLatestRelease(transport: UpdaterMockTransport { _, _ in
@@ -911,9 +911,9 @@ func runUpdaterTests() {
 
         // Unrelated assets ignored, wrong-version installer ignored
         let extraAssets: [[String: Any]] = [
-            ["name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/SHA256SUMS.txt"],
-            ["name": "KeyKeyMac-UpdateAuth.json", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-UpdateAuth.json"],
-            ["name": "KeyKeyMac-1.2.0.pkg", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg"],
+            ["name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/SHA256SUMS.txt"],
+            ["name": "KeyKeyMac-UpdateAuth.json", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-UpdateAuth.json"],
+            ["name": "KeyKeyMac-1.3.0.pkg", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-1.3.0.pkg"],
             ["name": "notes.txt", "browser_download_url": "http://evil.example/notes.txt"]
         ]
         let extraData = updaterReleaseJSON(assetsOverride: extraAssets)
@@ -924,9 +924,9 @@ func runUpdaterTests() {
         }
         expect(updaterCandidateFrom(extraStatus) != nil, "U-META-04: unrelated assets are ignored")
         let wrongVersionAssets: [[String: Any]] = [
-            ["name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/SHA256SUMS.txt"],
-            ["name": "KeyKeyMac-UpdateAuth.json", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-UpdateAuth.json"],
-            ["name": "KeyKeyMac-9.9.9.pkg", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-9.9.9.pkg"]
+            ["name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/SHA256SUMS.txt"],
+            ["name": "KeyKeyMac-UpdateAuth.json", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-UpdateAuth.json"],
+            ["name": "KeyKeyMac-9.9.9.pkg", "browser_download_url": "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-9.9.9.pkg"]
         ]
         let wrongVersionData = updaterReleaseJSON(assetsOverride: wrongVersionAssets)
         let wrongVersionStatus = updaterStatusFor {
@@ -937,9 +937,9 @@ func runUpdaterTests() {
         expect(updaterFailureCategory(wrongVersionStatus) == .invalidMetadata, "U-META-04: wrong-version installer asset rejected")
 
         // Redirect policy pure checks (each hop validated against the initial request URL)
-        let allowedURL = URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg")!
+        let allowedURL = URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-1.3.0.pkg")!
         let otherRepoURL = URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.1/KeyKeyMac-1.2.1.pkg")!
-        let otherOwnerURL = URL(string: "https://github.com/other-org/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg")!
+        let otherOwnerURL = URL(string: "https://github.com/other-org/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-1.3.0.pkg")!
         let cdnURL = URL(string: "https://objects.githubusercontent.com/asset?sig=1")!
         let apiURL = ch.apiURL!
         expect(KeyKeyRedirectPolicy.allowsRedirect(nextHops: 1, to: allowedURL, from: allowedURL), "U-META-05: redirect hop 1 allowed")
@@ -1026,7 +1026,7 @@ func runUpdaterTests() {
         }
 
         // Manifest failures happen before installer download
-        let validOtherManifest = Data(updaterManifestLine(validHex, "Other-1.2.0.dmg").utf8)
+        let validOtherManifest = Data(updaterManifestLine(validHex, "Other-1.3.0.dmg").utf8)
         let missingEntryTransport = updaterDownloadTransport(manifestData: validOtherManifest, installerData: pkgData)
         let missingEntryStatus = updaterStatusFor {
             await KeyKeyUpdateChecker.downloadAndVerifyInstaller(candidate: candidate, transport: missingEntryTransport, policy: signedPolicy)
@@ -1223,11 +1223,11 @@ func runUpdaterTests() {
         let ch = updaterChannel()
         let baseCandidate = updaterCandidate()
         let badCandidateURLs: [URL] = [
-            URL(string: "https://github.com/other-owner/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg")!,
-            URL(string: "https://github.com/\(ch.owner)/other-repo/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg")!,
-            URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v9.9.9/KeyKeyMac-1.2.0.pkg")!,
-            URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-9.9.9.pkg")!,
-            URL(string: "http://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-1.2.0.pkg")!
+            URL(string: "https://github.com/other-owner/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-1.3.0.pkg")!,
+            URL(string: "https://github.com/\(ch.owner)/other-repo/releases/download/v1.3.0/KeyKeyMac-1.3.0.pkg")!,
+            URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v9.9.9/KeyKeyMac-1.3.0.pkg")!,
+            URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-9.9.9.pkg")!,
+            URL(string: "http://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-1.3.0.pkg")!
         ]
         for (idx, badURL) in badCandidateURLs.enumerated() {
             let badCandidate = KeyKeyReleaseCandidate(
@@ -1251,7 +1251,7 @@ func runUpdaterTests() {
         let badPageCandidate = KeyKeyReleaseCandidate(
             rawTag: baseCandidate.rawTag,
             version: baseCandidate.version,
-            releasePageURL: URL(string: "https://github.com/other-owner/\(ch.repo)/releases/tag/v1.2.0")!,
+            releasePageURL: URL(string: "https://github.com/other-owner/\(ch.repo)/releases/tag/v1.3.0")!,
             installer: baseCandidate.installer,
             checksum: baseCandidate.checksum
         )
@@ -1269,7 +1269,7 @@ func runUpdaterTests() {
             installer: baseCandidate.installer,
             checksum: KeyKeyReleaseAsset(
                 name: "SHA256SUMS.txt",
-                downloadURL: URL(string: "https://github.com/other-owner/\(ch.repo)/releases/download/v1.2.0/SHA256SUMS.txt")!,
+                downloadURL: URL(string: "https://github.com/other-owner/\(ch.repo)/releases/download/v1.3.0/SHA256SUMS.txt")!,
                 apiDigest: nil
             )
         )
@@ -1331,6 +1331,25 @@ func runUpdaterTests() {
         expect(fm.fileExists(atPath: foreignMarker),
                "T-ISO-02: symlink entry inside base is never followed to delete outside target")
 
+        // Another live Preferences instance's verified-ready staging dir has no handoff marker;
+        // its owning PID keeps another instance's stale cleanup from deleting it.
+        let liveOwnedDir = (activeBasePath as NSString).appendingPathComponent("KeyKeyMac-Update-live-\(UUID().uuidString)")
+        try? fm.createDirectory(atPath: liveOwnedDir, withIntermediateDirectories: true)
+        let liveOwnerMarker = (liveOwnedDir as NSString).appendingPathComponent(KeyKeyUpdateChecker.stagingOwnerMarkerFileName)
+        let liveInstall = (liveOwnedDir as NSString).appendingPathComponent("KeyKeyMac-1.3.0.pkg")
+        try? Data("\(getppid())".utf8).write(to: URL(fileURLWithPath: liveOwnerMarker))
+        try? Data("live-owned".utf8).write(to: URL(fileURLWithPath: liveInstall))
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories()
+        expect(fm.fileExists(atPath: liveInstall) && fm.fileExists(atPath: liveOwnedDir),
+               "T-ISO-02: stale cleanup preserves another live Preferences instance's active staging")
+        KeyKeyUpdateChecker.cleanupStagingDirectory(containing: URL(fileURLWithPath: liveInstall))
+        expect(fm.fileExists(atPath: liveInstall),
+               "T-ISO-02: targeted cleanup also preserves another live instance's active staging")
+        try? Data("999999".utf8).write(to: URL(fileURLWithPath: liveOwnerMarker))
+        KeyKeyUpdateChecker.cleanupStaleStagingDirectories()
+        expect(!fm.fileExists(atPath: liveOwnedDir),
+               "T-ISO-02: stale cleanup removes staging owned by a dead process")
+
         // Explicit baseDir overload cleans only the requested base.
         let siblingStale = (siblingBase as NSString).appendingPathComponent("KeyKeyMac-Update-sibling-stale")
         try? fm.createDirectory(atPath: siblingStale, withIntermediateDirectories: true)
@@ -1348,7 +1367,7 @@ func runUpdaterTests() {
                "T-ISO-02: baseDir overload cleans only the requested base and preserves non-staging markers and other bases")
 
         // cleanupStagingDirectory(containing:) refuses targets outside the resolved base.
-        let foreignInstaller = (foreignUpdateDir as NSString).appendingPathComponent("KeyKeyMac-1.2.0.pkg")
+        let foreignInstaller = (foreignUpdateDir as NSString).appendingPathComponent("KeyKeyMac-1.3.0.pkg")
         try? Data("foreign".utf8).write(to: URL(fileURLWithPath: foreignInstaller))
         KeyKeyUpdateChecker.cleanupStagingDirectory(
             containing: URL(fileURLWithPath: foreignInstaller),
@@ -1514,8 +1533,8 @@ func runUpdaterTests() {
                    && text.detail.contains(updaterTestSigning.fingerprint),
                    "U-UI-01: \(lang) verified text includes key fingerprint and provenance")
         }
-        let availableEN = KeyKeyUpdateStrings.updateAvailableText(version: "1.2.0", lang: "en")
-        expect(availableEN.guidance.contains("1.2.0") && availableEN.detail.contains("1.2.0"),
+        let availableEN = KeyKeyUpdateStrings.updateAvailableText(version: "1.3.0", lang: "en")
+        expect(availableEN.guidance.contains("1.3.0") && availableEN.detail.contains("1.3.0"),
                "U-UI-02: updateAvailableText includes version")
 
         // Coordinator: check does not open anything
@@ -1902,15 +1921,15 @@ func runUpdaterTests() {
             let upperTagFields = updaterStatementFields(
                 manifestData: manifest,
                 installerSHA256: pkgHex,
-                tag: "V1.2.0",
-                version: "1.2.0"
+                tag: "V1.3.0",
+                version: "1.3.0"
             )
             let upperTagResult = KeyKeyUpdateAuthVerifier.verify(
                 statementData: updaterSignedStatement(fields: upperTagFields),
                 policy: signedPolicy,
                 channelSlug: slug,
-                tag: "V1.2.0",
-                version: "1.2.0",
+                tag: "V1.3.0",
+                version: "1.3.0",
                 installerAssetName: installerAssetName,
                 manifestData: manifest,
                 installerData: pkgData
@@ -1947,7 +1966,7 @@ func runUpdaterTests() {
             expectRejected(updaterSignedStatement(fields: wrongVersionFields),
                            "U-AUTH-02: wrong version binding", false)
             let wrongAssetFields = updaterStatementFields(
-                manifestData: manifest, installerSHA256: pkgHex, installerAsset: "KeyKeyMac-1.2.0-Universal.dmg"
+                manifestData: manifest, installerSHA256: pkgHex, installerAsset: "KeyKeyMac-1.3.0-Universal.dmg"
             )
             expectRejected(updaterSignedStatement(fields: wrongAssetFields),
                            "U-AUTH-02: wrong installer asset binding", false)
@@ -1990,7 +2009,7 @@ func runUpdaterTests() {
                 manifestData: manifest, installerSHA256: pkgHex, tag: "v2.0.0", version: "2.0.0"
             )
             let wrongAssetFields = updaterStatementFields(
-                manifestData: manifest, installerSHA256: pkgHex, installerAsset: "KeyKeyMac-1.2.0-Universal.dmg"
+                manifestData: manifest, installerSHA256: pkgHex, installerAsset: "KeyKeyMac-1.3.0-Universal.dmg"
             )
             var unknownFields = fields
             unknownFields["key_fingerprint"] = otherFingerprint
@@ -2271,7 +2290,7 @@ func runUpdaterTests() {
                    "U-AUTH-07: duplicate statement assets map to missingAuthenticity")
 
             let badAuthURLData = updaterReleaseJSON(
-                authURL: "https://github.com/other-owner/\(ch.repo)/releases/download/v1.2.0/KeyKeyMac-UpdateAuth.json"
+                authURL: "https://github.com/other-owner/\(ch.repo)/releases/download/v1.3.0/KeyKeyMac-UpdateAuth.json"
             )
             let badAuthURLStatus = updaterStatusFor {
                 await KeyKeyUpdateChecker.checkLatestRelease(transport: UpdaterMockTransport { _, _ in
@@ -2427,6 +2446,11 @@ func runUpdaterTests() {
                        "U-PLACE-05: staged directory is 0700 and installer file is 0600")
                 expect(dir.lastPathComponent.hasPrefix("KeyKeyMac-Update-"),
                        "U-PLACE-05: staging directory uses validated KeyKeyMac-Update prefix")
+                let ownerMarker = dir.appendingPathComponent(KeyKeyUpdateChecker.stagingOwnerMarkerFileName)
+                let ownerPid = (try? String(contentsOf: ownerMarker, encoding: .utf8))?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                expect(ownerPid == String(getpid()),
+                       "U-PLACE-05: staged installer records owning Preferences PID")
                 KeyKeyUpdateChecker.cleanupStagingDirectory(containing: url, baseDir: activeBaseURL)
                 expect(!fm.fileExists(atPath: dir.path), "U-PLACE-05: scoped cleanup removes own staging directory")
             case .failure(let failure):
@@ -2436,7 +2460,7 @@ func runUpdaterTests() {
             let beforeUnsafe = snapshotStagingPaths()
             if case .failure = KeyKeyUpdateChecker.stageVerifiedInstaller(
                 installerData: pkgData,
-                assetName: "../KeyKeyMac-1.2.0.pkg",
+                assetName: "../KeyKeyMac-1.3.0.pkg",
                 baseDir: activeBaseURL
             ) {
                 expect(snapshotStagingPaths() == beforeUnsafe, "U-PLACE-05: unsafe asset name rejected before staging")
@@ -2518,24 +2542,24 @@ func runUpdaterTests() {
 
     do {
         let ch = updaterChannel()
-        let page = URL(string: "https://github.com/\(ch.owner.lowercased())/\(ch.repo.lowercased())/releases/tag/v1.2.0")!
-        expect(ch.matchesReleasePage(page, rawTag: "v1.2.0"), "U-CHAN-02: release page path matches owner/repo case-insensitively")
+        let page = URL(string: "https://github.com/\(ch.owner.lowercased())/\(ch.repo.lowercased())/releases/tag/v1.3.0")!
+        expect(ch.matchesReleasePage(page, rawTag: "v1.3.0"), "U-CHAN-02: release page path matches owner/repo case-insensitively")
         expect(!ch.matchesReleasePage(page, rawTag: "v1.2.1"), "U-CHAN-02: release page tag mismatch rejected")
-        expect(!ch.matchesReleasePage(URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/tag/v1.2.0?x=1")!, rawTag: "v1.2.0"),
+        expect(!ch.matchesReleasePage(URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/tag/v1.3.0?x=1")!, rawTag: "v1.3.0"),
                "U-CHAN-02: release page with query rejected")
-        expect(!ch.matchesReleasePage(URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/tag/../v1.2.0")!, rawTag: "v1.2.0"),
+        expect(!ch.matchesReleasePage(URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/tag/../v1.3.0")!, rawTag: "v1.3.0"),
                "U-CHAN-02: release page with traversal path rejected")
 
-        let pkgName = "KeyKeyMac-1.2.0.pkg"
-        let dl = URL(string: "https://github.com/\(ch.owner.uppercased())/\(ch.repo.uppercased())/releases/download/v1.2.0/\(pkgName)")!
-        expect(ch.matchesDownloadURL(dl, rawTag: "v1.2.0", assetName: pkgName), "U-CHAN-02: download URL matches owner/repo case-insensitively")
+        let pkgName = "KeyKeyMac-1.3.0.pkg"
+        let dl = URL(string: "https://github.com/\(ch.owner.uppercased())/\(ch.repo.uppercased())/releases/download/v1.3.0/\(pkgName)")!
+        expect(ch.matchesDownloadURL(dl, rawTag: "v1.3.0", assetName: pkgName), "U-CHAN-02: download URL matches owner/repo case-insensitively")
         expect(!ch.matchesDownloadURL(dl, rawTag: "v1.2.1", assetName: pkgName), "U-CHAN-02: download URL tag mismatch rejected")
-        expect(!ch.matchesDownloadURL(dl, rawTag: "v1.2.0", assetName: "KeyKeyMac-9.9.9.pkg"), "U-CHAN-02: download URL asset mismatch rejected")
-        expect(!ch.matchesDownloadURL(URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/\(pkgName)#frag")!, rawTag: "v1.2.0", assetName: pkgName),
+        expect(!ch.matchesDownloadURL(dl, rawTag: "v1.3.0", assetName: "KeyKeyMac-9.9.9.pkg"), "U-CHAN-02: download URL asset mismatch rejected")
+        expect(!ch.matchesDownloadURL(URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/\(pkgName)#frag")!, rawTag: "v1.3.0", assetName: pkgName),
                "U-CHAN-02: download URL with fragment rejected")
-        expect(!ch.matchesDownloadURL(URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.2.0/..%2F\(pkgName)")!, rawTag: "v1.2.0", assetName: pkgName),
+        expect(!ch.matchesDownloadURL(URL(string: "https://github.com/\(ch.owner)/\(ch.repo)/releases/download/v1.3.0/..%2F\(pkgName)")!, rawTag: "v1.3.0", assetName: pkgName),
                "U-CHAN-02: percent-encoded download path rejected")
-        expect(!KeyKeyUpdateValidation.isSafeName("KeyKeyMac-1.2.0.pkg?x"), "U-CHAN-02: safe name rejects query-like characters")
+        expect(!KeyKeyUpdateValidation.isSafeName("KeyKeyMac-1.3.0.pkg?x"), "U-CHAN-02: safe name rejects query-like characters")
         expect(KeyKeyUpdateValidation.isSafeName(pkgName), "U-CHAN-02: safe name accepts expected installer filename")
     }
 }
