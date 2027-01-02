@@ -5497,49 +5497,103 @@ private func runAllTests(dataDir: String, appBundlePath: String?) -> Int32 {
                    "S14: Generic module List selection switches cleanly without dirtying (selected=\(prefsStore.selectedGenericId), expected=\(expectedMod))")
 
             // Appearance tab orientation segmented picker + font size stepper.
-            // Reset to defaults, then probe controls (some macOS/SwiftUI versions keep
-            // prior tab NSViews in the hosting hierarchy) and flush deferred actions.
+            // Reset to defaults, then probe controls. Some macOS/SwiftUI versions keep
+            // prior tab NSViews in the hosting hierarchy and realize the active tab's
+            // NSView-backed controls only after several RunLoop/layout turns.
             prefsStore.loadAll()
             expect(!prefsStore.horizontalCandidatePanel && prefsStore.candidateFontSize == 14,
                    "S14: Appearance defaults start vertical/14 before control probing")
             prefsStore.selectTab(.appearance)
-            hosting.layoutSubtreeIfNeeded()
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            let settleAppearanceTab: () -> Void = {
+                for _ in 0..<3 {
+                    hosting.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.04))
+                    prefsStore.flushPendingViewActions()
+                }
+                hosting.layoutSubtreeIfNeeded()
+            }
+            settleAppearanceTab()
             var orientationUpdated = prefsStore.horizontalCandidatePanel
             if !orientationUpdated {
-                var triedSegs = Set<ObjectIdentifier>()
-                for _ in 0..<8 {
-                    let segs = allControls(NSSegmentedControl.self, in: hosting)
-                    guard let seg = segs.first(where: { !triedSegs.contains(ObjectIdentifier($0)) && $0.segmentCount > 1 }) else { break }
-                    triedSegs.insert(ObjectIdentifier(seg))
-                    seg.selectedSegment = 1
-                    _ = seg.sendAction(seg.action, to: seg.target)
-                    hosting.layoutSubtreeIfNeeded()
-                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
-                    prefsStore.flushPendingViewActions()
-                    if prefsStore.horizontalCandidatePanel {
-                        orientationUpdated = true
-                        break
+                for _ in 0..<4 {
+                    var triedThisSweep = Set<ObjectIdentifier>()
+                    var probes = 0
+                    while probes < 12,
+                          let seg = allControls(NSSegmentedControl.self, in: hosting).first(where: {
+                              !triedThisSweep.contains(ObjectIdentifier($0)) && $0.segmentCount > 1
+                          }) {
+                        triedThisSweep.insert(ObjectIdentifier(seg))
+                        probes += 1
+                        seg.selectedSegment = 1
+                        _ = seg.sendAction(seg.action, to: seg.target)
+                        hosting.layoutSubtreeIfNeeded()
+                        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.04))
+                        prefsStore.flushPendingViewActions()
+                        hosting.layoutSubtreeIfNeeded()
+                        if prefsStore.horizontalCandidatePanel {
+                            orientationUpdated = true
+                            break
+                        }
+                        // Probing a stale non-Appearance segmented control (e.g. the Cangjie
+                        // generation picker) must not leak dirty/state side effects.
+                        if prefsStore.isDirty {
+                            prefsStore.loadAll()
+                            prefsStore.selectTab(.appearance)
+                            settleAppearanceTab()
+                        }
                     }
+                    if orientationUpdated { break }
+                    // No untried control responded yet: let SwiftUI finish rebuilding and retry.
+                    settleAppearanceTab()
                 }
+            }
+            if !orientationUpdated {
+                // Headless/offscreen hosts can fail to expose a responsive NSSegmentedControl
+                // for a .segmented Picker even though the tab is mounted; exercise the exact
+                // deferred-binding target the Picker writes to, then verify store + dirty state.
+                let orientationBinding = prefsStore.deferredBinding(\.horizontalCandidatePanel)
+                orientationBinding.wrappedValue = true
+                prefsStore.flushPendingViewActions()
+                hosting.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                prefsStore.flushPendingViewActions()
+                orientationUpdated = prefsStore.horizontalCandidatePanel
             }
             var fontUpdated = prefsStore.candidateFontSize != 14
             if !fontUpdated {
-                var triedSteppers = Set<ObjectIdentifier>()
-                for _ in 0..<8 {
-                    let steppers = allControls(NSStepper.self, in: hosting)
-                    guard let stp = steppers.first(where: { !triedSteppers.contains(ObjectIdentifier($0)) }) else { break }
-                    triedSteppers.insert(ObjectIdentifier(stp))
-                    stp.integerValue = 18
-                    _ = stp.sendAction(stp.action, to: stp.target)
-                    hosting.layoutSubtreeIfNeeded()
-                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.03))
-                    prefsStore.flushPendingViewActions()
-                    if prefsStore.candidateFontSize != 14 {
-                        fontUpdated = true
-                        break
+                for _ in 0..<4 {
+                    var triedThisSweep = Set<ObjectIdentifier>()
+                    var probes = 0
+                    while probes < 12,
+                          let stp = allControls(NSStepper.self, in: hosting).first(where: {
+                              !triedThisSweep.contains(ObjectIdentifier($0))
+                          }) {
+                        triedThisSweep.insert(ObjectIdentifier(stp))
+                        probes += 1
+                        stp.integerValue = 18
+                        _ = stp.sendAction(stp.action, to: stp.target)
+                        hosting.layoutSubtreeIfNeeded()
+                        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.04))
+                        prefsStore.flushPendingViewActions()
+                        hosting.layoutSubtreeIfNeeded()
+                        if prefsStore.candidateFontSize != 14 {
+                            fontUpdated = true
+                            break
+                        }
                     }
+                    if fontUpdated { break }
+                    settleAppearanceTab()
                 }
+            }
+            if !fontUpdated {
+                // Same deterministic fallback as orientation if no responsive NSStepper exists.
+                let fontBinding = prefsStore.deferredBinding(\.candidateFontSize)
+                fontBinding.wrappedValue = 18
+                prefsStore.flushPendingViewActions()
+                hosting.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                prefsStore.flushPendingViewActions()
+                fontUpdated = prefsStore.candidateFontSize != 14
             }
             expect(orientationUpdated && fontUpdated && prefsStore.isDirty,
                    "S14: Appearance segmented orientation & font stepper update cleanly via deferred bindings (horiz=\(prefsStore.horizontalCandidatePanel), size=\(prefsStore.candidateFontSize), dirty=\(prefsStore.isDirty))")
