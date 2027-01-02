@@ -2,17 +2,20 @@ import Foundation
 
 // MARK: - Updater Verification Models (Preferences App ONLY — Never in IME!)
 //
-// Trust model for the unsigned open-source release channel:
+// Trust model for the project-signed open-source release channel:
 // - Release metadata, release page URL, and asset download URLs must belong to the
 //   build-time configured GitHub owner/repository/tag channel (`KeyKeyBuildConfig`).
+// - A detached `KeyKeyMac-UpdateAuth.json` statement (Ed25519 via CryptoKit) must be
+//   signed by a build-time pinned project public key and must bind the channel, tag,
+//   version, installer asset name, `SHA256SUMS.txt` asset name, and the exact
+//   manifest/installer SHA-256 digests before any installer is staged.
 // - `SHA256SUMS.txt` is parsed with a strict, unambiguous grammar and must contain
 //   exactly one entry for the selected installer asset name.
 // - When GitHub supplies an asset `digest` (`sha256:<64 hex>`), it must equal the
 //   accepted manifest digest; malformed digests fail closed.
-// - There is no project-held signing key in this milestone. `KeyKeyIntegrityHook`
-//   leaves a documented future hook for detached signature verification. Until then,
-//   the checksum manifest and installer both come from the same GitHub release
-//   channel (defense-in-depth, not independent project-key authenticity).
+// - Builds without a pinned project key are explicitly `unsigned-unkeyed` and refuse
+//   to check, download, stage, or open updates rather than falling back to
+//   checksum-only trust.
 
 public enum KeyKeyUpdateFailureCategory: Equatable {
     case network
@@ -24,6 +27,9 @@ public enum KeyKeyUpdateFailureCategory: Equatable {
     case sizeLimit
     case diskWrite
     case launchFailed
+    case unsignedBuild
+    case missingAuthenticity
+    case invalidAuthenticity
 }
 
 public enum KeyKeyUpdateFailure: Equatable, Error {
@@ -36,6 +42,9 @@ public enum KeyKeyUpdateFailure: Equatable, Error {
     case sizeLimitExceeded(String)
     case diskWrite(String)
     case launchFailed(String)
+    case unsignedBuild(String)
+    case missingAuthenticity(String)
+    case invalidAuthenticity(String)
 
     public var category: KeyKeyUpdateFailureCategory {
         switch self {
@@ -48,6 +57,9 @@ public enum KeyKeyUpdateFailure: Equatable, Error {
         case .sizeLimitExceeded: return .sizeLimit
         case .diskWrite: return .diskWrite
         case .launchFailed: return .launchFailed
+        case .unsignedBuild: return .unsignedBuild
+        case .missingAuthenticity: return .missingAuthenticity
+        case .invalidAuthenticity: return .invalidAuthenticity
         }
     }
 
@@ -77,6 +89,12 @@ public enum KeyKeyUpdateFailure: Equatable, Error {
         case .diskWrite(let detail):
             return detail
         case .launchFailed(let detail):
+            return detail
+        case .unsignedBuild(let detail):
+            return detail
+        case .missingAuthenticity(let detail):
+            return detail
+        case .invalidAuthenticity(let detail):
             return detail
         }
     }
@@ -261,6 +279,19 @@ public struct KeyKeyUpdateChannel: Equatable {
             return false
         }
         return true
+    }
+
+    /// Canonical validated download URL for a safe asset name at an exact tag.
+    public func validatedDownloadURL(rawTag: String, assetName: String) -> URL? {
+        guard KeyKeyUpdateValidation.isSafeName(rawTag),
+              KeyKeyUpdateValidation.isSafeName(assetName),
+              let url = downloadBaseURL?
+                .appendingPathComponent(rawTag)
+                .appendingPathComponent(assetName),
+              matchesDownloadURL(url, rawTag: rawTag, assetName: assetName) else {
+            return nil
+        }
+        return url
     }
 }
 
@@ -463,22 +494,4 @@ public struct KeyKeyRedirectPolicy {
         guard nextHops >= 1 && nextHops <= maxHops else { return false }
         return isAllowedTarget(url, from: initialURL)
     }
-}
-
-// MARK: - Future Detached Signature Hook (Not Implemented in This Milestone)
-
-public protocol KeyKeyDetachedSignatureVerifying {
-    func verify(installerData: Data, manifestData: Data, assetName: String) -> Bool
-}
-
-/// Future hook; not implemented in this milestone.
-///
-/// The current unsigned channel has no project-held signing key: the manifest and
-/// installer are both fetched from the same configured GitHub release channel, so
-/// verification is defense-in-depth rather than independent project-key authenticity.
-/// When a detached signature scheme is introduced later, set `detachedSignatureVerifier`
-/// and `KeyKeyUpdateChecker.downloadAndVerifyInstaller` will require it to return true
-/// before staging the installer.
-public enum KeyKeyIntegrityHook {
-    public static var detachedSignatureVerifier: KeyKeyDetachedSignatureVerifying? = nil
 }

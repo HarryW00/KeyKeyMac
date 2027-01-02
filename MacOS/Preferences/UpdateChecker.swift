@@ -8,12 +8,16 @@ import CryptoKit
 // - The release channel is fixed at build time by `KeyKeyBuildConfig`; there is no
 //   runtime user-selectable channel. Metadata, release page, tag, and asset URLs must
 //   all belong to the configured owner/repository/tag.
+// - In `project-signed` builds, the detached `KeyKeyMac-UpdateAuth.json` statement is
+//   fetched first (bounded 16 KiB) and verified with Ed25519 against the build-time
+//   pinned project key(s) before the manifest or installer is fetched; its bindings
+//   must match the channel/tag/version/installer asset and exact manifest/installer
+//   SHA-256 digests before any staging directory or file is created.
 // - `SHA256SUMS.txt` parsing is strict and unambiguous. When GitHub supplies an asset
 //   `digest` (`sha256:<64 hex>`), it must equal the accepted manifest digest.
-// - No project signing key exists in this milestone. A future detached-signature hook
-//   (`KeyKeyIntegrityHook`) is provided, but until it is implemented the manifest and
-//   installer come from the same GitHub release channel: this is defense-in-depth,
-//   not independent project-key authenticity, and never claims Apple-validated status.
+// - Builds without a pinned project key are explicitly `unsigned-unkeyed`: they refuse
+//   to check, download, stage, or open updates with honest guidance and never fall back
+//   to checksum-only trust.
 
 public enum KeyKeyUpdateStatus: Equatable {
     case idle
@@ -21,7 +25,12 @@ public enum KeyKeyUpdateStatus: Equatable {
     case upToDate(current: String)
     case updateAvailable(KeyKeyReleaseCandidate)
     case downloading(progress: Double)
-    case verifiedReady(installerURL: URL, assetName: String, sha256: String)
+    case verifiedReady(
+        installerURL: URL,
+        assetName: String,
+        sha256: String,
+        authenticity: KeyKeyVerifiedAuthenticity
+    )
     case failed(KeyKeyUpdateFailure)
 }
 
@@ -258,21 +267,35 @@ public enum KeyKeyUpdateChecker {
         return Task.isCancelled
     }
 
+    private static func unsignedBuildFailure() -> KeyKeyUpdateFailure {
+        return .unsignedBuild(
+            "This unsigned/unkeyed build has no pinned project update key; update authenticity cannot be confirmed."
+        )
+    }
+
     /// Checks the build-time configured channel for the latest release metadata.
     public static func checkLatestRelease(
-        transport: KeyKeyHTTPTransport = KeyKeyURLSessionTransport()
+        transport: KeyKeyHTTPTransport = KeyKeyURLSessionTransport(),
+        policy: KeyKeyUpdateAuthPolicy = .buildTime()
     ) async -> KeyKeyUpdateStatus {
+        guard policy.isProjectSigned else {
+            return .failed(unsignedBuildFailure())
+        }
         guard let channel = KeyKeyUpdateChannel.configured else {
             return .failed(.untrustedSource("Invalid build update channel configuration."))
         }
-        return await checkLatestRelease(channel: channel, transport: transport)
+        return await checkLatestRelease(channel: channel, transport: transport, policy: policy)
     }
 
     /// Channel-explicit overload used by the configured entry point and deterministic tests.
     public static func checkLatestRelease(
         channel: KeyKeyUpdateChannel,
-        transport: KeyKeyHTTPTransport = KeyKeyURLSessionTransport()
+        transport: KeyKeyHTTPTransport = KeyKeyURLSessionTransport(),
+        policy: KeyKeyUpdateAuthPolicy = .buildTime()
     ) async -> KeyKeyUpdateStatus {
+        guard policy.isProjectSigned else {
+            return .failed(unsignedBuildFailure())
+        }
         guard let apiURL = channel.apiURL else {
             return .failed(.untrustedSource("Invalid build update channel configuration."))
         }
@@ -325,12 +348,14 @@ public enum KeyKeyUpdateChecker {
             }
 
             let checksumName = KeyKeyChecksumManifest.checksumAssetName
+            let statementName = KeyKeyUpdateAuthStatement.statementAssetName
             let pkgName = "KeyKeyMac-\(latestVersion).pkg"
             let dmgName = "KeyKeyMac-\(latestVersion)-Universal.dmg"
 
             var checksumAssets: [[String: Any]] = []
             var pkgAssets: [[String: Any]] = []
             var dmgAssets: [[String: Any]] = []
+            var statementAssets: [[String: Any]] = []
 
             for item in assetsRaw {
                 guard let asset = item as? [String: Any] else {
@@ -345,6 +370,8 @@ public enum KeyKeyUpdateChecker {
                     pkgAssets.append(asset)
                 } else if name == dmgName {
                     dmgAssets.append(asset)
+                } else if name == statementName {
+                    statementAssets.append(asset)
                 }
                 // Unrelated assets are ignored.
             }
@@ -395,6 +422,31 @@ public enum KeyKeyUpdateChecker {
             switch installerResult {
             case .success(let asset): installerAsset = asset
             case .failure(let failure): return .failed(failure)
+            }
+
+            // Project-signed builds require exactly one authenticity statement asset
+            // in the release metadata before reporting an update as available.
+            guard statementAssets.count <= 1 else {
+                return .failed(.missingAuthenticity(
+                    "Release contains duplicate \(statementName) authenticity assets."
+                ))
+            }
+            guard let statementAssetDict = statementAssets.first else {
+                return .failed(.missingAuthenticity(
+                    "Release is missing the \(statementName) authenticity statement asset."
+                ))
+            }
+            switch parseAsset(
+                dict: statementAssetDict,
+                expectedName: statementName,
+                channel: channel,
+                rawTag: rawTag,
+                parseDigest: true
+            ) {
+            case .success:
+                break
+            case .failure(let failure):
+                return .failed(.invalidAuthenticity(failure.technicalDetail))
             }
 
             let candidate = KeyKeyReleaseCandidate(
@@ -461,12 +513,17 @@ public enum KeyKeyUpdateChecker {
         return hex
     }
 
-    /// Downloads and verifies the release checksum manifest and installer, then stages
-    /// the verified installer atomically with 0600 permissions. Never opens the installer.
+    /// Downloads and verifies the authenticity statement, checksum manifest, and
+    /// installer in that order, then stages the verified installer in an owner-only
+    /// 0700 directory as an atomic 0600 file. Never opens the installer.
     public static func downloadAndVerifyInstaller(
         candidate: KeyKeyReleaseCandidate,
-        transport: KeyKeyHTTPTransport = KeyKeyURLSessionTransport()
+        transport: KeyKeyHTTPTransport = KeyKeyURLSessionTransport(),
+        policy: KeyKeyUpdateAuthPolicy = .buildTime()
     ) async -> KeyKeyUpdateStatus {
+        guard policy.isProjectSigned else {
+            return .failed(unsignedBuildFailure())
+        }
         guard let channel = KeyKeyUpdateChannel.configured,
               let _ = channel.apiURL else {
             return .failed(.untrustedSource("Invalid build update channel configuration."))
@@ -496,6 +553,13 @@ public enum KeyKeyUpdateChecker {
               ) else {
             return .failed(.untrustedSource("Release URLs do not match configured channel/tag."))
         }
+        let statementAssetName = KeyKeyUpdateAuthStatement.statementAssetName
+        guard let statementURL = channel.validatedDownloadURL(
+            rawTag: candidate.rawTag,
+            assetName: statementAssetName
+        ) else {
+            return .failed(.untrustedSource("Configured channel cannot provide the update authenticity statement URL."))
+        }
 
         var normalizedAPIDigest: String? = nil
         if let rawDigest = candidate.installer.apiDigest {
@@ -515,9 +579,64 @@ public enum KeyKeyUpdateChecker {
         // Best-effort cleanup of stale app-owned staging directories before downloading.
         cleanupStaleStagingDirectories()
 
-        var createdStagingDir: URL? = nil
         do {
-            // 1. Download mandatory SHA256SUMS.txt and parse strictly.
+            // 1. Download and verify the detached authenticity statement FIRST.
+            let statementData: Data
+            let statementHTTP: HTTPURLResponse
+            do {
+                (statementData, statementHTTP) = try await transport.get(
+                    statementURL,
+                    acceptJSON: false,
+                    maxBytes: KeyKeyUpdateAuthStatement.maxStatementBytes
+                )
+            } catch {
+                if isCancellation(error) { return .idle }
+                if let sizeError = error as? KeyKeyUpdateSizeLimitError {
+                    return .failed(.invalidAuthenticity(
+                        "Update authenticity statement exceeds the 16384-byte size limit: \(sizeError.message)"
+                    ))
+                }
+                return .failed(networkFailure(for: error))
+            }
+            if statementHTTP.statusCode == 404 {
+                return .failed(.missingAuthenticity("Update authenticity statement is missing (HTTP 404)."))
+            }
+            guard statementHTTP.statusCode == 200 else {
+                return .failed(.network(statusCode: statementHTTP.statusCode, detail: "HTTP \(statementHTTP.statusCode)"))
+            }
+            if let declared = declaredContentLength(statementHTTP),
+               declared > Int64(KeyKeyUpdateAuthStatement.maxStatementBytes) {
+                return .failed(.invalidAuthenticity(
+                    "Update authenticity statement exceeds the 16384-byte size limit."
+                ))
+            }
+            guard statementData.count <= KeyKeyUpdateAuthStatement.maxStatementBytes else {
+                return .failed(.invalidAuthenticity(
+                    "Update authenticity statement exceeds the 16384-byte size limit."
+                ))
+            }
+            if statementData.isEmpty {
+                return .failed(.missingAuthenticity("Update authenticity statement is empty."))
+            }
+
+            let statement: KeyKeyUpdateAuthStatement
+            let authenticity: KeyKeyVerifiedAuthenticity
+            switch KeyKeyUpdateAuthVerifier.verifyStatement(
+                statementData: statementData,
+                policy: policy,
+                channelSlug: KeyKeyBuildConfig.updateChannelSlug,
+                tag: candidate.rawTag,
+                version: candidate.version,
+                installerAssetName: candidate.installer.name
+            ) {
+            case .success(let pair):
+                statement = pair.statement
+                authenticity = pair.authenticity
+            case .failure(let failure):
+                return .failed(failure)
+            }
+
+            // 2. Download mandatory SHA256SUMS.txt and parse strictly.
             let (sumsData, sumsHTTP) = try await transport.get(
                 candidate.checksum.downloadURL,
                 acceptJSON: false,
@@ -534,9 +653,7 @@ public enum KeyKeyUpdateChecker {
                 return .failed(.sizeLimitExceeded("SHA256SUMS.txt exceeds 1 MiB."))
             }
             if let checksumAPIDigest = normalizedChecksumAPIDigest {
-                let manifestFileDigest = SHA256.hash(data: sumsData)
-                    .map { String(format: "%02x", $0) }
-                    .joined()
+                let manifestFileDigest = KeyKeyUpdateAuthVerifier.sha256Hex(sumsData)
                 guard let checksumAPIHex = apiDigestHex(checksumAPIDigest) else {
                     return .failed(.malformedChecksum("Malformed GitHub asset digest."))
                 }
@@ -544,12 +661,24 @@ public enum KeyKeyUpdateChecker {
                     return .failed(.checksumMismatch(expected: checksumAPIHex, actual: manifestFileDigest))
                 }
             }
+            if case .failure(let failure) = KeyKeyUpdateAuthVerifier.verifyManifestDigest(
+                statement: statement,
+                manifestData: sumsData
+            ) {
+                return .failed(failure)
+            }
 
             let manifestDigest: String
             switch KeyKeyChecksumManifest.digest(for: candidate.installer.name, from: sumsData) {
             case .success(let digest):
                 manifestDigest = digest
             case .failure(let failure):
+                return .failed(failure)
+            }
+            if case .failure(let failure) = KeyKeyUpdateAuthVerifier.verifyManifestInstallerDigest(
+                statement: statement,
+                manifestInstallerDigest: manifestDigest
+            ) {
                 return .failed(failure)
             }
 
@@ -563,7 +692,7 @@ public enum KeyKeyUpdateChecker {
             }
             let expectedDigest = manifestDigest
 
-            // 2. Download installer bytes (strict cap enforced before/after fetch).
+            // 3. Download installer bytes (strict cap enforced before/after fetch).
             let (pkgData, pkgHTTP) = try await transport.get(
                 candidate.installer.downloadURL,
                 acceptJSON: false,
@@ -583,58 +712,119 @@ public enum KeyKeyUpdateChecker {
                 return .failed(.sizeLimitExceeded("Installer exceeds the 128 MiB size limit."))
             }
 
-            let digest = SHA256.hash(data: pkgData)
-            let actualHex = digest.map { String(format: "%02x", $0) }.joined()
+            let actualHex = KeyKeyUpdateAuthVerifier.sha256Hex(pkgData)
             guard actualHex == expectedDigest else {
                 return .failed(.checksumMismatch(expected: expectedDigest, actual: actualHex))
             }
-
-            if let verifier = KeyKeyIntegrityHook.detachedSignatureVerifier {
-                guard verifier.verify(
-                    installerData: pkgData,
-                    manifestData: sumsData,
-                    assetName: candidate.installer.name
-                ) else {
-                    return .failed(.untrustedSource("Detached signature verification failed."))
-                }
+            guard actualHex == statement.installerSHA256 else {
+                return .failed(.invalidAuthenticity(
+                    "Installer SHA-256 does not match the signed authenticity statement."
+                ))
             }
 
-            // 3. Stage verified installer atomically with 0600 permissions.
-            let stageDir = stagingBaseDirectory()
-                .appendingPathComponent("\(stagingDirectoryPrefix)\(UUID().uuidString)", isDirectory: true)
-            do {
-                try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
-            } catch {
-                try? FileManager.default.removeItem(at: stageDir)
-                return .failed(.diskWrite(error.localizedDescription))
-            }
-            createdStagingDir = stageDir
-            let outURL = stageDir.appendingPathComponent(candidate.installer.name)
-            do {
-                try KeyKeyPlistStore.writeDataAtomic(
-                    path: outURL.path,
-                    data: pkgData,
-                    requireNonEmpty: true,
-                    newFileMode: 0o600
+            // 4. Stage verified installer atomically: 0700 directory / 0600 file.
+            switch stageVerifiedInstaller(installerData: pkgData, assetName: candidate.installer.name) {
+            case .success(let outURL):
+                return .verifiedReady(
+                    installerURL: outURL,
+                    assetName: candidate.installer.name,
+                    sha256: actualHex,
+                    authenticity: authenticity
                 )
-            } catch {
-                try? FileManager.default.removeItem(at: stageDir)
-                createdStagingDir = nil
-                return .failed(.diskWrite(error.localizedDescription))
+            case .failure(let failure):
+                return .failed(failure)
             }
-            createdStagingDir = nil
-            return .verifiedReady(
-                installerURL: outURL,
-                assetName: candidate.installer.name,
-                sha256: actualHex
-            )
         } catch {
-            if let dir = createdStagingDir {
-                try? FileManager.default.removeItem(at: dir)
-            }
             if isCancellation(error) { return .idle }
             return .failed(networkFailure(for: error))
         }
+    }
+
+    /// Validates and atomically stages verified installer bytes into a unique
+    /// `KeyKeyMac-Update-<UUID>` directory with mode 0700 and installer file mode 0600.
+    /// Existing paths/symlinks are rejected without overwriting; failures clean up
+    /// only the directory created by this call.
+    public static func stageVerifiedInstaller(
+        installerData: Data,
+        assetName: String,
+        baseDir: URL? = nil,
+        fixedDirectoryName: String? = nil
+    ) -> Result<URL, KeyKeyUpdateFailure> {
+        guard KeyKeyUpdateValidation.isSafeName(assetName) else {
+            return .failure(.malformedChecksum("Installer asset name is not path-safe."))
+        }
+        guard !installerData.isEmpty else {
+            return .failure(.sizeLimitExceeded("Installer payload is empty."))
+        }
+        guard installerData.count <= maxInstallerBytes else {
+            return .failure(.sizeLimitExceeded("Installer exceeds the 128 MiB size limit."))
+        }
+
+        let fm = FileManager.default
+        let base = resolvedStagingBase(baseDir)
+        let dirName = fixedDirectoryName ?? "\(stagingDirectoryPrefix)\(UUID().uuidString)"
+        guard dirName.hasPrefix(stagingDirectoryPrefix),
+              KeyKeyUpdateValidation.isSafeName(dirName) else {
+            return .failure(.diskWrite("Invalid installer staging directory name."))
+        }
+        let stageDir = base.appendingPathComponent(dirName, isDirectory: true)
+        guard isDirectStagingChild(stageDir, of: base) else {
+            return .failure(.diskWrite("Installer staging directory escapes the staging base."))
+        }
+
+        var existingStat = stat()
+        if Darwin.lstat(stageDir.path, &existingStat) == 0 {
+            return .failure(.diskWrite("Refusing to reuse an existing staging path (file, directory, or symlink)."))
+        }
+
+        var createdDir = false
+        do {
+            try fm.createDirectory(
+                at: stageDir,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+            createdDir = true
+            var attrs = try fm.attributesOfItem(atPath: stageDir.path)
+            var mode = (attrs[.posixPermissions] as? NSNumber)?.intValue ?? 0
+            if (mode & 0o777) != 0o700 {
+                try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stageDir.path)
+                attrs = try fm.attributesOfItem(atPath: stageDir.path)
+                mode = (attrs[.posixPermissions] as? NSNumber)?.intValue ?? 0
+            }
+            guard (mode & 0o777) == 0o700 else {
+                try? fm.removeItem(at: stageDir)
+                return .failure(.diskWrite("Could not enforce 0700 permissions on the staging directory."))
+            }
+        } catch {
+            if createdDir { try? fm.removeItem(at: stageDir) }
+            return .failure(.diskWrite(error.localizedDescription))
+        }
+
+        let outURL = stageDir.appendingPathComponent(assetName)
+        var targetStat = stat()
+        if Darwin.lstat(outURL.path, &targetStat) == 0 {
+            try? fm.removeItem(at: stageDir)
+            return .failure(.diskWrite("Refusing to overwrite an existing or symlinked installer staging path."))
+        }
+        do {
+            try KeyKeyPlistStore.writeDataAtomic(
+                path: outURL.path,
+                data: installerData,
+                requireNonEmpty: true,
+                newFileMode: 0o600
+            )
+            let attrs = try fm.attributesOfItem(atPath: outURL.path)
+            let mode = (attrs[.posixPermissions] as? NSNumber)?.intValue ?? 0
+            guard (mode & 0o777) == 0o600 else {
+                try? fm.removeItem(at: stageDir)
+                return .failure(.diskWrite("Installer staging file permissions are not 0600."))
+            }
+        } catch {
+            try? fm.removeItem(at: stageDir)
+            return .failure(.diskWrite(error.localizedDescription))
+        }
+        return .success(outURL)
     }
 
     // MARK: - Staging Base & Cleanup Helpers

@@ -1274,8 +1274,10 @@ public final class PreferencesStore: ObservableObject {
         }
     }
 
-    /// Explicit user action only. Never called automatically after verification.
+    /// Explicit user action only. Never called automatically after verification,
+    /// and refuses unless the current status is a verified-ready installer.
     public func openVerifiedInstaller() {
+        guard case .verifiedReady = updateStatus else { return }
         if let failureStatus = updateCoordinator.openVerifiedInstaller() {
             updateStatus = failureStatus
         }

@@ -599,12 +599,12 @@ struct AboutTabView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                GroupBox(store.t("手動檢查更新（含強制 SHA-256 校驗）", "手动检查更新（含强制 SHA-256 校验）", "Manual Software Update (Mandatory SHA-256 Verification)")) {
+                GroupBox(store.t("手動檢查更新（專案簽署真實性 + SHA-256 校驗）", "手动检查更新（项目签名真实性 + SHA-256 校验）", "Manual Software Update (Project-Signature Authenticity + SHA-256 Verification)")) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(store.t(
-                            "輸入法核心程序完全不聯網；僅在您手動操作時，由此偏好設定程式向建置時設定的 GitHub 發佈通道檢查更新，嚴格核對發佈來源、SHA256SUMS.txt、GitHub API 摘要與 SHA-256，並在您明確點擊「開啟安裝檔」前絕不開啟安裝檔。",
-                            "输入法核心程序完全不联网；仅在您手动操作时，由此偏好设置程序向构建时设定的 GitHub 发布通道检查更新，严格核对发布来源、SHA256SUMS.txt、GitHub API 摘要与 SHA-256，并在您明确点击“打开安装文件”前绝不打开安装文件。",
-                            "The IME server never connects to the internet. Update checks run only when you click below against the build-time configured GitHub release channel, strictly validating release provenance, SHA256SUMS.txt, the GitHub API digest, and SHA-256; the installer is never opened until you explicitly click Open Installer."
+                            "輸入法核心程序完全不聯網；僅在您手動操作時，由此偏好設定程式向建置時設定的 GitHub 發佈通道檢查更新。專案簽署模式會先向同一通道下載並以內建 Ed25519 公鑰驗證 KeyKeyMac-UpdateAuth.json，嚴格核對通道、標籤、版本、安裝檔名稱、SHA256SUMS.txt、API 摘要與 SHA-256 後才暫存，並在您明確點擊「開啟安裝檔」前絕不開啟。未設定專案公鑰的版本（unsigned-unkeyed）會誠實拒絕下載與開啟，不會退回只靠校驗碼。",
+                            "输入法核心程序完全不联网；仅在您手动操作时，由此偏好设置程序向构建时设定的 GitHub 发布通道检查更新。项目签名模式会先向同一通道下载并以内置 Ed25519 公钥验证 KeyKeyMac-UpdateAuth.json，严格核对通道、标签、版本、安装包名称、SHA256SUMS.txt、API 摘要与 SHA-256 后才暂存，并在您明确点击“打开安装文件”前绝不打开。未设置项目公钥的版本（unsigned-unkeyed）会诚实拒绝下载与打开，不会退回只靠校验码。",
+                            "The IME server never connects to the internet. Update checks run only when you click below against the build-time configured GitHub release channel. Project-signed builds first download and verify KeyKeyMac-UpdateAuth.json with the pinned Ed25519 project key and enforce channel, tag, version, installer asset, SHA256SUMS.txt, API digest, and SHA-256 bindings before staging; the installer is never opened until you explicitly click Open Installer. Unsigned/unkeyed builds refuse download and opening honestly instead of falling back to checksum-only trust."
                         ))
                         .font(.caption)
                         .foregroundColor(.secondary)
@@ -692,10 +692,15 @@ struct AboutTabView: View {
                     .foregroundColor(.secondary)
             }
         case .downloading:
-            HStack { ProgressView().scaleEffect(0.6); Text(store.t("正在下載並驗證 SHA-256...", "正在下载并验证 SHA-256...", "Downloading and verifying SHA-256...")) }
-        case .verifiedReady(_, let assetName, let sha256):
+            HStack { ProgressView().scaleEffect(0.6); Text(store.t("正在下載並驗證真實性與 SHA-256...", "正在下载并验证真实性与 SHA-256...", "Downloading and verifying authenticity and SHA-256...")) }
+        case .verifiedReady(_, let assetName, let sha256, let authenticity):
             VStack(alignment: .leading, spacing: 6) {
-                let info = KeyKeyUpdateStrings.verifiedText(assetName: assetName, sha256: sha256, lang: store.uiLang)
+                let info = KeyKeyUpdateStrings.verifiedText(
+                    assetName: assetName,
+                    sha256: sha256,
+                    authenticity: authenticity,
+                    lang: store.uiLang
+                )
                 Text(info.title)
                     .fontWeight(.semibold)
                     .foregroundColor(.green)
@@ -704,6 +709,17 @@ struct AboutTabView: View {
                 Text(sha256)
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
+                Text("\(authenticity.algorithm) · \(authenticity.keyProvenance)")
+                    .font(.caption)
+                    .textSelection(.enabled)
+                Text(store.t(
+                    "金鑰指紋：\(authenticity.keyFingerprint)（聲明：\(authenticity.statementAssetName)）",
+                    "密钥指纹：\(authenticity.keyFingerprint)（声明：\(authenticity.statementAssetName)）",
+                    "Key fingerprint: \(authenticity.keyFingerprint) (statement: \(authenticity.statementAssetName))"
+                ))
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundColor(.secondary)
+                .textSelection(.enabled)
                 Text(info.guidance)
                     .font(.caption)
                     .foregroundColor(.secondary)

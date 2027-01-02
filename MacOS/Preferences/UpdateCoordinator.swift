@@ -10,16 +10,19 @@ import AppKit
 public final class KeyKeyUpdateCoordinator {
     private let transport: KeyKeyHTTPTransport
     private let opener: (URL) -> Bool
+    private let policy: KeyKeyUpdateAuthPolicy
 
     private var task: Task<Void, Never>?
     private var generation: UInt64 = 0
-    private var lastVerified: (url: URL, assetName: String, sha256: String)?
+    private var lastVerified: (url: URL, assetName: String, sha256: String, authenticity: KeyKeyVerifiedAuthenticity)?
 
     public init(
         transport: KeyKeyHTTPTransport = KeyKeyURLSessionTransport(),
+        policy: KeyKeyUpdateAuthPolicy = .buildTime(),
         opener: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }
     ) {
         self.transport = transport
+        self.policy = policy
         self.opener = opener
     }
 
@@ -33,8 +36,9 @@ public final class KeyKeyUpdateCoordinator {
         onUpdate(.checking)
 
         let transport = self.transport
+        let policy = self.policy
         task = Task { [weak self] in
-            let result = await KeyKeyUpdateChecker.checkLatestRelease(transport: transport)
+            let result = await KeyKeyUpdateChecker.checkLatestRelease(transport: transport, policy: policy)
             guard let self = self else { return }
             guard !Task.isCancelled, self.generation == gen else { return }
             self.clearLastVerified()
@@ -56,13 +60,15 @@ public final class KeyKeyUpdateCoordinator {
         onUpdate(.downloading(progress: 0.3))
 
         let transport = self.transport
+        let policy = self.policy
         task = Task { [weak self] in
             let result = await KeyKeyUpdateChecker.downloadAndVerifyInstaller(
                 candidate: candidate,
-                transport: transport
+                transport: transport,
+                policy: policy
             )
             guard let self = self else {
-                if case .verifiedReady(let url, _, _) = result {
+                if case .verifiedReady(let url, _, _, _) = result {
                     KeyKeyUpdateChecker.cleanupStagingDirectory(containing: url)
                 }
                 return
@@ -71,15 +77,15 @@ public final class KeyKeyUpdateCoordinator {
                 // Cancellation race: the download finished and staged an installer after
                 // cancel()/supersede ran. Remove that stale staging directory and ignore
                 // the late result so no artifact survives cancellation.
-                if case .verifiedReady(let url, _, _) = result {
+                if case .verifiedReady(let url, _, _, _) = result {
                     KeyKeyUpdateChecker.cleanupStagingDirectory(containing: url)
                 }
                 return
             }
             self.task = nil
             switch result {
-            case .verifiedReady(let url, let assetName, let sha256):
-                self.lastVerified = (url, assetName, sha256)
+            case .verifiedReady(let url, let assetName, let sha256, let authenticity):
+                self.lastVerified = (url, assetName, sha256, authenticity)
             default:
                 self.clearLastVerified()
             }
@@ -102,6 +108,10 @@ public final class KeyKeyUpdateCoordinator {
     /// `.failed(.launchFailed(...))` status after cleaning up the staged installer.
     public func openVerifiedInstaller() -> KeyKeyUpdateStatus? {
         guard let verified = lastVerified else { return nil }
+        guard verified.url.isFileURL, !verified.assetName.isEmpty, !verified.sha256.isEmpty else {
+            clearLastVerified()
+            return .failed(.launchFailed("Verified installer state is incomplete."))
+        }
         if opener(verified.url) {
             // Keep the staged installer available while Installer.app launches/reads it,
             // then remove the app-owned staging directory after a bounded grace period.
